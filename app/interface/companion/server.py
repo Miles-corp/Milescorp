@@ -719,7 +719,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 (
                     "<!DOCTYPE html><html lang='fr'><meta charset='utf-8'>"
                     "<title>Miles Companion — build absent</title>"
-                    "<body style='font:16px system-ui;padding:40px;background:#0a0d12;color:#e6e8ee'>"
+                    "<body style='font:16px system-ui;padding:40px;background:#f5f7fa;color:#141a22'>"
                     "<h1>Build absent</h1><p>Exécutez <code>npm ci &amp;&amp; npm run build</code> "
                     "dans <code>app/interface/companion/frontend</code>.</p></body></html>"
                 ).encode("utf-8"),

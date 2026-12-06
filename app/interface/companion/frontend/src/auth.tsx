@@ -93,8 +93,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Le thème suit la préférence du compte ; « clair » est le défaut sobre.
   useEffect(() => {
-    document.documentElement.dataset.theme =
-      me?.preferences.theme === "dark" ? "dark" : "light";
+    const dark = me?.preferences.theme === "dark";
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute("content", dark ? "#0a0d12" : "#f5f7fa");
   }, [me?.preferences.theme]);
 
   const value = useMemo(

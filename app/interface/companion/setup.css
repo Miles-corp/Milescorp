@@ -1,12 +1,13 @@
 :root {
-  --bg: #0a0d12;
-  --surface: #12161d;
-  --border: #232936;
-  --text: #e6e8ee;
-  --muted: #9aa1b3;
-  --accent: #4fd8cf;
-  --danger: #f87171;
-  --ok: #34d399;
+  color-scheme: light;
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --border: #cbd3df;
+  --text: #141a22;
+  --muted: #5b6575;
+  --accent: #0f766e;
+  --danger: #b91c1c;
+  --ok: #15803d;
 }
 
 * { box-sizing: border-box; }
@@ -59,7 +60,7 @@ select, input[type=text], input[type=password] {
   width: 100%;
   min-height: 44px;
   padding: 10px 12px;
-  background: #0f131a;
+  background: #ffffff;
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -79,7 +80,7 @@ button {
   border: 0;
   border-radius: 8px;
   background: var(--accent);
-  color: #06201e;
+  color: #ffffff;
   font: 600 15px/1.2 inherit;
   cursor: pointer;
 }
