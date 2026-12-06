@@ -404,3 +404,13 @@ Aucun blocage à ce jour.
 - **Preuves QEMU 10.2** : installateur visible en **BIOS** et en **UEFI** (captures) ; installation sans touche **1470 s** ; `firmware-amd-graphics` installé ; `miles` + `miles-companion` **active** ; HTTP **200/200** ; `systemctl --failed` = **0** ; SSH clé seule (mot de passe refusé, root interdit) ; **`Ran 1062 tests` → `OK`** sur la box.
 - **Défauts révélés par le test réel** : `qrcode` absent du venv (corrigé par `--system-site-packages` + paquets Debian) ; télémétrie disque incohérente sur ext4 (blocs réservés : champ `reserved_bytes` ajouté) ; course `mission_busy` dans un test (réessai borné ; défaut d'UX noté).
 - **Reste à faire** : écriture de la clé en mode **DD** et installation sur le M75q réel ; enchaîner **M2** (Companion v2 : LAN, appairage, WiFi depuis le site, clé IA, mode développeur).
+
+## ISO 20261206 — intégrité vérifiable et WiFi depuis le site (Agent A, DONE 2026-12-06)
+
+- **Tâche** : `TASK-DEV-073`. **Décision** : `DEC-037`. **Handoff** : `H-023`. **Rapport** : `docs/reports/ISO_INTEGRITY_20261206_AGENT_A.md`.
+- **Constat** : l'échec réel `libc6_…deb was corrupt` ne venait pas de l'ISO (SHA et MD5 du paquet conformes) mais du **contrôle d'intégrité faussé** (3 fichiers réécrits par le build non reportés dans `md5sum.txt`) — donc clé ou RAM côté machine.
+- **ISO** : `releases/miles-debian13-autoinstall-20261206.iso`, 795 M, SHA256 `4a2870c40fec32351e11e7146f2744d8750927da590097e9ab7e8b310e2ecf94` ; `md5sum -c` **0 échec** ; démarrage BIOS vérifié.
+- **Build** : dossier de travail natif ext4 (`/root/miles-iso-work`) — quelques minutes au lieu de ~40.
+- **WiFi** : helper root 4 verbes (socket `root:miles-wifi 0660`, `SO_PEERCRED`), PSK en keyfile `0600`, jamais en argv ; routes `/wifi/*` admin+CSRF ; page `/reseau` ; `psk`/`passphrase` expurgés de l'audit ; 10 tests OK.
+- **Incident** : disque C: plein (0 o) → VHD WSL en lecture seule → build interrompu. Nettoyé (ISO live abandonnée, caches, artefacts) ; 4,9 Go libres.
+- **Reste à faire** : test réel de la clé (contrôle d'intégrité du disque), test du helper WiFi sur la box, TLS avant exposition du formulaire hors réseau de confiance.

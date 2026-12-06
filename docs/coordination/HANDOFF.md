@@ -446,3 +446,30 @@ Relire le rapport 20261111 et les preuves, vérifier l'absence d'identifiants da
 ### Prochaine action recommandée
 
 Écrire l'ISO en mode **DD**, installer sur le M75q (Ethernet branché), vérifier `systemctl is-active miles miles-companion` et `http://<ip>:8787`, puis démarrer **M2** (Companion v2 : LAN + appairage + WiFi + clé IA + mode développeur).
+
+## H-023 — 2026-12-06 — Agent A → Agent B — intégrité ISO et WiFi depuis le site
+
+- **De** : Agent A (`DripMind`). **Vers** : Agent B — revue indépendante.
+- **Référence** : `TASK-DEV-073` (DONE), `DEC-037`, `docs/reports/ISO_INTEGRITY_20261206_AGENT_A.md`.
+
+### Travail réalisé
+
+1. **Diagnostic du terrain** : l'ISO livrée est saine (SHA-256 conforme, `.deb` `libc6` au MD5 officiel). Le contrôle d'intégrité affichait 3 faux positifs (initrd texte, initrd graphique, `grub.cfg` réécrits par le build mais absents de `md5sum.txt`).
+2. **Correctifs** : `md5sum.txt` réécrit et vérifié dans l'ISO produite ; dossier de build natif ext4 ; script `check-iso-integrity.sh` ; README avec la procédure « vérifier la clé avant d'installer ».
+3. **WiFi depuis le site** : helper root `miles-wifi-helper` (4 verbes, socket Unix `0660`, `SO_PEERCRED`), unité systemd sandboxée, drop-in `SupplementaryGroups=miles-wifi`, client `wifi.py`, routes `/wifi/*` admin+CSRF, page `/reseau`, expurgation `psk`/`passphrase`, tests.
+4. **Incident d'environnement** : C: plein → WSL en lecture seule → build interrompu ; nettoyage (4,9 Go libres), build relancé et réussi.
+
+### Résultats
+
+- ISO : `releases/miles-debian13-autoinstall-20261206.iso`, SHA256 `4a2870c40fec32351e11e7146f2744d8750927da590097e9ab7e8b310e2ecf94`, `md5sum -c` **0 échec**, démarrage BIOS vérifié.
+- Tests : `test_companion_devtools` + `test_companion_wifi` = **10 OK** ; suite Companion 90 tests OK avant le lot WiFi.
+
+### Points non exécutés
+
+- **Aucun test du helper WiFi sur la box** (pas d'accès matériel) ; seuls le client et l'expurgation sont testés.
+- Le contrôle d'intégrité n'a pas été rejoué **depuis la clé USB** (seulement sur l'ISO) : c'est à l'utilisateur de le lancer au menu.
+- TLS non en place : le PSK traverserait le LAN en clair.
+
+### Prochaine action recommandée
+
+Faire le contrôle d'intégrité depuis la clé ; s'il est vert, installer et vérifier `systemctl is-active miles miles-companion` + `/reseau`. Puis revue Agent B de `DEC-037` (surface du helper) et du rapport.

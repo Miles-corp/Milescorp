@@ -469,3 +469,12 @@ tion et les règles de collaboration.
   6. **Venv `--system-site-packages`** : les paquets Debian (`python3-qrcode`, `python3-pil`) doivent rester visibles du service, sinon l'appairage QR échoue.
 - **Alternatives écartées** : conserver `ttyS0` pour le debug (coût : écran noir sur machine sans port série), initrd graphique par défaut (fragile sans GPU piloté), installation manuelle du firmware après coup (contredit « sans touche »).
 - **Conséquences** : `docs/reports/ISO_FIX_20261206_AGENT_A.md` fait foi ; les garde-fous de `build-iso.sh` refusent désormais toute réapparition de `console=ttyS0` et tout retour à l'initrd GTK.
+
+## DEC-037 — WiFi depuis le site : helper root à quatre verbes, PSK hors argv
+
+- **Date** : 2026-12-06
+- **Décidé par** : Agent A
+- **Contexte** : la box sera sans écran ; le WiFi doit être saisi depuis le Companion. NetworkManager refuse le scan à un service systemd (pas de session logind) et `nmcli … password` exposerait le PSK dans `argv`.
+- **Décision** : service root dédié `miles-wifi-helper` exposant **quatre verbes** (`status`, `scan`, `connect`, `disconnect`) sur un socket Unix `root:miles-wifi 0660`, avec vérification `SO_PEERCRED`. Le PSK est écrit dans un keyfile NetworkManager `0600` ; `nmcli` n'est appelé qu'avec des arguments constants. Le site reste `User=miles` sans privilège, avec `SupplementaryGroups=miles-wifi`.
+- **Alternatives écartées** : règle polkit `settings.modify.system` (donne à tout processus `miles` le droit de modifier toutes les connexions système, et `nmcli password` expose le PSK) ; groupe `netdev` (sans effet sur la politique NM Debian 13) ; D-Bus direct (même refus polkit, surface plus large) ; sudoers/setuid (élévation générale, journalisation de la commande).
+- **Conséquences** : le helper est un démon root confiné par systemd (`ProtectSystem=strict`, capacités vides, `LimitCORE=0`) ; il doit rester `root:root 0755` et toute modification exige une revue indépendante. Le PSK traverse le LAN en HTTP tant que TLS n'est pas en place : à trancher avant usage hors réseau de confiance.
