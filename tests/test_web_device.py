@@ -45,7 +45,8 @@ class TestDeviceTelemetry(unittest.TestCase):
         self.assertGreaterEqual(disk["used_percent"], 0.0)
         self.assertLessEqual(disk["used_percent"], 100.0)
         self.assertEqual(
-            disk["total_bytes"], disk["used_bytes"] + disk["free_bytes"]
+            disk["total_bytes"],
+            disk["used_bytes"] + disk["free_bytes"] + disk["reserved_bytes"],
         )
 
     def test_uptime_is_not_negative(self) -> None:

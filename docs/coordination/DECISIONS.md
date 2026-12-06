@@ -454,3 +454,18 @@ tion et les règles de collaboration.
   5. **`sudo` sans mot de passe** pour l'utilisateur `miles` : acceptable sur une clé live personnelle, **jamais** sur une machine installée.
 - **Alternatives écartées** : live-build (indisponible), session graphique (lente et fragile sur clé), fichier de persistance posé sur la partition ISO (live-boot attend une partition dédiée).
 - **Conséquences** : `docs/installation/LIVE_USB.md` fait foi pour l'écriture de la clé, la persistance et le premier `miles --setup` ; la chaîne et ses tests sont documentés dans `.usb-iso-build/README.md`.
+
+## DEC-036 — ISO d'installation : `console=tty0` seul, initrd texte, firmware non-free et SSH par clé
+
+- **Date** : 2026-12-06
+- **Décidé par** : Agent A
+- **Contexte** : l'ISO 20261111 démarre puis affiche un écran noir sur le Lenovo ThinkCentre M75q Tiny (APU AMD Raven Ridge, 8 Go). La photo montre `dev-ttyS0.device` en timeout et `amdgpu … raven_gpu_info.bin` fatal.
+- **Décisions** :
+  1. **`console=tty0` seul** dans les menus : avec `console=tty0 console=ttyS0,…`, le dernier gagne et `/dev/console` devient un port série inexistant. Une entrée série dédiée pourra être ajoutée plus tard ; le défaut ne doit jamais dépendre d'un port absent.
+  2. **Initrd texte** pour le démarrage automatique BIOS (l'initrd GTK est le premier à mourir sans pilote graphique) et **`nomodeset`** en BIOS.
+  3. **Firmware obligatoire sur le système installé** : `apt-setup/non-free-firmware` activé et `firmware-amd-graphics` + firmwares réseau dans `pkgsel/include`. Sans cela, le SSD redémarre en écran noir.
+  4. **Partition `biosgrub`** ajoutée à la recette partman : la machine démarre en BIOS legacy (menu bleu) et `grub-install` échoue sur GPT sans elle.
+  5. **SSH par clé uniquement** (`PasswordAuthentication no`, `PermitRootLogin no`, `AllowUsers miles`), clé générée localement et embarquée ; la clé privée et les mots de passe restent dans `releases/` (ignoré par Git).
+  6. **Venv `--system-site-packages`** : les paquets Debian (`python3-qrcode`, `python3-pil`) doivent rester visibles du service, sinon l'appairage QR échoue.
+- **Alternatives écartées** : conserver `ttyS0` pour le debug (coût : écran noir sur machine sans port série), initrd graphique par défaut (fragile sans GPU piloté), installation manuelle du firmware après coup (contredit « sans touche »).
+- **Conséquences** : `docs/reports/ISO_FIX_20261206_AGENT_A.md` fait foi ; les garde-fous de `build-iso.sh` refusent désormais toute réapparition de `console=ttyS0` et tout retour à l'initrd GTK.

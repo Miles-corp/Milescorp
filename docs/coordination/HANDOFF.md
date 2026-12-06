@@ -416,3 +416,33 @@ Relire le rapport 20261111 et les preuves, vérifier l'absence d'identifiants da
 ### Prochaine action recommandée
 
 Écrire l'ISO en mode DD, créer la partition de persistance selon le guide §4, booter sur machine réelle (F12/F9/F8), vérifier `mount | grep persistence` puis `miles --setup`. Revue Agent B de `.usb-iso-build/README.md`, du guide et des défauts fail-closed (`DEC-035`).
+
+## H-022 — 2026-12-06 — Agent A → Agent B — ISO d'installation corrigée (écran noir, firmware, SSH)
+
+- **De** : Agent A (poste principal, `DripMind`).
+- **Vers** : Agent B — revue indépendante.
+- **Référence** : `TASK-DEV-072` (DONE), `DEC-036`, rapport `docs/reports/ISO_FIX_20261206_AGENT_A.md`.
+
+### Travail réalisé
+
+1. **Diagnostic** : cinq causes cumulées (console série fantôme, initrd GTK, firmware AMD absent du SSD, composant `non-free-firmware` non forcé, partition `biosgrub` manquante pour BIOS+GPT).
+2. **Correctifs** : `build-iso.sh` (`console=tty0` seul, `nomodeset`, initrd texte, menus 10 s, garde-fous anti-`ttyS0`, clé SSH embarquée), `preseed.cfg` (firmwares + réseau + mDNS + `apt-setup/non-free-firmware` + `biosgrub` + `python3-qrcode/pil`), `miles-late.sh` (plus de `ttyS0` dans le GRUB du SSD, SSH clé seule), `miles-provision.sh` (`.env` sain, service Companion, venv système).
+3. **Outillage** : `build-local.sh` (clé SSH + identifiants aléatoires dans `releases/`, jamais commités), `test-boot.py`, `test-install.py`, `test-boot-installed.py`.
+4. **Preuves** : captures BIOS et UEFI de l'installateur ; installation complète en QEMU (1470 s) ; contrôles SSH (services actifs, HTTP 200/200, 0 unité en échec, SSH clé seule, firmware installé) ; `Ran 1062 tests` → `OK` sur la box.
+5. **Défauts corrigés** : `qrcode` manquant (venv), télémétrie disque incohérente sur ext4 (`reserved_bytes`), test `mission_busy` fragile (réessai borné).
+
+### Résultats
+
+- ISO : `releases/miles-debian13-autoinstall-20261206.iso`, 795 148 288 o, SHA256 `bf342f2964cca182c20f244ab8ba45f723c92841b49d704a1012167e4acb295d`.
+- Identifiants locaux : `releases/miles-box-credentials.txt` et `releases/miles-box_ed25519` (ignorés par Git).
+
+### Points non exécutés
+
+- **Aucun test sur le matériel réel** : tout est QEMU (BIOS, UEFI, installation complète). L'écriture de la clé et le boot du M75q restent à faire.
+- En UEFI, Debian garde son entrée graphique (vérifiée en QEMU, non testée sur GPU réel sans firmware) ; la cible démarre en BIOS.
+- `/boot/grub/grub.cfg` non lisible sans privilège : le contrôle « aucun `ttyS0` » s'appuie sur `/etc/default/grub` et sur l'ISO.
+- Défaut d'UX résiduel : répondre à une clarification peut renvoyer `mission_busy` une fraction de seconde.
+
+### Prochaine action recommandée
+
+Écrire l'ISO en mode **DD**, installer sur le M75q (Ethernet branché), vérifier `systemctl is-active miles miles-companion` et `http://<ip>:8787`, puis démarrer **M2** (Companion v2 : LAN + appairage + WiFi + clé IA + mode développeur).

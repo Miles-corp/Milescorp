@@ -395,3 +395,12 @@ Aucun blocage à ce jour.
 - **Correctifs structurants** : `/etc/live/config.conf` porte `LIVE_USERNAME="miles"` (sinon `live-config-getty-generator` écrit `--autologin user`, compte inexistant) ; `MILES_PROVIDER=local` (la valeur `off` mettait le service en boucle) ; le bus USB manquant du `q35` impose `-device qemu-xhci`.
 - **Nettoyage** : 87 scripts one-off supprimés, 33 conservés + `.usb-iso-build/README.md` (chaîne de fabrication et tests) ; `hardware/packages/usb-installer/.usb-iso-build/` ajouté à `.gitignore` (contient une ISO de 792 Mo).
 - **Reste à faire** : écriture physique de la clé et boot sur matériel réel (utilisateur) ; revue indépendante Agent B ; exposition LAN toujours bloquée sur l'audit B.
+
+## Correctif ISO 20261206 — écran noir M75q, firmware et SSH clé (Agent A, DONE 2026-12-06)
+
+- **Tâche** : `TASK-DEV-072` (DONE). **Décision** : `DEC-036`. **Handoff** : `H-022`. **Rapport** : `docs/reports/ISO_FIX_20261206_AGENT_A.md`.
+- **Cause racine** : `console=tty0 console=ttyS0,115200n8` → `/dev/console` sur un port série inexistant (écran noir, `dev-ttyS0.device` en timeout) ; initrd GTK par défaut ; aucun firmware AMD sur le système installé (`amdgpu: Fatal error during GPU init`) ; recette partman sans partition `biosgrub` (échec `grub-install` en BIOS+GPT).
+- **ISO** : `releases/miles-debian13-autoinstall-20261206.iso`, 795 148 288 o, SHA256 `bf342f2964cca182c20f244ab8ba45f723c92841b49d704a1012167e4acb295d`.
+- **Preuves QEMU 10.2** : installateur visible en **BIOS** et en **UEFI** (captures) ; installation sans touche **1470 s** ; `firmware-amd-graphics` installé ; `miles` + `miles-companion` **active** ; HTTP **200/200** ; `systemctl --failed` = **0** ; SSH clé seule (mot de passe refusé, root interdit) ; **`Ran 1062 tests` → `OK`** sur la box.
+- **Défauts révélés par le test réel** : `qrcode` absent du venv (corrigé par `--system-site-packages` + paquets Debian) ; télémétrie disque incohérente sur ext4 (blocs réservés : champ `reserved_bytes` ajouté) ; course `mission_busy` dans un test (réessai borné ; défaut d'UX noté).
+- **Reste à faire** : écriture de la clé en mode **DD** et installation sur le M75q réel ; enchaîner **M2** (Companion v2 : LAN, appairage, WiFi depuis le site, clé IA, mode développeur).

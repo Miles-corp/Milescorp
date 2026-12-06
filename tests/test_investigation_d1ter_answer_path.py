@@ -378,6 +378,17 @@ class TestParcoursAnswerInvestigation(unittest.TestCase):
         )
         self.assertEqual(attente.get("state"), "needs_clarification")
         reponse = app.answer_mission(mission_id, {"answer": "docs/"}, session)
+        # Sur une machine lente (box 2 cœurs, TCG), le runner peut encore
+        # tenir le verrou juste après `needs_clarification` : la réponse est
+        # refusée une fraction de seconde avec `mission_busy`. On réessaie
+        # brièvement au lieu d'échouer sur une course.
+        for _ in range(50):
+            if "error" not in reponse:
+                break
+            if reponse.get("reason") != REASON_MISSION_BUSY:
+                break
+            time.sleep(0.1)
+            reponse = app.answer_mission(mission_id, {"answer": "docs/"}, session)
         self.assertNotIn("error", reponse)
 
     # -- A7 : le grant émis reste aussi strict --

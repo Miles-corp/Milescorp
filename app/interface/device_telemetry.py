@@ -54,11 +54,17 @@ def _disk(path: Path) -> dict[str, Any]:
     except OSError as exc:  # volume inaccessible : on le dit, sans inventer
         return {"available": False, "reason": type(exc).__name__}
     used_percent = round(usage.used / usage.total * 100, 1) if usage.total else 0.0
+    # Blocs réservés au système (ext4 : ~5 % pour root). `shutil.disk_usage`
+    # renvoie `free` = espace disponible pour l'utilisateur, donc
+    # total != used + free sur Linux ; sans ce champ la télémétrie semblait
+    # incohérente (constaté sur la box Debian, invisible sous Windows).
+    reserved = max(0, usage.total - usage.used - usage.free)
     return {
         "available": True,
         "total_bytes": usage.total,
         "used_bytes": usage.used,
         "free_bytes": usage.free,
+        "reserved_bytes": reserved,
         "used_percent": used_percent,
     }
 
