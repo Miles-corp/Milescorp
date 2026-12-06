@@ -40,7 +40,7 @@ const TABS = ["/", "/boitier", "/ia", "/missions"]
   .filter((item): item is NavItem => Boolean(item));
 
 export function Layout() {
-  const { me, logout } = useAuth();
+  const { me, logout, setTheme } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const { canInstall } = useInstallState();
@@ -52,10 +52,22 @@ export function Layout() {
   const dev = Boolean(me?.preferences.dev_mode);
 
   const current =
-    ALL.slice()
+    [
+      ...ALL,
+      ...(dev
+        ? [
+            { to: "/journal", label: "Journal" },
+            { to: "/developpeur", label: "Outils développeur" },
+          ]
+        : []),
+      { to: "/presentation", label: "Présentation" },
+    ]
       .sort((a, b) => b.to.length - a.to.length)
-      .find((item) => (item.end ? location.pathname === item.to : location.pathname.startsWith(item.to)))
-      ?.label ?? "Présentation";
+      .find((item) =>
+        "end" in item && item.end
+          ? location.pathname === item.to
+          : location.pathname.startsWith(item.to),
+      )?.label ?? "Présentation";
 
   useEffect(() => {
     setSheetOpen(false);
@@ -156,7 +168,15 @@ export function Layout() {
     ...ALL.filter((item) => !TABS.some((tab) => tab.to === item.to)),
     { to: "/presentation", label: "Présentation", short: "Présentation", icon: "ri-presentation-line" },
     ...(dev
-      ? [{ to: "/journal", label: "Journal", short: "Journal", icon: "ri-terminal-box-line" }]
+      ? [
+          { to: "/journal", label: "Journal", short: "Journal", icon: "ri-terminal-box-line" },
+          {
+            to: "/developpeur",
+            label: "Outils développeur",
+            short: "Dev",
+            icon: "ri-tools-line",
+          },
+        ]
       : []),
   ];
 
@@ -211,6 +231,15 @@ export function Layout() {
                 Journal
               </NavLink>
             ) : null}
+            {dev ? (
+              <NavLink
+                to="/developpeur"
+                className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
+              >
+                <i className="ri-tools-line" aria-hidden="true" />
+                Outils développeur
+              </NavLink>
+            ) : null}
           </div>
         </nav>
 
@@ -244,6 +273,18 @@ export function Layout() {
           <p className="topbar-title">{current}</p>
           <div className="topbar-right">
             {dev ? <span className="badge badge-warn">mode développeur</span> : null}
+            <button
+              type="button"
+              className="icon-btn"
+              title={me?.preferences.theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre"}
+              aria-label={me?.preferences.theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre"}
+              onClick={() => void setTheme(me?.preferences.theme === "dark" ? "light" : "dark")}
+            >
+              <i
+                className={me?.preferences.theme === "dark" ? "ri-sun-line" : "ri-moon-line"}
+                aria-hidden="true"
+              />
+            </button>
             <span className="user-chip" title={`${me?.account.display_name} (${me?.account.role})`}>
               <i className="ri-user-3-line" aria-hidden="true" />
               <span>{me?.account.display_name}</span>

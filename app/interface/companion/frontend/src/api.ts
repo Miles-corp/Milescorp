@@ -102,6 +102,11 @@ export const api = {
       method: "POST",
       body: { enabled },
     }),
+  setTheme: (theme: "light" | "dark") =>
+    request<{ ok: boolean; preferences: { theme: string } }>("/theme", {
+      method: "POST",
+      body: { theme },
+    }),
   sensors: () => request<SensorSnapshot>("/sensors"),
   applets: () => request<{ applets: Applet[] }>("/applets"),
   status: () =>
@@ -162,6 +167,42 @@ export const api = {
     }),
   journal: () => request<{ events: AuditEvent[] }>("/journal"),
   accessLog: () => request<{ entries: AccessEntry[] }>("/access-log"),
+  devSystem: () =>
+    request<{
+      logs: {
+        available: boolean;
+        source?: string | null;
+        reason?: string;
+        content: string;
+      };
+      commands: { id: string; label: string }[];
+    }>("/dev/system"),
+  devNetwork: () =>
+    request<{
+      available: boolean;
+      interfaces: { name: string; address: string }[];
+      devices?: { device: string; type: string; state: string; connection: string }[];
+      wifi: {
+        available: boolean;
+        reason?: string;
+        networks?: { ssid: string; signal: string; security: string }[];
+      };
+    }>("/dev/network"),
+  devData: () =>
+    request<{
+      available: boolean;
+      reason?: string;
+      total_bytes?: number;
+      files: { name: string; bytes: number }[];
+    }>("/dev/data"),
+  devCommand: (command: string) =>
+    request<{
+      ok: boolean;
+      command: string;
+      output?: string;
+      error?: string;
+      exit_code?: number;
+    }>("/dev/command", { method: "POST", body: { command } }),
   accounts: () => request<{ accounts: Account[] }>("/accounts"),
   createAccount: (data: {
     username: string;

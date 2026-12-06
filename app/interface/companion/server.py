@@ -57,6 +57,7 @@ from app.interface.companion import (
     applets,
     audit,
     auth,
+    devtools,
     pairing,
     providers,
     sensors,
@@ -426,6 +427,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._error(403, "Action réservée aux administrateurs.")
             return None
         return session
+
+    def _require_dev(self, session: dict[str, Any]) -> bool:
+        """Admin **et** mode développeur actif pour cet utilisateur.
+
+        Le mode développeur est un choix explicite et journalisé : il ne
+        suffit pas d'être administrateur pour lire les journaux système ou
+        exécuter une commande MILES depuis le navigateur.
+        """
+        if session.get("role") != "admin":
+            self._error(403, "Action réservée aux administrateurs.")
+            return False
+        prefs = auth.get_preferences(session["account_id"])
+        if not prefs.get("dev_mode"):
+            self._error(403, "Activez le mode développeur dans les Réglages.")
+            return False
+        return True
 
     def _origin_ok(self) -> bool:
         """Origine autorisée : boucle locale, origine configurée, ou même hôte.
@@ -995,6 +1012,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"entries": audit.list_access(200)})
             return
 
+        if suffix == "dev/system":
+            if not self._require_dev(session):
+                return
+            self._send_json(
+                200,
+                {
+                    "logs": devtools.system_logs(150),
+                    "commands": devtools.commands_catalog(),
+                },
+            )
+            return
+
+        if suffix == "dev/network":
+            if not self._require_dev(session):
+                return
+            self._send_json(200, devtools.network_state())
+            return
+
+        if suffix == "dev/data":
+            if not self._require_dev(session):
+                return
+            self._send_json(200, devtools.data_state(store_module.db_path().parent))
+            return
+
         if suffix == "accounts":
             if session["role"] != "admin":
                 self._error(403, "Action réservée aux administrateurs.")
@@ -1059,6 +1100,37 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 outcome="ok",
             )
             self._send_json(200, {"ok": True, "preferences": prefs})
+            return
+
+        if suffix == "theme":
+            data = self._read_json()
+            if data is None:
+                return
+            theme = str(data.get("theme") or "")
+            try:
+                prefs = auth.set_theme(session["account_id"], theme)
+            except auth.AuthError as exc:
+                self._error(400, str(exc))
+                return
+            audit.log_event("theme", account=session, target=theme, outcome="ok")
+            self._send_json(200, {"ok": True, "preferences": prefs})
+            return
+
+        if suffix == "dev/command":
+            if not self._require_dev(session):
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            command = str(data.get("command") or "").strip()
+            result = devtools.run_miles_command(command)
+            audit.log_event(
+                "dev.command",
+                account=session,
+                target=command[:80],
+                outcome="ok" if result.get("ok") else "error",
+            )
+            self._send_json(200, result)
             return
 
         if suffix == "message":

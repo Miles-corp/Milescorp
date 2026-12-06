@@ -396,7 +396,7 @@ def get_preferences(account_id: str, store: Optional[store_module.Store] = None)
     row = db.query_one("SELECT * FROM preferences WHERE account_id = ?", (account_id,))
     if row is None:
         db.execute("INSERT INTO preferences (account_id, dev_mode) VALUES (?, 0)", (account_id,))
-        return {"account_id": account_id, "dev_mode": False, "locale": "fr", "theme": "dark"}
+        return {"account_id": account_id, "dev_mode": False, "locale": "fr", "theme": "light"}
     return {
         "account_id": row["account_id"],
         "dev_mode": bool(row["dev_mode"]),
@@ -411,6 +411,20 @@ def set_dev_mode(account_id: str, enabled: bool, store: Optional[store_module.St
     db.execute(
         "UPDATE preferences SET dev_mode = ? WHERE account_id = ?",
         (1 if enabled else 0, account_id),
+    )
+    return get_preferences(account_id, store=db)
+
+
+def set_theme(account_id: str, theme: str, store: Optional[store_module.Store] = None) -> dict[str, Any]:
+    """Mémoriser le thème choisi (« light » ou « dark ») pour ce compte."""
+    value = (theme or "").strip().lower()
+    if value not in ("light", "dark"):
+        raise AuthError("Thème inconnu.")
+    db = store or store_module.get_store()
+    get_preferences(account_id, store=db)
+    db.execute(
+        "UPDATE preferences SET theme = ? WHERE account_id = ?",
+        (value, account_id),
     )
     return get_preferences(account_id, store=db)
 

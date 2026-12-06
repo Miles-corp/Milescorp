@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS preferences (
     account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
     dev_mode INTEGER NOT NULL DEFAULT 0,
     locale TEXT NOT NULL DEFAULT 'fr',
-    theme TEXT NOT NULL DEFAULT 'dark'
+    theme TEXT NOT NULL DEFAULT 'light'
 );
 
 CREATE TABLE IF NOT EXISTS audit (

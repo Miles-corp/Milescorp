@@ -11,6 +11,7 @@ interface AuthValue {
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   setDevMode: (enabled: boolean) => Promise<void>;
+  setTheme: (theme: "light" | "dark") => Promise<void>;
 }
 
 const AuthContext = createContext<AuthValue | null>(null);
@@ -81,9 +82,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     );
   }, []);
 
+  const setTheme = useCallback(async (theme: "light" | "dark") => {
+    await api.setTheme(theme);
+    setMe((current) =>
+      current
+        ? { ...current, preferences: { ...current.preferences, theme } }
+        : current,
+    );
+  }, []);
+
+  // Le thème suit la préférence du compte ; « clair » est le défaut sobre.
+  useEffect(() => {
+    document.documentElement.dataset.theme =
+      me?.preferences.theme === "dark" ? "dark" : "light";
+  }, [me?.preferences.theme]);
+
   const value = useMemo(
-    () => ({ me, loading, error, login, logout, refresh, setDevMode }),
-    [me, loading, error, login, logout, refresh, setDevMode],
+    () => ({ me, loading, error, login, logout, refresh, setDevMode, setTheme }),
+    [me, loading, error, login, logout, refresh, setDevMode, setTheme],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
