@@ -153,11 +153,31 @@ if [ "$EXEC" != "/opt/Milescorp/.venv/bin/python3" ]; then
     sed -i "s|/opt/Milescorp/.venv/bin/python -m|$EXEC -m|" /etc/systemd/system/miles-companion.service
 fi
 
+# 6 ter. Wi-Fi : helper privilegie a 4 verbes (voir DEC-037).
+# Le site n'a aucun privilege : il parle au helper par un socket Unix.
+log "Installation du helper Wi-Fi"
+groupadd --system miles-wifi 2>/dev/null || true
+install -d -m 0755 -o root -g root /usr/local/libexec
+install -m 0755 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-wifi-helper" \
+    /usr/local/libexec/miles-wifi-helper
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-wifi-helper.service" \
+    /etc/systemd/system/miles-wifi-helper.service
+install -d -m 0755 /etc/systemd/system/miles-companion.service.d
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-companion-wifi.conf" \
+    /etc/systemd/system/miles-companion.service.d/10-wifi.conf
+install -d -m 0755 -o root -g root /etc/NetworkManager/system-connections
+
 systemctl daemon-reload
 systemctl enable miles.service >>"$LOG" 2>&1 || log "ATTENTION : enable a echoue"
 systemctl restart miles.service >>"$LOG" 2>&1 || log "ATTENTION : premier demarrage en echec (.env est cense exister — voir systemctl status miles)"
 systemctl enable miles-companion.service >>"$LOG" 2>&1 || log "ATTENTION : enable companion a echoue"
 systemctl restart miles-companion.service >>"$LOG" 2>&1 || log "ATTENTION : companion ne demarre pas (voir journalctl -u miles-companion)"
+systemctl enable miles-wifi-helper.service >>"$LOG" 2>&1 || log "ATTENTION : enable wifi-helper a echoue"
+systemctl restart miles-wifi-helper.service >>"$LOG" 2>&1 || log "ATTENTION : wifi-helper ne demarre pas (voir journalctl -u miles-wifi-helper)"
+systemctl restart miles-companion.service >>"$LOG" 2>&1 || true
 
 # 7. Marqueur de fin (une seule execution)
 date '+%Y-%m-%d %H:%M:%S' > "$MARK"

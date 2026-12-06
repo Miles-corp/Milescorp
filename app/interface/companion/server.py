@@ -62,6 +62,7 @@ from app.interface.companion import (
     providers,
     sensors,
     store as store_module,
+    wifi,
 )
 from app.interface.companion.miles_client import MilesClient, MilesError, get_client, reset_client
 
@@ -1036,6 +1037,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, devtools.data_state(store_module.db_path().parent))
             return
 
+        if suffix == "wifi/status":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            try:
+                self._send_json(200, wifi.call("status"))
+            except wifi.WifiError as exc:
+                self._send_json(503, {"error": str(exc)})
+            return
+
         if suffix == "accounts":
             if session["role"] != "admin":
                 self._error(403, "Action réservée aux administrateurs.")
@@ -1131,6 +1142,59 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 outcome="ok" if result.get("ok") else "error",
             )
             self._send_json(200, result)
+            return
+
+        if suffix == "wifi/scan":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            try:
+                self._send_json(200, wifi.call("scan"))
+            except wifi.WifiError as exc:
+                self._send_json(503, {"error": str(exc)})
+            return
+
+        if suffix == "wifi/connect":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            ssid = str(data.get("ssid") or "").strip()
+            psk = str(data.get("psk") or "")
+            key_mgmt = str(data.get("key_mgmt") or "wpa-psk")
+            hidden = bool(data.get("hidden", False))
+            if not ssid:
+                self._error(400, "SSID manquant.")
+                return
+            # Le PSK n'est JAMAIS journalisé : ni cible, ni détail, ni erreur.
+            audit.log_event(
+                "wifi.connect",
+                account=session,
+                target=ssid[:64],
+                outcome="ok",
+            )
+            try:
+                self._send_json(
+                    200,
+                    wifi.call(
+                        "connect", ssid=ssid, psk=psk, key_mgmt=key_mgmt, hidden=hidden
+                    ),
+                )
+            except wifi.WifiError as exc:
+                self._send_json(502, {"error": str(exc)})
+            return
+
+        if suffix == "wifi/disconnect":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            audit.log_event("wifi.disconnect", account=session, outcome="ok")
+            try:
+                self._send_json(200, wifi.call("disconnect"))
+            except wifi.WifiError as exc:
+                self._send_json(502, {"error": str(exc)})
             return
 
         if suffix == "message":

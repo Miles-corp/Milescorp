@@ -35,6 +35,8 @@ ACCESS_MAX = 500
 _SENSITIVE = (
     "password",
     "passwd",
+    "passphrase",
+    "psk",
     "secret",
     "token",
     "apikey",

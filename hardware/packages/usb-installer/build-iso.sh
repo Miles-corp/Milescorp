@@ -377,6 +377,33 @@ if [ -f "$WORK/grub.cfg" ]; then
 fi
 echo "Menus coupes + arguments automatiques injectes (BIOS + UEFI)."
 
+# --- 6 bis. md5sum.txt : corriger les 3 fichiers que le build modifie ------
+# Sans cela, l'entree « Verifier l'integrite du disque » de l'installateur
+# signale trois faux positifs et ne sert plus a diagnostiquer une cle
+# defectueuse (cas reel : libc6 .deb corrompu pendant debootstrap).
+MD5_TXT="$WORK/md5sum.txt"
+rm -f "$MD5_TXT"
+xorriso -osirrox on -indev "$ISO" -extract /md5sum.txt "$MD5_TXT" 2>/dev/null || true
+MAP_MD5=()
+if [ -f "$MD5_TXT" ]; then
+    chmod u+w "$MD5_TXT"
+    for PAIR in \
+        "$WORK/initrd-_install.amd_initrd.gz/initrd-new.gz:./install.amd/initrd.gz" \
+        "$WORK/initrd-_install.amd_gtk_initrd.gz/initrd-new.gz:./install.amd/gtk/initrd.gz" \
+        "$WORK/grub.cfg:./boot/grub/grub.cfg"
+    do
+        FICHIER="${PAIR%%:*}"
+        CHEMIN="${PAIR#*:}"
+        [ -f "$FICHIER" ] || continue
+        H=$(md5sum "$FICHIER" | cut -d' ' -f1)
+        sed -i -E "s|^[0-9a-f]{32}  ${CHEMIN//./\\.}$|$H  $CHEMIN|" "$MD5_TXT"
+    done
+    MAP_MD5=( -map "$MD5_TXT" /md5sum.txt )
+    echo "md5sum.txt corrige (initrd x2 + grub.cfg) : le controle d'integrite devient fiable."
+else
+    echo "ATTENTION : md5sum.txt absent de l'ISO source."
+fi
+
 # ------------------------------------------------- 7. REGENERATION ISO
 echo "=== 6/6 — Regeneration de l'ISO hybride ==="
 OUTISO="$OUTDIR/miles-debian13-autoinstall-$(date +%Y%m%d).iso"
@@ -390,6 +417,9 @@ XORRISO_ARGS=(
   -map "$WORK/files" /files
   -map "$PRESED" /preseed.cfg
 )
+if [ "${#MAP_MD5[@]}" -gt 0 ]; then
+    XORRISO_ARGS+=( "${MAP_MD5[@]}" )
+fi
 if [ "${#MAP_ISOLINUX[@]}" -gt 0 ]; then
     XORRISO_ARGS+=( "${MAP_ISOLINUX[@]}" )
 fi
@@ -448,6 +478,20 @@ grep -q 'language=fr' "$WORK/verify-gtk.cfg" \
 grep -q 'preseed/file=/cdrom/preseed.cfg' "$WORK/verify-gtk.cfg" \
     || { echo "ERREUR : preseed/file absent des arguments noyau BIOS."; exit 1; }
 echo "Menu BIOS verifie : initrd texte sans speakup, console=tty0 seule (aucun ttyS0), nomodeset, langue fr, preseed fichier."
+
+# Verification du md5sum.txt embarque : il doit annoncer les nouveaux initrd,
+# sinon le controle d'integrite du disque mentirait.
+rm -f "$WORK/verify-md5.txt"
+xorriso -osirrox on -indev "$OUTISO" -extract /md5sum.txt "$WORK/verify-md5.txt" 2>/dev/null || true
+if [ -f "$WORK/verify-md5.txt" ]; then
+    M1=$(md5sum "$WORK/initrd-_install.amd_initrd.gz/initrd-new.gz" | cut -d' ' -f1)
+    M2=$(md5sum "$WORK/initrd-_install.amd_gtk_initrd.gz/initrd-new.gz" | cut -d' ' -f1)
+    grep -q "^$M1  ./install.amd/initrd.gz$" "$WORK/verify-md5.txt" \
+        || { echo "ERREUR : md5sum.txt ne correspond pas a l'initrd texte."; exit 1; }
+    grep -q "^$M2  ./install.amd/gtk/initrd.gz$" "$WORK/verify-md5.txt" \
+        || { echo "ERREUR : md5sum.txt ne correspond pas a l'initrd graphique."; exit 1; }
+    echo "md5sum.txt verifie dans l'ISO de sortie (initrd texte + graphique)."
+fi
 
 ( cd "$OUTDIR" && sha256sum "$(basename "$OUTISO")" > SHA256-ISO-SUMS )
 echo

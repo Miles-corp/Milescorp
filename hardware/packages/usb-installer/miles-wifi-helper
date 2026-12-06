@@ -1,0 +1,493 @@
+#!/usr/bin/python3 -I
+"""Helper Wi-Fi privilégié de MILES (root, commandes fixes).
+
+Contrat de sécurité
+-------------------
+* socket Unix /run/miles-wifi/control.sock, root:miles-wifi, 0660 ;
+* quatre verbes seulement : status, scan, connect, disconnect ;
+* aucune donnée utilisateur ne devient un argument de commande : le SSID et
+  le PSK servent uniquement à écrire un profil keyfile 0600, jamais un argv ;
+* le PSK n'est jamais journalisé, ni renvoyé au client, ni placé dans un
+  environnement de processus ;
+* pas de shell, pas de sudo, pas de polkit : ce processus est le seul
+  privilégié et il est confiné par systemd.
+
+Le fichier doit rester root:root 0755 dans un répertoire non inscriptible par
+l'utilisateur miles. Toute modification exige une revue indépendante.
+"""
+
+from __future__ import annotations
+
+import grp
+import json
+import os
+import pwd
+import re
+import socket
+import stat
+import struct
+import subprocess
+import sys
+import time
+import uuid
+from typing import Any
+
+SOCKET_PATH = "/run/miles-wifi/control.sock"
+RUN_DIR = "/run/miles-wifi"
+NM_DIR = "/etc/NetworkManager/system-connections"
+PROFILE_PATH = os.path.join(NM_DIR, "miles-wifi.nmconnection")
+PROFILE_TMP = os.path.join(NM_DIR, ".miles-wifi.tmp")
+PROFILE_NAME = "miles-wifi"
+PROFILE_UUID = str(uuid.uuid5(uuid.NAMESPACE_URL, "https://miles.invalid/nm/wifi"))
+NMCLI = "/usr/bin/nmcli"
+MAX_MESSAGE = 4096
+SCAN_MIN_INTERVAL = 5.0
+DEVICE_RE = re.compile(r"^[A-Za-z0-9_.-]{1,32}$")
+KEY_MGMT = {"wpa-psk", "sae"}
+_last_scan = 0.0
+
+
+class BadRequest(Exception):
+    """Requête invalide, message sûr pour l'utilisateur."""
+
+
+class CommandFailed(Exception):
+    """Échec nmcli ou système, message déjà expurgé."""
+
+
+def log(message: str) -> None:
+    print("miles-wifi: " + message, file=sys.stderr, flush=True)
+
+
+def redact(text: str, secret: str = "") -> str:
+    if secret:
+        text = text.replace(secret, "***")
+    return " ".join(text.split())[:300]
+
+
+def nmcli(*args: str, timeout: float = 20.0) -> tuple[int, str, str]:
+    env = {
+        "PATH": "/usr/sbin:/usr/bin:/sbin:/bin",
+        "HOME": RUN_DIR,
+        "LANG": "C.UTF-8",
+        "LC_ALL": "C.UTF-8",
+    }
+    try:
+        proc = subprocess.run(
+            [NMCLI, *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            env=env,
+            shell=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise CommandFailed("délai nmcli dépassé") from exc
+    except OSError as exc:
+        raise CommandFailed("nmcli indisponible (%s)" % type(exc).__name__) from exc
+    return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+
+def must(*args: str, timeout: float = 20.0) -> str:
+    code, out, err = nmcli(*args, timeout=timeout)
+    if code != 0:
+        raise CommandFailed(redact(err or out))
+    return out
+
+
+def ignore(*args: str, timeout: float = 20.0) -> None:
+    try:
+        nmcli(*args, timeout=timeout)
+    except CommandFailed:
+        pass
+
+
+def unescape(value: str) -> str:
+    result: list[str] = []
+    index = 0
+    while index < len(value):
+        if value[index] == "\\" and index + 1 < len(value):
+            result.append(value[index + 1])
+            index += 2
+        else:
+            result.append(value[index])
+            index += 1
+    return "".join(result)
+
+
+def split_terse(line: str) -> list[str]:
+    fields: list[str] = []
+    current: list[str] = []
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\" and index + 1 < len(line):
+            current.append(line[index:index + 2])
+            index += 2
+        elif char == ":":
+            fields.append("".join(current))
+            current = []
+            index += 1
+        else:
+            current.append(char)
+            index += 1
+    fields.append("".join(current))
+    return [unescape(field) for field in fields]
+
+
+def clean_ssid(value: Any) -> str:
+    if not isinstance(value, str):
+        raise BadRequest("SSID manquant")
+    raw = value.encode("utf-8")
+    if not 1 <= len(raw) <= 32:
+        raise BadRequest("SSID : 1 à 32 octets")
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in value):
+        raise BadRequest("SSID : caractères de contrôle interdits")
+    return value
+
+
+def clean_psk(value: Any) -> str:
+    if not isinstance(value, str):
+        raise BadRequest("mot de passe manquant")
+    if len(value) == 64 and re.fullmatch(r"[0-9A-Fa-f]{64}", value):
+        return value
+    if not 8 <= len(value) <= 63:
+        raise BadRequest("mot de passe : 8 à 63 caractères")
+    if any(not 0x20 <= ord(char) <= 0x7E for char in value):
+        raise BadRequest("mot de passe : ASCII imprimable uniquement")
+    return value
+
+
+def keyfile_escape(value: str) -> str:
+    value = value.replace("\\", "\\\\")
+    if value.startswith(" "):
+        value = "\\s" + value[1:]
+    if value.endswith(" "):
+        value = value[:-1] + "\\s"
+    return value
+
+
+def write_profile(ssid: str, psk: str, key_mgmt: str, hidden: bool) -> None:
+    try:
+        info = os.stat(NM_DIR)
+    except OSError as exc:
+        raise CommandFailed("dossier NetworkManager inaccessible") from exc
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise CommandFailed("dossier NetworkManager non sûr")
+    lines = [
+        "[connection]",
+        "id=" + PROFILE_NAME,
+        "uuid=" + PROFILE_UUID,
+        "type=wifi",
+        "autoconnect=true",
+        "autoconnect-priority=-10",
+        "",
+        "[wifi]",
+        "mode=infrastructure",
+        "ssid=" + keyfile_escape(ssid),
+    ]
+    if hidden:
+        lines.append("hidden=true")
+    lines.extend(
+        [
+            "",
+            "[wifi-security]",
+            "key-mgmt=" + key_mgmt,
+            "psk=" + keyfile_escape(psk),
+            "",
+            "[ipv4]",
+            "method=auto",
+            "",
+            "[ipv6]",
+            "method=auto",
+            "",
+        ]
+    )
+    content = "\n".join(lines).encode("utf-8")
+    descriptor = os.open(
+        PROFILE_TMP,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW,
+        0o600,
+    )
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(content)
+        handle.flush()
+        os.fsync(handle.fileno())
+        os.fchmod(handle.fileno(), 0o600)
+    os.replace(PROFILE_TMP, PROFILE_PATH)
+
+
+def device_rows() -> list[dict[str, str]]:
+    output = must("-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device")
+    rows: list[dict[str, str]] = []
+    for line in output.splitlines():
+        fields = split_terse(line)
+        if len(fields) >= 4 and fields[0]:
+            rows.append(
+                {
+                    "device": fields[0],
+                    "type": fields[1],
+                    "state": fields[2],
+                    "connection": fields[3],
+                }
+            )
+    return rows
+
+
+def addresses(device: str) -> list[str]:
+    if not DEVICE_RE.match(device):
+        return []
+    code, output, _ = nmcli("-g", "IP4.ADDRESS", "device", "show", device, timeout=10)
+    if code != 0:
+        return []
+    return [line.strip() for line in output.splitlines() if line.strip()]
+
+
+def active_ssid() -> str:
+    code, output, _ = nmcli(
+        "-t", "-f", "IN-USE,SSID", "device", "wifi", "list",
+        "--rescan", "no", timeout=15,
+    )
+    if code != 0:
+        return ""
+    for line in output.splitlines():
+        fields = split_terse(line)
+        if len(fields) >= 2 and fields[0].strip() in ("*", "yes"):
+            return fields[1]
+    return ""
+
+
+def status() -> dict[str, Any]:
+    rows = device_rows()
+    result: dict[str, Any] = {"wifi": None, "ethernet": None, "devices": rows}
+    wifi = next((row for row in rows if row["type"] == "wifi"), None)
+    if wifi is not None:
+        connected = wifi["state"] == "connected"
+        result["wifi"] = {
+            **wifi,
+            "ssid": active_ssid() if connected else "",
+            "ipv4": addresses(wifi["device"]) if connected else [],
+        }
+    ethernet = next(
+        (row for row in rows if row["type"] == "ethernet" and row["state"] == "connected"),
+        None,
+    )
+    if ethernet is None:
+        ethernet = next((row for row in rows if row["type"] == "ethernet"), None)
+    if ethernet is not None:
+        result["ethernet"] = {
+            **ethernet,
+            "ipv4": addresses(ethernet["device"]) if ethernet["state"] == "connected" else [],
+        }
+    return result
+
+
+def scan() -> list[dict[str, Any]]:
+    global _last_scan
+    now = time.monotonic()
+    rescan = "yes" if now - _last_scan >= SCAN_MIN_INTERVAL else "no"
+    if rescan == "yes":
+        _last_scan = now
+    code, output, error = nmcli(
+        "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY",
+        "device", "wifi", "list", "--rescan", rescan,
+        timeout=30 if rescan == "yes" else 15,
+    )
+    if code != 0:
+        code, output, error = nmcli(
+            "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY",
+            "device", "wifi", "list", "--rescan", "no", timeout=15,
+        )
+    if code != 0:
+        raise CommandFailed(redact(error or output))
+    networks: dict[str, dict[str, Any]] = {}
+    for line in output.splitlines():
+        fields = split_terse(line)
+        if len(fields) < 4 or not fields[1]:
+            continue
+        try:
+            signal = int(fields[2])
+        except ValueError:
+            signal = 0
+        security = fields[3].strip()
+        if security == "--":
+            security = ""
+        in_use = fields[0].strip() in ("*", "yes")
+        entry = networks.get(fields[1])
+        if entry is None:
+            networks[fields[1]] = {
+                "ssid": fields[1],
+                "signal": signal,
+                "security": security,
+                "in_use": in_use,
+                "key_mgmt": "wpa-psk",
+            }
+        else:
+            entry["signal"] = max(entry["signal"], signal)
+            entry["in_use"] = entry["in_use"] or in_use
+            entry["security"] = entry["security"] or security
+        entry = networks[fields[1]]
+        entry["key_mgmt"] = (
+            "sae" if ("WPA3" in entry["security"] and "WPA2" not in entry["security"])
+            else "wpa-psk"
+        )
+    return sorted(networks.values(), key=lambda item: item["signal"], reverse=True)[:64]
+
+
+def connect(ssid_value: Any, psk_value: Any, key_mgmt: Any, hidden: Any) -> dict[str, Any]:
+    ssid = clean_ssid(ssid_value)
+    psk = clean_psk(psk_value)
+    if not isinstance(key_mgmt, str) or key_mgmt not in KEY_MGMT:
+        raise BadRequest("méthode de sécurité non prise en charge")
+    if not isinstance(hidden, bool):
+        raise BadRequest("hidden doit être un booléen")
+    written = False
+    try:
+        ignore("connection", "down", "uuid", PROFILE_UUID, timeout=20)
+        write_profile(ssid, psk, key_mgmt, hidden)
+        written = True
+        must("connection", "reload", timeout=20)
+        must("--wait", "45", "connection", "up", "uuid", PROFILE_UUID, timeout=60)
+    except (CommandFailed, OSError) as exc:
+        if written:
+            ignore("connection", "delete", "uuid", PROFILE_UUID, timeout=20)
+            try:
+                os.unlink(PROFILE_PATH)
+            except OSError:
+                pass
+        raise CommandFailed(redact(str(exc), psk)) from None
+    return status()
+
+
+def disconnect() -> dict[str, Any]:
+    ignore("connection", "down", "uuid", PROFILE_UUID, timeout=20)
+    ignore(
+        "connection", "modify", "uuid", PROFILE_UUID,
+        "connection.autoconnect", "no", timeout=20,
+    )
+    current = status()
+    ethernet = current.get("ethernet")
+    if isinstance(ethernet, dict) and ethernet.get("state") != "connected":
+        device = str(ethernet.get("device") or "")
+        if DEVICE_RE.match(device):
+            ignore("device", "connect", device, timeout=40)
+            current = status()
+    return current
+
+
+def dispatch(request: Any) -> dict[str, Any]:
+    if not isinstance(request, dict):
+        raise BadRequest("objet JSON attendu")
+    command = request.get("cmd")
+    if command in ("status", "scan"):
+        if set(request) != {"cmd"}:
+            raise BadRequest("champ inconnu")
+        return {"status": status()} if command == "status" else {"networks": scan()}
+    if command == "connect":
+        if set(request) - {"cmd", "ssid", "psk", "key_mgmt", "hidden"}:
+            raise BadRequest("champ inconnu")
+        return {
+            "status": connect(
+                request.get("ssid"),
+                request.get("psk"),
+                request.get("key_mgmt", "wpa-psk"),
+                request.get("hidden", False),
+            )
+        }
+    if command == "disconnect":
+        if set(request) != {"cmd"}:
+            raise BadRequest("champ inconnu")
+        return {"status": disconnect()}
+    raise BadRequest("commande inconnue")
+
+
+def reply(connection: socket.socket, payload: dict[str, Any]) -> None:
+    connection.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+def main() -> int:
+    try:
+        miles_uid = pwd.getpwnam("miles").pw_uid
+        wifi_gid = grp.getgrnam("miles-wifi").gr_gid
+    except KeyError as exc:
+        log("utilisateur ou groupe absent: %s" % exc)
+        return 1
+    os.umask(0o077)
+    try:
+        os.makedirs(RUN_DIR, mode=0o750, exist_ok=True)
+    except OSError as exc:
+        log("répertoire %s: %s" % (RUN_DIR, type(exc).__name__))
+        return 1
+    info = os.stat(RUN_DIR)
+    if info.st_gid != wifi_gid or stat.S_IMODE(info.st_mode) & 0o007:
+        log("répertoire %s: groupe ou permissions inattendus" % RUN_DIR)
+        return 1
+    os.chmod(RUN_DIR, 0o750)
+    try:
+        os.unlink(SOCKET_PATH)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log("socket existant: %s" % type(exc).__name__)
+        return 1
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(SOCKET_PATH)
+    os.chmod(SOCKET_PATH, 0o660)
+    info = os.stat(SOCKET_PATH)
+    if info.st_gid != wifi_gid:
+        log("socket: groupe inattendu (vérifier Group=miles-wifi)")
+        return 1
+    server.listen(8)
+    log("prêt sur " + SOCKET_PATH)
+    while True:
+        connection, _ = server.accept()
+        with connection:
+            try:
+                connection.settimeout(10.0)
+                raw = connection.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
+                )
+                _pid, peer_uid, _peer_gid = struct.unpack("3i", raw)
+                if peer_uid not in (0, miles_uid):
+                    reply(connection, {"ok": False, "error": "accès refusé"})
+                    continue
+                buffer = b""
+                while len(buffer) <= MAX_MESSAGE and not buffer.endswith(b"\n"):
+                    chunk = connection.recv(1024)
+                    if not chunk:
+                        break
+                    buffer += chunk
+                if len(buffer) > MAX_MESSAGE:
+                    reply(connection, {"ok": False, "error": "requête trop longue"})
+                    continue
+                try:
+                    request = json.loads(buffer.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+                    reply(connection, {"ok": False, "error": "JSON invalide"})
+                    continue
+                command = request.get("cmd") if isinstance(request, dict) else "?"
+                label = str(command)[:32]
+                try:
+                    result = dispatch(request)
+                    log("%s ok" % label)
+                    reply(connection, {"ok": True, "cmd": command, **result})
+                except BadRequest as exc:
+                    log("%s refusé" % label)
+                    reply(connection, {"ok": False, "error": str(exc)})
+                except CommandFailed as exc:
+                    log("%s échec: %s" % (label, exc))
+                    reply(
+                        connection,
+                        {"ok": False, "error": "opération impossible", "detail": str(exc)},
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    log("%s erreur: %s" % (label, type(exc).__name__))
+                    reply(connection, {"ok": False, "error": "erreur interne"})
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

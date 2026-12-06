@@ -72,6 +72,21 @@ Sortie : `releases/miles-debian13-autoinstall-<date>.iso` (~790 Mo) et
 4. Le système installé démarre : console de connexion `miles` (mot de passe
    dans `releases/miles-box-credentials.txt`).
 
+### Vérifier la clé AVANT d'installer (2 minutes, fortement recommandé)
+
+Une clé mal écrite rend des octets faux : `debootstrap` échoue alors sur un
+`.deb` « corrompu » (`libc6_…_amd64.deb was corrupt`) alors que l'ISO est
+saine. Le contrôle intégré permet de trancher :
+
+1. Au menu de démarrage (visible 10 s), choisir **Options avancées…** puis
+   **Vérifier l'intégrité du disque**.
+2. Le contrôle doit annoncer **0 fichier en échec**.
+3. S'il signale des erreurs : réécrire la clé en **mode DD** (Rufus) ou avec
+   **balenaEtcher** (qui vérifie après écriture), si possible sur un autre
+   port USB, puis refaire le contrôle.
+4. Si le contrôle passe mais que l'installation échoue encore sur un `.deb`,
+   suspecter la **mémoire vive** (memtest) — c'est la seconde cause classique.
+
 ## 4. Après l'installation
 
 | Accès | Comment |
@@ -95,6 +110,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8787/
 | Symptôme | Cause / solution |
 |---|---|
 | **Écran noir** après le menu | C'était la régression corrigée en 2026-12 : `console=ttyS0` en dernier détournait `/dev/console` vers un port série inexistant, et l'initrd GTK mourait sans pilote graphique. L'ISO courante utilise `console=tty0` seul, l'initrd **texte** et `nomodeset` en BIOS |
+| `… .deb was corrupt` pendant « Installer le système de base » | La clé rend des octets faux (ou la RAM). L'ISO est vérifiée en interne : refaire le **contrôle d'intégrité du disque** (ci-dessus), réécrire en **DD** sur un autre port, sinon memtest |
 | `amdgpu ... raven_gpu_info.bin` au boot du système installé | Le firmware doit être installé : c'est dans `pkgsel/include` depuis 2026-12 (`firmware-amd-graphics`) |
 | WiFi absent | `nmcli device wifi list` ; firmwares Realtek/Intel/Atheros/MediaTek installés par défaut |
 | L'installation s'arrête sur une question | Le preseed n'a pas été lu : reconstruire l'ISO et ré-écrire la clé |

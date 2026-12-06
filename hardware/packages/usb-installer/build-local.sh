@@ -69,5 +69,25 @@ export MILES_USER_HASH="$USER_HASH"
 export MILES_ROOT_HASH="$ROOT_HASH"
 export AUTHORIZED_KEYS_FILE="$AUTH"
 
+# --- 4. Dossier de travail NATIF (ext4) ---
+# Le repack des initrd sur /mnt/c (drvfs) prend ~40 min ; sur ext4, quelques
+# minutes. L'ISO finale est de toute façon copiée dans releases/.
+NATIVE_WORK="${MILES_ISO_WORK:-/root/miles-iso-work}"
+mkdir -p "$NATIVE_WORK"
+for FICHIER in SHA256SUMS; do
+    if [ -f "$ISA_DIR/.usb-iso-build/$FICHIER" ] && [ ! -f "$NATIVE_WORK/$FICHIER" ]; then
+        cp -f "$ISA_DIR/.usb-iso-build/$FICHIER" "$NATIVE_WORK/$FICHIER"
+    fi
+done
+for NETINST in "$ISA_DIR"/.usb-iso-build/debian-*-amd64-netinst.iso; do
+    [ -f "$NETINST" ] || continue
+    if [ ! -f "$NATIVE_WORK/$(basename "$NETINST")" ]; then
+        echo "Copie de l'ISO netinst vers $NATIVE_WORK (une seule fois)..."
+        cp -f "$NETINST" "$NATIVE_WORK/"
+    fi
+done
+export WORK="$NATIVE_WORK"
+export OUTDIR="$NATIVE_WORK/out"
+
 cd "$ISA_DIR"
 exec bash "$ISA_DIR/build-iso.sh"

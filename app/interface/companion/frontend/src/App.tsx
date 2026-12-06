@@ -17,6 +17,7 @@ import { PairPage } from "./pages/Pair";
 import { SettingsPage } from "./pages/Settings";
 import { JournalPage } from "./pages/Journal";
 import { DevPage } from "./pages/Dev";
+import { NetworkPage } from "./pages/Network";
 import { PresentationPage } from "./pages/Presentation";
 
 function Splash() {
@@ -84,6 +85,7 @@ export function App() {
               <Route path="/reglages" element={<SettingsPage />} />
               <Route path="/journal" element={<JournalPage />} />
               <Route path="/developpeur" element={<DevPage />} />
+              <Route path="/reseau" element={<NetworkPage />} />
             </Route>
             <Route path="*" element={<NotFound />} />
           </Routes>

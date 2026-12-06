@@ -1,0 +1,42 @@
+[Unit]
+Description=MILES Wi-Fi helper (nmcli fixe, root)
+Documentation=file:/usr/local/libexec/miles-wifi-helper
+After=dbus.service NetworkManager.service
+Wants=NetworkManager.service
+Before=miles-companion.service
+
+[Service]
+Type=simple
+User=root
+Group=miles-wifi
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/miles-wifi-helper
+Restart=on-failure
+RestartSec=2
+
+RuntimeDirectory=miles-wifi
+RuntimeDirectoryMode=0750
+UMask=0077
+LimitCORE=0
+TasksMax=64
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/etc/NetworkManager/system-connections
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

@@ -60,6 +60,7 @@ export function Layout() {
             { to: "/developpeur", label: "Outils développeur" },
           ]
         : []),
+      ...(me?.account.role === "admin" ? [{ to: "/reseau", label: "Réseau" }] : []),
       { to: "/presentation", label: "Présentation" },
     ]
       .sort((a, b) => b.to.length - a.to.length)
@@ -167,6 +168,9 @@ export function Layout() {
   const secondary = [
     ...ALL.filter((item) => !TABS.some((tab) => tab.to === item.to)),
     { to: "/presentation", label: "Présentation", short: "Présentation", icon: "ri-presentation-line" },
+    ...(me?.account.role === "admin"
+      ? [{ to: "/reseau", label: "Réseau", short: "Réseau", icon: "ri-wifi-line" }]
+      : []),
     ...(dev
       ? [
           { to: "/journal", label: "Journal", short: "Journal", icon: "ri-terminal-box-line" },
@@ -238,6 +242,15 @@ export function Layout() {
               >
                 <i className="ri-tools-line" aria-hidden="true" />
                 Outils développeur
+              </NavLink>
+            ) : null}
+            {me?.account.role === "admin" ? (
+              <NavLink
+                to="/reseau"
+                className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
+              >
+                <i className="ri-wifi-line" aria-hidden="true" />
+                Réseau
               </NavLink>
             ) : null}
           </div>

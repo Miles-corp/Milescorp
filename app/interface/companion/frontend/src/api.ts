@@ -203,6 +203,23 @@ export const api = {
       error?: string;
       exit_code?: number;
     }>("/dev/command", { method: "POST", body: { command } }),
+  wifiStatus: () =>
+    request<{ ok: boolean; status: Record<string, unknown> }>("/wifi/status"),
+  wifiScan: () =>
+    request<{ ok: boolean; networks: unknown[] }>("/wifi/scan", {
+      method: "POST",
+      body: {},
+    }),
+  wifiConnect: (ssid: string, psk: string, key_mgmt: string) =>
+    request<{ ok: boolean; status: Record<string, unknown> }>("/wifi/connect", {
+      method: "POST",
+      body: { ssid, psk, key_mgmt },
+    }),
+  wifiDisconnect: () =>
+    request<{ ok: boolean; status: Record<string, unknown> }>("/wifi/disconnect", {
+      method: "POST",
+      body: {},
+    }),
   accounts: () => request<{ accounts: Account[] }>("/accounts"),
   createAccount: (data: {
     username: string;
