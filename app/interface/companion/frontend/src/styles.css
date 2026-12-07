@@ -3063,7 +3063,58 @@ textarea:focus {
   cursor: pointer;
 }
 
-/* Outils développeur — sortie brute et actions alignées. */
+/* Détail progressif : le cockpit montre d'abord l'état, le détail ensuite. */
+.disclosure {
+  margin: 8px 0 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 4px 18px;
+}
+
+.disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  cursor: pointer;
+  font-weight: 500;
+  list-style: none;
+}
+
+.disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > summary::after {
+  content: "\\ea4e";
+  margin-left: auto;
+  font-family: remixicon;
+  color: var(--muted);
+  transition: transform var(--dur-2) var(--ease);
+}
+
+.disclosure[open] > summary::after {
+  transform: rotate(180deg);
+}
+
+.disclosure > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+
+.disclosure .applet-grid {
+  padding: 4px 0 16px;
+}
+
+/* Chiffres alignés : une mesure qui bouge ne doit pas faire sauter la ligne. */
+.metric-value,
+.status-summary,
+.mono,
+.table td {
+  font-variant-numeric: tabular-nums;
+}
 .log-view {
   margin: 0;
   padding: 12px 14px;

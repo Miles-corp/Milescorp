@@ -165,6 +165,15 @@ export function Layout() {
     navigate("/connexion", { replace: true });
   }
 
+  async function copyAddress() {
+    try {
+      await navigator.clipboard.writeText(window.location.origin);
+      toast.show("Adresse du site copiée.", "ok");
+    } catch {
+      toast.show("Copie impossible : sélectionnez l'adresse manuellement.", "error");
+    }
+  }
+
   const secondary = [
     ...ALL.filter((item) => !TABS.some((tab) => tab.to === item.to)),
     { to: "/presentation", label: "Présentation", short: "Présentation", icon: "ri-presentation-line" },
@@ -286,6 +295,15 @@ export function Layout() {
           <p className="topbar-title">{current}</p>
           <div className="topbar-right">
             {dev ? <span className="badge badge-warn">mode développeur</span> : null}
+            <button
+              type="button"
+              className="btn btn-quiet btn-small copy-address"
+              onClick={() => void copyAddress()}
+              title="Copier l'adresse du site (utile pour l'ouvrir sur le téléphone)"
+            >
+              <i className="ri-link" aria-hidden="true" />
+              <span className="mono">{window.location.host}</span>
+            </button>
             <button
               type="button"
               className="icon-btn"

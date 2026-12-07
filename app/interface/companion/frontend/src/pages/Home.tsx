@@ -89,6 +89,16 @@ export function HomePage() {
   const providerReady = Boolean(status?.provider?.configured);
   const boxReady = Boolean(status?.box?.available);
   const needsSetup = !me?.miles_configured || !providerReady;
+  // Couche 1 du cockpit : une phrase qui dit l'état réel avant les chiffres.
+  const missingPieces = [
+    !me?.miles_configured ? "MILES" : null,
+    !providerReady ? "le fournisseur IA" : null,
+    !boxReady ? "le boîtier" : null,
+  ].filter((piece): piece is string => Boolean(piece));
+  const summary =
+    missingPieces.length === 0
+      ? "Tout répond : MILES, fournisseur IA et boîtier."
+      : `À configurer : ${missingPieces.join(", ")}.`;
 
   return (
     <>
@@ -106,6 +116,12 @@ export function HomePage() {
 
       {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
       {loading && !status ? <Loading label="Lecture de l'état réel…" /> : null}
+
+      {status ? (
+        <p className="status-summary" role="status">
+          {summary}
+        </p>
+      ) : null}
 
       {/* Rien n'est affirmé avant la lecture : sans relevé, l'état n'est pas « muet ». */}
       {status ? (
@@ -313,10 +329,14 @@ export function HomePage() {
         </Card>
       </div>
 
-      <Card
-        title="Applets"
-        subtitle="trois types : primitive système, rendu, action confirmée"
-      >
+      <details className="disclosure">
+        <summary>
+          <i className="ri-information-line" aria-hidden="true" />
+          Comment fonctionne ce cockpit
+          <span className="muted small">
+            {applets.length} briques — primitives système, rendus, actions confirmées
+          </span>
+        </summary>
         <div className="applet-grid">
           {applets.map((applet) => (
             <article className="applet" key={applet.id}>
@@ -338,7 +358,7 @@ export function HomePage() {
             </article>
           ))}
         </div>
-      </Card>
+      </details>
     </>
   );
 }
