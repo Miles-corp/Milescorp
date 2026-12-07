@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
 
 // Le site est servi par le serveur Python du Companion, à la racine (`/`).
 // Les ressources partagées (polices, icônes, images, vidéo) restent dans
@@ -8,7 +9,7 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   base: "/",
   publicDir: "public",
-  plugins: [react()],
+  plugins: [react(), tailwindcss()],
   build: {
     outDir: "../dist",
     emptyOutDir: true,

@@ -1,0 +1,165 @@
+/* ============================================================
+   Miles Companion — design system Tailwind v4
+   Palette : indigo / cyan / corail — clair dominant.
+   ============================================================ */
+
+@import "tailwindcss";
+
+/* Le thème sombre reste piloté par `data-theme="dark"` sur <html>. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@theme {
+  --font-sans: "Jost", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+
+  --color-ink: #0b1020;
+  --color-ink-soft: #5b6575;
+  --color-ink-faint: #8a94a4;
+
+  --color-brand-50: #eef2ff;
+  --color-brand-100: #e0e7ff;
+  --color-brand-500: #6366f1;
+  --color-brand-600: #4f46e5;
+  --color-brand-700: #4338ca;
+
+  --color-lagoon-500: #06b6d4;
+  --color-lagoon-600: #0891b2;
+  --color-coral-500: #f43f5e;
+  --color-coral-600: #e11d48;
+
+  --radius-card: 1.5rem;
+  --radius-hero: 2rem;
+  --radius-pill: 9999px;
+
+  --shadow-soft: 0 10px 26px rgb(16 24 40 / 0.08);
+  --shadow-lift: 0 22px 48px rgb(79 70 229 / 0.18);
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    scroll-behavior: smooth;
+  }
+
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+
+  body {
+    @apply bg-[#f6f7fb] text-ink font-sans antialiased;
+    background-image:
+      radial-gradient(1100px 640px at 10% -8%, rgb(79 70 229 / 0.14), transparent 62%),
+      radial-gradient(880px 560px at 94% 4%, rgb(8 145 178 / 0.12), transparent 64%),
+      radial-gradient(760px 520px at 48% 108%, rgb(225 29 72 / 0.08), transparent 62%);
+    background-attachment: fixed;
+  }
+
+  html[data-theme="dark"] body {
+    @apply bg-[#0a0c11] text-slate-100;
+    background-image:
+      radial-gradient(1100px 640px at 10% -8%, rgb(99 102 241 / 0.24), transparent 62%),
+      radial-gradient(880px 560px at 94% 4%, rgb(34 211 238 / 0.16), transparent 64%),
+      radial-gradient(760px 520px at 48% 108%, rgb(244 63 94 / 0.14), transparent 62%);
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    @apply bg-brand-100 text-brand-700;
+  }
+
+  :focus-visible {
+    @apply outline-2 outline-offset-2 outline-brand-600;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+@layer components {
+  /* Verre : surface translucide, bordure fine, flou d'arrière-plan. */
+  .glass {
+    @apply border border-slate-900/10 bg-white/65 backdrop-blur-xl;
+  }
+
+  html[data-theme="dark"] .glass {
+    @apply border-white/10 bg-white/[0.04];
+  }
+
+  /* Carte : arrondi large, ombre douce, élévation au survol. */
+  .surface {
+    @apply rounded-card border border-slate-900/10 bg-white/80 shadow-soft backdrop-blur-sm;
+  }
+
+  html[data-theme="dark"] .surface {
+    @apply border-white/10 bg-white/[0.045] shadow-none;
+  }
+
+  .pill {
+    @apply rounded-pill;
+  }
+
+  /* Bulles d'arrière-plan : flou 80 px, animation GPU. */
+  .blob {
+    @apply pointer-events-none absolute h-[42vmax] w-[42vmax] rounded-full;
+    filter: blur(80px);
+    opacity: 0.32;
+    will-change: transform;
+  }
+
+  .blob-indigo {
+    background: radial-gradient(circle at 35% 35%, #6366f1, transparent 68%);
+    top: -14vmax;
+    left: -10vmax;
+    animation: float-a 18s cubic-bezier(0.2, 0, 0, 1) infinite;
+  }
+
+  .blob-cyan {
+    background: radial-gradient(circle at 50% 50%, #06b6d4, transparent 66%);
+    top: 10vmax;
+    right: -16vmax;
+    opacity: 0.26;
+    animation: float-b 14s cubic-bezier(0.2, 0, 0, 1) infinite;
+  }
+
+  .blob-coral {
+    background: radial-gradient(circle at 50% 50%, #f43f5e, transparent 66%);
+    bottom: -20vmax;
+    left: 30vw;
+    opacity: 0.18;
+    animation: float-c 16s cubic-bezier(0.2, 0, 0, 1) infinite;
+  }
+
+  @keyframes float-a {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(5vmax, 4vmax, 0) scale(1.08); }
+  }
+
+  @keyframes float-b {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(-4vmax, 6vmax, 0) scale(1.12); }
+  }
+
+  @keyframes float-c {
+    0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+    50% { transform: translate3d(-6vmax, -3vmax, 0) scale(1.06); }
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blob {
+    animation: none !important;
+  }
+}

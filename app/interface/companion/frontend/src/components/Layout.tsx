@@ -1,60 +1,108 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useAuth } from "../auth";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  Brain,
+  ChevronRight,
+  HardDrive,
+  Home,
+  Link2,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Moon,
+  Presentation,
+  QrCode,
+  Repeat,
+  Route,
+  Settings,
+  Sparkles,
+  Sun,
+  Terminal,
+  Wifi,
+  Wrench,
+  X,
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { api } from "../api";
+import { useAuth } from "../auth";
 import { promptInstall, useInstallState } from "../pwa";
 import { useToast } from "../toast";
 
-type NavItem = { to: string; label: string; short: string; icon: string; end?: boolean };
+type NavItem = { to: string; label: string; icon: LucideIcon; end?: boolean };
 
-const GROUPS: { title: string; items: NavItem[] }[] = [
-  {
-    title: "Pilotage",
-    items: [
-      { to: "/", label: "Accueil", short: "Accueil", icon: "ri-home-5-line", end: true },
-      { to: "/missions", label: "Missions", short: "Missions", icon: "ri-route-line" },
-      { to: "/miles", label: "Conversation", short: "MILES", icon: "ri-chat-3-line" },
-    ],
-  },
-  {
-    title: "Mémoire",
-    items: [
-      { to: "/memoire", label: "Mémoire", short: "Mémoire", icon: "ri-brain-line" },
-      { to: "/routines", label: "Routines", short: "Routines", icon: "ri-repeat-2-line" },
-    ],
-  },
-  {
-    title: "Système",
-    items: [
-      { to: "/boitier", label: "Boîtier", short: "Boîtier", icon: "ri-hard-drive-3-line" },
-      { to: "/ia", label: "Fournisseurs IA", short: "IA", icon: "ri-sparkling-2-line" },
-      { to: "/reglages", label: "Réglages", short: "Réglages", icon: "ri-settings-3-line" },
-    ],
-  },
-];
-
-const ALL = GROUPS.flatMap((group) => group.items);
-/** Quatre destinations au pouce, dans cet ordre, le reste derrière « Plus ». */
-const TABS = ["/", "/boitier", "/ia", "/missions"]
-  .map((path) => ALL.find((item) => item.to === path))
-  .filter((item): item is NavItem => Boolean(item));
+type Alert = {
+  tone: "warn" | "error";
+  text: string;
+  hint: string;
+  to: string;
+  since: string;
+};
 
 export function Layout() {
   const { me, logout, setTheme } = useAuth();
-  const navigate = useNavigate();
-  const toast = useToast();
   const { canInstall } = useInstallState();
+  const toast = useToast();
+  const navigate = useNavigate();
   const location = useLocation();
   const [sheetOpen, setSheetOpen] = useState(false);
-  const sheet = useRef<HTMLDivElement>(null);
-  const plus = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
+  const [alert, setAlert] = useState<Alert | null>(null);
   const dev = Boolean(me?.preferences.dev_mode);
-  const [alert, setAlert] = useState<
-    { tone: "warn" | "error"; text: string; hint: string; to: string; since: string } | null
-  >(null);
+  const admin = me?.account.role === "admin";
+  const dark = me?.preferences.theme === "dark";
 
-  // Alerte persistante : un service muet doit se voir sur toutes les pages.
+  const groups = useMemo(() => {
+    const base: { title: string; items: NavItem[] }[] = [
+      {
+        title: "Pilotage",
+        items: [
+          { to: "/", label: "Accueil", icon: Home, end: true },
+          { to: "/missions", label: "Missions", icon: Route },
+          { to: "/miles", label: "Conversation", icon: MessageSquare },
+        ],
+      },
+      {
+        title: "Mémoire",
+        items: [
+          { to: "/memoire", label: "Mémoire", icon: Brain },
+          { to: "/routines", label: "Routines", icon: Repeat },
+        ],
+      },
+      {
+        title: "Système",
+        items: [
+          { to: "/boitier", label: "Boîtier", icon: HardDrive },
+          { to: "/ia", label: "Fournisseurs IA", icon: Sparkles },
+          { to: "/reglages", label: "Réglages", icon: Settings },
+          ...(admin ? [{ to: "/reseau", label: "Réseau", icon: Wifi }] : []),
+        ],
+      },
+    ];
+    return base;
+  }, [admin]);
+
+  const all = useMemo(() => {
+    const items = groups.flatMap((group) => group.items);
+    if (dev) {
+      items.push({ to: "/journal", label: "Journal", icon: Terminal });
+      items.push({ to: "/developpeur", label: "Outils développeur", icon: Wrench });
+    }
+    return items;
+  }, [groups, dev]);
+
+  const current =
+    all
+      .slice()
+      .sort((a, b) => b.to.length - a.to.length)
+      .find((item) =>
+        item.end ? location.pathname === item.to : location.pathname.startsWith(item.to),
+      )?.label ?? "Présentation";
+
+  useEffect(() => {
+    setSheetOpen(false);
+  }, [location.pathname]);
+
+  // Alerte persistante : un service muet se voit sur toutes les pages.
   useEffect(() => {
     if (!me) return;
     let alive = true;
@@ -63,7 +111,7 @@ export function Layout() {
         const status = await api.status();
         if (!alive) return;
         const milesError = (status.miles as { error?: string } | null)?.error;
-        let next: { tone: "warn" | "error"; text: string; hint: string; to: string } | null = null;
+        let next: Omit<Alert, "since"> | null = null;
         if (!me.miles_configured) {
           next = {
             tone: "warn",
@@ -92,9 +140,13 @@ export function Layout() {
           setAlert(null);
           return;
         }
-        setAlert((current) => ({
-          ...next!,
-          since: current?.text === next!.text ? current.since : new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+        const payload = next;
+        setAlert((previous) => ({
+          ...payload,
+          since:
+            previous?.text === payload.text
+              ? previous.since
+              : new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
         }));
       } catch {
         if (alive) {
@@ -116,116 +168,6 @@ export function Layout() {
     };
   }, [me]);
 
-  const current =
-    [
-      ...ALL,
-      ...(dev
-        ? [
-            { to: "/journal", label: "Journal" },
-            { to: "/developpeur", label: "Outils développeur" },
-          ]
-        : []),
-      ...(me?.account.role === "admin" ? [{ to: "/reseau", label: "Réseau" }] : []),
-      { to: "/decouvrir", label: "Connecter la box" },
-      { to: "/presentation", label: "Présentation" },
-    ]
-      .sort((a, b) => b.to.length - a.to.length)
-      .find((item) =>
-        "end" in item && item.end
-          ? location.pathname === item.to
-          : location.pathname.startsWith(item.to),
-      )?.label ?? "Présentation";
-
-  useEffect(() => {
-    setSheetOpen(false);
-  }, [location.pathname]);
-
-  // Le focus entre dans la feuille, y reste, et revient au bouton « Plus ».
-  useEffect(() => {
-    if (!sheetOpen) {
-      if (wasOpen.current) plus.current?.focus();
-      wasOpen.current = false;
-      return;
-    }
-    wasOpen.current = true;
-    const root = sheet.current;
-    const first = root?.querySelector<HTMLElement>('a[href], button:not([disabled])');
-    (first ?? root)?.focus();
-  }, [sheetOpen]);
-
-  useEffect(() => {
-    if (!sheetOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        setSheetOpen(false);
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const root = sheet.current;
-      if (!root) return;
-      const nodes = Array.from(
-        root.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((node) => node.getClientRects().length > 0);
-      if (nodes.length === 0) return;
-      const first = nodes[0];
-      const last = nodes[nodes.length - 1];
-      const active = document.activeElement;
-      if (!root.contains(active)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-        return;
-      }
-      if (event.shiftKey && active === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey, true);
-    return () => document.removeEventListener("keydown", onKey, true);
-  }, [sheetOpen]);
-
-  // Le reste de la page est inerte sous la feuille ; le voile reste cliquable.
-  useEffect(() => {
-    if (!sheetOpen) return;
-    const node = sheet.current;
-    const parent = node?.parentElement;
-    if (!node || !parent) return;
-    const siblings = Array.from(parent.children).filter(
-      (child): child is HTMLElement =>
-        child instanceof HTMLElement &&
-        child !== node &&
-        !child.classList.contains("sheet-backdrop"),
-    );
-    const previous = siblings.map((element) => ({
-      element,
-      inert: element.hasAttribute("inert"),
-      hidden: element.getAttribute("aria-hidden"),
-    }));
-    for (const element of siblings) {
-      element.setAttribute("inert", "");
-      element.setAttribute("aria-hidden", "true");
-    }
-    return () => {
-      for (const item of previous) {
-        if (!item.inert) item.element.removeAttribute("inert");
-        if (item.hidden === null) item.element.removeAttribute("aria-hidden");
-        else item.element.setAttribute("aria-hidden", item.hidden);
-      }
-    };
-  }, [sheetOpen]);
-
-  async function handleInstall() {
-    const outcome = await promptInstall();
-    if (outcome === "accepted") toast.show("Installation lancée.", "ok");
-    else if (outcome === "dismissed") toast.show("Installation annulée.", "info");
-  }
-
   async function handleLogout() {
     await logout();
     navigate("/connexion", { replace: true });
@@ -240,277 +182,335 @@ export function Layout() {
     }
   }
 
-  const secondary = [
-    ...ALL.filter((item) => !TABS.some((tab) => tab.to === item.to)),
-    { to: "/presentation", label: "Présentation", short: "Présentation", icon: "ri-presentation-line" },
-    ...(me?.account.role === "admin"
-      ? [{ to: "/reseau", label: "Réseau", short: "Réseau", icon: "ri-wifi-line" }]
-      : []),
-    ...(dev
-      ? [
-          { to: "/journal", label: "Journal", short: "Journal", icon: "ri-terminal-box-line" },
-          {
-            to: "/developpeur",
-            label: "Outils développeur",
-            short: "Dev",
-            icon: "ri-tools-line",
-          },
-        ]
-      : []),
-  ];
+  async function handleInstall() {
+    const outcome = await promptInstall();
+    if (outcome === "accepted") toast.show("Installation lancée.", "ok");
+  }
 
   return (
-    <div className="shell">
-      <div className="blobs" aria-hidden="true">
-        <span className="blob blob-a" />
-        <span className="blob blob-b" />
-        <span className="blob blob-c" />
+    <div className="relative min-h-dvh lg:grid lg:grid-cols-[264px_minmax(0,1fr)]">
+      {/* Fond vivant */}
+      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden="true">
+        <span className="blob blob-indigo" />
+        <span className="blob blob-cyan" />
+        <span className="blob blob-coral" />
       </div>
-      <a className="skip-link" href="#contenu">
+
+      <a
+        href="#contenu"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-pill focus:bg-brand-600 focus:px-5 focus:py-2 focus:text-white"
+      >
         Aller au contenu
       </a>
 
-      <aside className="sidebar">
-        <NavLink className="brand" to="/" aria-label="Miles Companion, accueil">
-          <span className="brand-mark" aria-hidden="true">
-            <i className="ri-focus-3-line" />
+      {/* Barre latérale */}
+      <aside className="sticky top-0 hidden h-dvh flex-col gap-6 overflow-y-auto border-r border-slate-900/10 bg-white/60 px-4 py-6 backdrop-blur-xl lg:flex dark:border-white/10 dark:bg-white/[0.04]">
+        <Link to="/" className="flex items-center gap-3 px-2" aria-label="Miles Companion, accueil">
+          <span className="grid h-10 w-10 place-items-center rounded-2xl bg-gradient-to-br from-brand-600 to-lagoon-600 text-white shadow-lift">
+            <Sparkles size={20} aria-hidden="true" />
           </span>
-          <span>
-            <strong>Miles Companion</strong>
-            <small>cockpit local</small>
+          <span className="leading-tight">
+            <strong className="block text-[15px] font-bold tracking-tight">Miles Companion</strong>
+            <small className="text-[11px] uppercase tracking-[0.14em] text-ink-faint">
+              cockpit local
+            </small>
           </span>
+        </Link>
+
+        <NavLink
+          to="/decouvrir"
+          className={({ isActive }) =>
+            [
+              "group flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm transition",
+              isActive
+                ? "bg-white text-brand-700 shadow-soft dark:bg-white/10 dark:text-white"
+                : "text-ink-soft hover:bg-white/70 hover:text-ink dark:text-slate-300 dark:hover:bg-white/5",
+              me?.device ? "" : "ring-1 ring-brand-500/40",
+            ].join(" ")
+          }
+        >
+          <QrCode size={18} aria-hidden="true" />
+          <span className="flex-1">Connecter la box</span>
+          {me?.device ? null : (
+            <span className="h-2 w-2 animate-pulse rounded-full bg-brand-500" aria-hidden="true" />
+          )}
         </NavLink>
 
-        <nav className="nav" aria-label="Navigation principale">
-          <NavLink
-            to="/decouvrir"
-            className={({ isActive }) =>
-              `nav-link nav-connect${isActive ? " is-active" : ""}${
-                me?.device ? "" : " is-attention"
-              }`
-            }
-          >
-            <i className="ri-qr-scan-2-line" aria-hidden="true" />
-            Connecter la box
-            {me?.device ? null : <span className="nav-ping" aria-hidden="true" />}
-          </NavLink>
-          {GROUPS.map((group) => (
-            <div className="nav-group" key={group.title}>
-              <p className="nav-group-label">{group.title}</p>
+        <nav className="flex flex-1 flex-col gap-6" aria-label="Navigation principale">
+          {groups.map((group) => (
+            <div key={group.title} className="space-y-1">
+              <p className="px-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.16em] text-ink-faint">
+                {group.title}
+              </p>
               {group.items.map((item) => (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.end}
-                  className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
+                  className={({ isActive }) =>
+                    [
+                      "flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm transition",
+                      isActive
+                        ? "bg-white text-brand-700 shadow-soft dark:bg-white/10 dark:text-white"
+                        : "text-ink-soft hover:bg-white/70 hover:text-ink dark:text-slate-300 dark:hover:bg-white/5",
+                    ].join(" ")
+                  }
                 >
-                  <i className={item.icon} aria-hidden="true" />
+                  <item.icon size={18} aria-hidden="true" />
                   {item.label}
+                  <ChevronRight size={14} className="ml-auto opacity-0 transition group-hover:opacity-40" aria-hidden="true" />
                 </NavLink>
               ))}
             </div>
           ))}
-          <div className="nav-group nav-group-foot">
-            <NavLink
-              to="/presentation"
-              className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
-            >
-              <i className="ri-presentation-line" aria-hidden="true" />
-              Présentation
-            </NavLink>
-            {dev ? (
-              <NavLink
-                to="/journal"
-                className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
-              >
-                <i className="ri-terminal-box-line" aria-hidden="true" />
-                Journal
-              </NavLink>
-            ) : null}
-            {dev ? (
-              <NavLink
-                to="/developpeur"
-                className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
-              >
-                <i className="ri-tools-line" aria-hidden="true" />
-                Outils développeur
-              </NavLink>
-            ) : null}
-            {me?.account.role === "admin" ? (
-              <NavLink
-                to="/reseau"
-                className={({ isActive }) => (isActive ? "nav-link is-active" : "nav-link")}
-              >
-                <i className="ri-wifi-line" aria-hidden="true" />
-                Réseau
-              </NavLink>
-            ) : null}
-          </div>
         </nav>
 
-        <div className="sidebar-foot">
-          <div className="link-state">
+        <div className="space-y-2 border-t border-slate-900/10 pt-4 dark:border-white/10">
+          <NavLink
+            to="/presentation"
+            className="flex items-center gap-3 rounded-2xl px-3 py-2 text-sm text-ink-soft transition hover:bg-white/70 hover:text-ink dark:text-slate-300 dark:hover:bg-white/5"
+          >
+            <Presentation size={17} aria-hidden="true" />
+            Présentation
+          </NavLink>
+          {dev ? (
+            <>
+              <NavLink
+                to="/journal"
+                className="flex items-center gap-3 rounded-2xl px-3 py-2 text-sm text-ink-soft transition hover:bg-white/70 hover:text-ink dark:text-slate-300 dark:hover:bg-white/5"
+              >
+                <Terminal size={17} aria-hidden="true" />
+                Journal
+              </NavLink>
+              <NavLink
+                to="/developpeur"
+                className="flex items-center gap-3 rounded-2xl px-3 py-2 text-sm text-ink-soft transition hover:bg-white/70 hover:text-ink dark:text-slate-300 dark:hover:bg-white/5"
+              >
+                <Wrench size={17} aria-hidden="true" />
+                Outils développeur
+              </NavLink>
+            </>
+          ) : null}
+
+          <div className="mt-3 flex items-center gap-2.5 rounded-2xl bg-white/70 px-3 py-2.5 shadow-soft dark:bg-white/5">
             <span
-              className={`dot ${me?.miles_configured ? "dot-ok" : "dot-warn"}`}
+              className={`h-2.5 w-2.5 shrink-0 rounded-full ${
+                me?.miles_configured ? "bg-emerald-500" : "bg-amber-500"
+              }`}
               aria-hidden="true"
             />
-            <div>
-              <strong>{me?.miles_configured ? "MILES connecté" : "MILES non connecté"}</strong>
-              <small>{me?.miles_configured ? "jeton côté serveur" : "voir Réglages"}</small>
+            <div className="text-xs leading-tight">
+              <strong className="block font-semibold">
+                {me?.miles_configured ? "MILES connecté" : "MILES non connecté"}
+              </strong>
+              <span className="text-ink-faint">
+                {me?.miles_configured ? "jeton côté serveur" : "voir Réglages"}
+              </span>
             </div>
           </div>
-          {canInstall ? (
-            <button
-              type="button"
-              className="btn btn-quiet btn-small sidebar-install"
-              onClick={() => void handleInstall()}
-            >
-              <i className="ri-download-2-line" aria-hidden="true" />
-              Installer l'application
-            </button>
-          ) : null}
-          <p className="version">Miles Box v1.0 · site local</p>
         </div>
       </aside>
 
-      <div className="content">
-        <header className="topbar">
-          <p className="topbar-title">{current}</p>
-          <div className="topbar-right">
-            {dev ? <span className="badge badge-warn">mode développeur</span> : null}
-            <button
-              type="button"
-              className="btn btn-quiet btn-small copy-address"
-              onClick={() => void copyAddress()}
-              title="Copier l'adresse du site (utile pour l'ouvrir sur le téléphone)"
-            >
-              <i className="ri-link" aria-hidden="true" />
-              <span className="mono">{window.location.host}</span>
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title={me?.preferences.theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre"}
-              aria-label={me?.preferences.theme === "dark" ? "Passer au thème clair" : "Passer au thème sombre"}
-              onClick={() => void setTheme(me?.preferences.theme === "dark" ? "light" : "dark")}
-            >
-              <i
-                className={me?.preferences.theme === "dark" ? "ri-sun-line" : "ri-moon-line"}
-                aria-hidden="true"
-              />
-            </button>
-            <span className="user-chip" title={`${me?.account.display_name} (${me?.account.role})`}>
-              <i className="ri-user-3-line" aria-hidden="true" />
-              <span>{me?.account.display_name}</span>
-              <small>{me?.account.role === "admin" ? "admin" : "utilisateur"}</small>
-            </span>
-            <button type="button" className="btn btn-quiet btn-small" onClick={handleLogout}>
-              <i className="ri-logout-box-r-line" aria-hidden="true" />
-              Quitter
-            </button>
+      <div className="flex min-w-0 flex-col">
+        {/* Barre supérieure */}
+        <header className="sticky top-0 z-20 border-b border-slate-900/10 bg-white/60 backdrop-blur-xl dark:border-white/10 dark:bg-[#0b0e14]/70">
+          <div className="mx-auto flex w-full max-w-[1240px] items-center gap-3 px-4 py-3 lg:px-8">
+            <div className="lg:hidden">
+              <button
+                type="button"
+                className="grid h-10 w-10 place-items-center rounded-full border border-slate-900/10 bg-white/70 dark:border-white/10 dark:bg-white/5"
+                onClick={() => setSheetOpen(true)}
+                aria-label="Ouvrir le menu"
+                aria-expanded={sheetOpen}
+              >
+                <Menu size={18} aria-hidden="true" />
+              </button>
+            </div>
+
+            <p className="truncate text-sm font-medium">{current}</p>
+
+            <div className="ml-auto flex items-center gap-2">
+              {dev ? (
+                <span className="hidden rounded-pill bg-amber-100 px-3 py-1 text-[11px] font-semibold text-amber-800 sm:inline dark:bg-amber-500/15 dark:text-amber-300">
+                  mode développeur
+                </span>
+              ) : null}
+              <button
+                type="button"
+                onClick={() => void copyAddress()}
+                className="hidden items-center gap-1.5 rounded-pill border border-slate-900/10 bg-white/70 px-3 py-1.5 font-mono text-[11px] text-ink-soft transition hover:bg-white sm:flex dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                title="Copier l'adresse du site"
+              >
+                <Link2 size={13} aria-hidden="true" />
+                {window.location.host}
+              </button>
+              <button
+                type="button"
+                onClick={() => void setTheme(dark ? "light" : "dark")}
+                className="grid h-9 w-9 place-items-center rounded-full border border-slate-900/10 bg-white/70 transition hover:bg-white dark:border-white/10 dark:bg-white/5"
+                title={dark ? "Passer au thème clair" : "Passer au thème sombre"}
+                aria-label={dark ? "Passer au thème clair" : "Passer au thème sombre"}
+              >
+                {dark ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
+              </button>
+              <span className="hidden items-center gap-2 rounded-pill border border-slate-900/10 bg-white/70 px-3 py-1.5 text-xs sm:flex dark:border-white/10 dark:bg-white/5">
+                <strong className="font-semibold">{me?.account.display_name}</strong>
+                <span className="text-ink-faint">{admin ? "admin" : "utilisateur"}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => void handleLogout()}
+                className="grid h-9 w-9 place-items-center rounded-full border border-slate-900/10 bg-white/70 transition hover:bg-white dark:border-white/10 dark:bg-white/5"
+                title="Quitter la session"
+                aria-label="Quitter la session"
+              >
+                <LogOut size={16} aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </header>
 
-        {dev ? (
-          <p className="dev-banner" role="status">
-            <i className="ri-terminal-box-line" aria-hidden="true" />
-            Mode développeur actif : détails techniques et journaux visibles. Chaque
-            consultation est journalisée.
-          </p>
-        ) : null}
+        <AnimatePresence initial={false}>
+          {alert ? (
+            <motion.div
+              key={alert.text}
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.25, ease: [0.2, 0, 0, 1] }}
+              className="overflow-hidden"
+            >
+              <p
+                role="alert"
+                className={`flex items-center gap-3 px-4 py-2.5 text-[13px] lg:px-8 ${
+                  alert.tone === "error"
+                    ? "bg-rose-50 text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"
+                    : "bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
+                }`}
+              >
+                <span className="h-2 w-2 animate-pulse rounded-full bg-current" aria-hidden="true" />
+                <strong className="font-semibold">{alert.text}</strong>
+                <span className="hidden text-ink-soft sm:inline dark:text-slate-400">
+                  {alert.hint} · depuis {alert.since}
+                </span>
+                <Link
+                  to={alert.to}
+                  className="ml-auto rounded-pill border border-current/30 px-3 py-1 text-xs font-medium"
+                >
+                  Corriger
+                </Link>
+              </p>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
 
-        {alert ? (
-          <p className={`alert-banner alert-${alert.tone}`} role="alert">
-            <span className="alert-dot" aria-hidden="true" />
-            <strong>{alert.text}</strong>
-            <span className="alert-hint">
-              {alert.hint} · depuis {alert.since}
-            </span>
-            <Link className="btn btn-small btn-ghost" to={alert.to}>
-              Corriger
-            </Link>
-          </p>
-        ) : null}
-
-        <main id="contenu" className="main">
+        <main id="contenu" className="mx-auto w-full max-w-[1240px] flex-1 px-4 py-8 pb-24 lg:px-8 lg:pb-10">
           <Outlet />
         </main>
       </div>
 
-      <nav className="tabbar" aria-label="Navigation mobile">
-        {TABS.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => (isActive ? "tab-link is-active" : "tab-link")}
-          >
-            <i className={item.icon} aria-hidden="true" />
-            <span>{item.short}</span>
-          </NavLink>
-        ))}
-        <button
-          ref={plus}
-          type="button"
-          className={`tab-link ${
-            sheetOpen || secondary.some((item) => location.pathname.startsWith(item.to))
-              ? "is-active"
-              : ""
-          }`}
-          aria-expanded={sheetOpen}
-          aria-controls="sheet-plus"
-          onClick={() => setSheetOpen((value) => !value)}
-        >
-          <i className="ri-menu-3-line" aria-hidden="true" />
-          <span>Plus</span>
-        </button>
+      {/* Navigation mobile */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-900/10 bg-white/80 px-2 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl lg:hidden dark:border-white/10 dark:bg-[#0b0e14]/85">
+        <ul className="grid grid-cols-4">
+          {[
+            { to: "/", label: "Accueil", icon: Home, end: true },
+            { to: "/missions", label: "Missions", icon: Route },
+            { to: "/miles", label: "MILES", icon: MessageSquare },
+            { to: "/boitier", label: "Boîtier", icon: HardDrive },
+          ].map((item) => (
+            <li key={item.to}>
+              <NavLink
+                to={item.to}
+                end={item.end}
+                className={({ isActive }) =>
+                  `flex flex-col items-center gap-1 py-2 text-[11px] ${
+                    isActive ? "text-brand-700 dark:text-white" : "text-ink-faint"
+                  }`
+                }
+              >
+                <item.icon size={20} aria-hidden="true" />
+                {item.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
       </nav>
 
-      {sheetOpen ? (
-        <>
-          <div className="sheet-backdrop" onClick={() => setSheetOpen(false)} />
-          <div
-            ref={sheet}
-            className="sheet"
-            id="sheet-plus"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Plus de pages"
-            tabIndex={-1}
-          >
-            <p className="nav-group-label">Toutes les pages</p>
-            <ul className="sheet-list">
-              {secondary.map((item) => (
-                <li key={item.to}>
-                  <NavLink
-                    to={item.to}
-                    className={({ isActive }) => (isActive ? "sheet-link is-active" : "sheet-link")}
-                  >
-                    <i className={item.icon} aria-hidden="true" />
-                    {item.label}
-                  </NavLink>
-                </li>
-              ))}
-            </ul>
-            <div className="sheet-actions">
-              {canInstall ? (
+      <AnimatePresence>
+        {sheetOpen ? (
+          <>
+            <motion.div
+              className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-sm lg:hidden"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSheetOpen(false)}
+              aria-hidden="true"
+            />
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Toutes les pages"
+              className="fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-sm flex-col gap-4 overflow-y-auto bg-white px-5 py-6 shadow-2xl lg:hidden dark:bg-[#0d1017]"
+              initial={{ x: "-100%" }}
+              animate={{ x: 0 }}
+              exit={{ x: "-100%" }}
+              transition={{ type: "spring", stiffness: 320, damping: 34 }}
+            >
+              <div className="flex items-center justify-between">
+                <strong className="text-sm font-bold">Miles Companion</strong>
                 <button
                   type="button"
-                  className="btn btn-quiet"
-                  onClick={() => void handleInstall()}
+                  onClick={() => setSheetOpen(false)}
+                  className="grid h-9 w-9 place-items-center rounded-full border border-slate-900/10 dark:border-white/10"
+                  aria-label="Fermer le menu"
                 >
-                  <i className="ri-download-2-line" aria-hidden="true" />
-                  Installer l'application
+                  <X size={16} aria-hidden="true" />
                 </button>
-              ) : null}
-              <button type="button" className="btn btn-quiet" onClick={handleLogout}>
-                <i className="ri-logout-box-r-line" aria-hidden="true" />
-                Quitter la session
-              </button>
-            </div>
-          </div>
-        </>
-      ) : null}
+              </div>
+              <NavLink
+                to="/decouvrir"
+                className="flex items-center gap-3 rounded-2xl bg-brand-50 px-3 py-2.5 text-sm font-medium text-brand-700 dark:bg-brand-600/15 dark:text-brand-100"
+              >
+                <QrCode size={18} aria-hidden="true" />
+                Connecter la box
+              </NavLink>
+              <div className="space-y-1">
+                {[...all, { to: "/presentation", label: "Présentation", icon: Presentation }].map(
+                  (item) => (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      className="flex items-center gap-3 rounded-2xl px-3 py-2.5 text-sm text-ink-soft dark:text-slate-300"
+                    >
+                      <item.icon size={18} aria-hidden="true" />
+                      {item.label}
+                    </NavLink>
+                  ),
+                )}
+              </div>
+              <div className="mt-auto space-y-2">
+                {canInstall ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleInstall()}
+                    className="w-full rounded-pill border border-slate-900/10 px-4 py-2.5 text-sm dark:border-white/10"
+                  >
+                    Installer l'application
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => void handleLogout()}
+                  className="w-full rounded-pill bg-ink px-4 py-2.5 text-sm text-white dark:bg-white dark:text-ink"
+                >
+                  Quitter la session
+                </button>
+              </div>
+            </motion.div>
+          </>
+        ) : null}
+      </AnimatePresence>
     </div>
   );
 }
