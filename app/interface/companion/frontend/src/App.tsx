@@ -1,25 +1,26 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { AuthProvider, useAuth } from "./auth";
 import { ToastProvider } from "./toast";
 import { Layout } from "./components/Layout";
 import { BootFilm } from "./components/BootFilm";
-import { LoginPage } from "./pages/Login";
-import { HomePage } from "./pages/Home";
-import { DevicePage } from "./pages/Device";
-import { MissionsPage } from "./pages/Missions";
-import { MissionDetailPage } from "./pages/MissionDetail";
-import { MemoryPage } from "./pages/Memory";
-import { RoutinesPage } from "./pages/Routines";
-import { ProvidersPage } from "./pages/Providers";
-import { ChatPage } from "./pages/Chat";
-import { DiscoverPage } from "./pages/Discover";
-import { PairPage } from "./pages/Pair";
-import { SettingsPage } from "./pages/Settings";
-import { JournalPage } from "./pages/Journal";
-import { DevPage } from "./pages/Dev";
-import { NetworkPage } from "./pages/Network";
-import { GatePage } from "./pages/Gate";
-import { PresentationPage } from "./pages/Presentation";
+const LoginPage = lazy(() => import("./pages/Login").then((m) => ({ default: m.LoginPage })));
+const HomePage = lazy(() => import("./pages/Home").then((m) => ({ default: m.HomePage })));
+const DevicePage = lazy(() => import("./pages/Device").then((m) => ({ default: m.DevicePage })));
+const MissionsPage = lazy(() => import("./pages/Missions").then((m) => ({ default: m.MissionsPage })));
+const MissionDetailPage = lazy(() => import("./pages/MissionDetail").then((m) => ({ default: m.MissionDetailPage })));
+const MemoryPage = lazy(() => import("./pages/Memory").then((m) => ({ default: m.MemoryPage })));
+const RoutinesPage = lazy(() => import("./pages/Routines").then((m) => ({ default: m.RoutinesPage })));
+const ProvidersPage = lazy(() => import("./pages/Providers").then((m) => ({ default: m.ProvidersPage })));
+const ChatPage = lazy(() => import("./pages/Chat").then((m) => ({ default: m.ChatPage })));
+const DiscoverPage = lazy(() => import("./pages/Discover").then((m) => ({ default: m.DiscoverPage })));
+const PairPage = lazy(() => import("./pages/Pair").then((m) => ({ default: m.PairPage })));
+const SettingsPage = lazy(() => import("./pages/Settings").then((m) => ({ default: m.SettingsPage })));
+const JournalPage = lazy(() => import("./pages/Journal").then((m) => ({ default: m.JournalPage })));
+const DevPage = lazy(() => import("./pages/Dev").then((m) => ({ default: m.DevPage })));
+const NetworkPage = lazy(() => import("./pages/Network").then((m) => ({ default: m.NetworkPage })));
+const GatePage = lazy(() => import("./pages/Gate").then((m) => ({ default: m.GatePage })));
+const PresentationPage = lazy(() => import("./pages/Presentation").then((m) => ({ default: m.PresentationPage })));
 
 function Splash() {
   return (
@@ -97,7 +98,9 @@ export function App() {
       <AuthProvider>
         <ToastProvider>
           <BootFilm />
-          <GuardedRoutes />
+          <Suspense fallback={<Splash />}>
+            <GuardedRoutes />
+          </Suspense>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
