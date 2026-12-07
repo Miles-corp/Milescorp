@@ -70,6 +70,59 @@ ADMIN_HASH_FILE="$REL/.site-admin-hash"
 ( cd "$REPO_ROOT" && python3 -c 'import sys; from app.interface.companion.auth import hash_password; print(hash_password(sys.argv[1]))' "$SITE_PW" ) > "$ADMIN_HASH_FILE"
 chmod 600 "$ADMIN_HASH_FILE"
 grep -q '^scrypt\$' "$ADMIN_HASH_FILE" || { echo "ERREUR : hash admin invalide."; exit 1; }
+# --- 2 ter. Identité de la box + QR d'appairage ---------------------------
+# L'identité est créée une seule fois : le QR et le code remis à l'utilisateur
+# correspondent exactement à la box installée par cette ISO.
+IDENTITY="$REL/miles-box-identity.json"
+if [ ! -f "$IDENTITY" ]; then
+    python3 - "$IDENTITY" <<'PY'
+import json
+import secrets
+import sys
+import time
+
+identity = {
+    "box_id": secrets.token_hex(6),
+    "name": "Miles Box",
+    "token": secrets.token_urlsafe(32),
+    "created_at": time.time(),
+}
+with open(sys.argv[1], "w", encoding="utf-8") as handle:
+    handle.write(json.dumps(identity, ensure_ascii=False, indent=2) + "\n")
+PY
+    chmod 600 "$IDENTITY"
+    echo "Identité de la box créée : $IDENTITY"
+else
+    echo "Identité existante : $IDENTITY"
+fi
+BOX_ID="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["box_id"])' "$IDENTITY")"
+PAIR_TOKEN="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["token"])' "$IDENTITY")"
+PAIR_CODE="$(python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest()[:8].upper())' "$PAIR_TOKEN")"
+
+if ! grep -q '^box_id=' "$CRED" 2>/dev/null; then
+    {
+        echo "box_id=$BOX_ID"
+        echo "pair_code=$PAIR_CODE"
+        echo "pair_qr=$REL/miles-box-qr.png"
+    } >> "$CRED"
+    echo "Identité de la box ajoutée : $CRED"
+fi
+
+if python3 -c 'import qrcode' >/dev/null 2>&1; then
+    python3 - "$PAIR_TOKEN" "$REL/miles-box-qr.png" <<'PY'
+import sys
+import qrcode
+
+token, out = sys.argv[1], sys.argv[2]
+url = "http://miles.local:8787/appairer#t=" + token
+qrcode.make(url).save(out)
+print("QR d'appairage :", out)
+PY
+else
+    echo "ATTENTION : module qrcode absent (apt install python3-qrcode) — QR non généré."
+fi
+
+export MILES_BOX_IDENTITY_FILE="$IDENTITY"
 export MILES_ADMIN_HASH_FILE="$ADMIN_HASH_FILE"
 
 # --- 3. Hashes (jamais affichés) ---

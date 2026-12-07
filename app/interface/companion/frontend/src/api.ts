@@ -79,6 +79,14 @@ async function request<T>(
 
 export const api = {
   me: () => request<Me>("/me"),
+  gateStatus: () =>
+    request<{ required: boolean; box_name?: string; box_id?: string }>("/gate"),
+  gateEnter: (code: string) =>
+    request<{ ok: boolean }>("/gate", {
+      method: "POST",
+      body: { code },
+      csrf: false,
+    }),
   login: async (username: string, password: string) => {
     const result = await request<{ account: Account; csrf_token: string }>("/auth/login", {
       method: "POST",

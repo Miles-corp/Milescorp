@@ -48,6 +48,13 @@ tar -xzf "$SRC" -C "$DEST" 2>>"$LOG" \
 # data/ n'est jamais embarque (etat local, identites) : le creer vide pour
 # le service (ReadWritePaths) et le --setup a venir.
 mkdir -p "$DEST/data"
+# Identité de la box : QR et code fournis avec l'ISO, la box les utilise.
+if [ -f /opt/miles-install/box-identity.json ]; then
+    install -m 600 -o "$SERVICE_USER" -g "$SERVICE_USER" \
+        /opt/miles-install/box-identity.json "$DEST/data/box_identity.json"
+    rm -f /opt/miles-install/box-identity.json
+    log "Identite de la box installee"
+fi
 # .env DOIT exister (ReadWritePaths du service pointe dessus) ET contenir un
 # fournisseur valide : la valeur "off" mettait miles.service en boucle de
 # redemarrage (fournisseur inconnu). "local" est le defaut sans secret.
@@ -208,6 +215,13 @@ systemctl restart miles-companion.service >>"$LOG" 2>&1 || true
 
 # 6 quater. Confort d'usage : clavier AZERTY, autologin console, MILES au demarrage.
 log "Clavier AZERTY + autologin console"
+# Deux chemins : vconsole.conf (systemd, applique au boot sans tty) ET
+# /etc/default/keyboard (console-setup, si installe). Le premier avait ete
+# oublie : sur la box reelle, le clavier restait en QWERTY.
+cat > /etc/vconsole.conf <<'EOF'
+KEYMAP=fr
+FONT=Lat2-Terminus16
+EOF
 cat > /etc/default/keyboard <<'EOF'
 XKBMODEL="pc105"
 XKBLAYOUT="fr"
@@ -215,8 +229,14 @@ XKBVARIANT=""
 XKBOPTIONS=""
 BACKSPACE="guess"
 EOF
-systemctl enable keyboard-setup.service >>"$LOG" 2>&1 || true
-setupcon >>"$LOG" 2>&1 || log "ATTENTION : setupcon a echoue (sans tty, non bloquant)"
+systemctl enable systemd-vconsole-setup.service >>"$LOG" 2>&1 || true
+systemctl restart systemd-vconsole-setup.service >>"$LOG" 2>&1 || true
+if command -v setupcon >/dev/null 2>&1; then
+    setupcon --force >>"$LOG" 2>&1 || log "ATTENTION : setupcon a echoue"
+    systemctl enable keyboard-setup.service >>"$LOG" 2>&1 || true
+else
+    log "console-setup absent : vconsole.conf assure le clavier console"
+fi
 
 install -d -m 0755 /etc/systemd/system/getty@tty1.service.d
 cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'EOF'

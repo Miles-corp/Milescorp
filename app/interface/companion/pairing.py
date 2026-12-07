@@ -24,6 +24,7 @@ regénérer le QR ou de révoquer l'ancien jeton :
 from __future__ import annotations
 
 import argparse
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -127,6 +128,40 @@ def token_matches(candidate: str, identity: dict[str, Any]) -> bool:
     if not candidate or not expected:
         return False
     return hmac.compare_digest(candidate.encode("utf-8"), expected.encode("utf-8"))
+
+
+def gate_code(identity: dict[str, Any]) -> str:
+    """Code court affiché à l'utilisateur (fichier d'identifiants + QR).
+
+    Dérivé du jeton d'appairage : le même code sert à entrer sur le site et à
+    vérifier l'appareil, sans jamais exposer le jeton lui-même.
+    """
+    token = str(identity.get("token") or "")
+    if not token:
+        return ""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8].upper()
+
+
+def gate_matches(candidate: str, identity: dict[str, Any]) -> bool:
+    expected = gate_code(identity)
+    if not candidate or not expected:
+        return False
+    return hmac.compare_digest(
+        candidate.strip().upper().encode("utf-8"), expected.encode("utf-8")
+    )
+
+
+def gate_cookie(identity: dict[str, Any]) -> str:
+    """Valeur du cookie de porte : HMAC du jeton, non forgeable sans lui."""
+    token = str(identity.get("token") or "")
+    return hmac.new(token.encode("utf-8"), b"miles-gate", hashlib.sha256).hexdigest()
+
+
+def gate_cookie_matches(value: str, identity: dict[str, Any]) -> bool:
+    expected = gate_cookie(identity)
+    if not value or not expected:
+        return False
+    return hmac.compare_digest(value.encode("utf-8"), expected.encode("utf-8"))
 
 
 def pairing_url(

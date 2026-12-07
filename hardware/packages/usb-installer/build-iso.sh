@@ -167,6 +167,11 @@ cp "$ISA_DIR/miles-provision.service" "$WORK/files/miles-provision.service"
 cp "$ISA_DIR/miles-late.sh" "$WORK/files/miles-late.sh"
 chmod +x "$WORK/files/miles-late.sh"
 
+if [ -n "${MILES_BOX_IDENTITY_FILE:-}" ] && [ -f "$MILES_BOX_IDENTITY_FILE" ]; then
+    cp "$MILES_BOX_IDENTITY_FILE" "$WORK/files/box-identity.json"
+    chmod 600 "$WORK/files/box-identity.json"
+    echo "Identite de la box embarquee (QR et code fournis avec l'ISO)."
+fi
 # Hash du premier administrateur du site (aucun mot de passe en clair).
 if [ -n "${MILES_ADMIN_HASH_FILE:-}" ] && [ -f "$MILES_ADMIN_HASH_FILE" ]; then
     cp "$MILES_ADMIN_HASH_FILE" "$WORK/files/admin-hash"

@@ -5,7 +5,7 @@
 set -u
 ISO="/mnt/c/Users/StanC/Desktop/Milescorp/releases/miles-debian13-autoinstall-20261207.iso"
 WORK="/root/iso-check"
-ATTENDU="1d698346090a54da6ef8e840cbc567b47f16c0c3eb31d45fceccd56ef193e56c"
+ATTENDU="bc181404f01ecfbf974e30f209b0811c0dec4e91e6572123fc845411d8de4796"
 
 echo "=== 1. empreinte du fichier ISO ==="
 ACTUEL=$(sha256sum "$ISO" | cut -d' ' -f1)

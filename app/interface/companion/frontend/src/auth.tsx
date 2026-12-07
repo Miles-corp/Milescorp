@@ -7,6 +7,8 @@ interface AuthValue {
   me: Me | null;
   loading: boolean;
   error: string | null;
+  gateRequired: boolean;
+  submitGate: (code: string) => Promise<void>;
   login: (username: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -20,8 +22,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [gateRequired, setGateRequired] = useState(false);
 
-  const refresh = useCallback(async () => {
+  const loadMe = useCallback(async () => {
     try {
       const value = await api.me();
       setCsrf(value.csrf_token);
@@ -33,14 +36,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const refresh = useCallback(async () => {
+    await loadMe();
+  }, [loadMe]);
+
   useEffect(() => {
     let alive = true;
     api
-      .me()
-      .then((value) => {
+      .gateStatus()
+      .then(async (gate) => {
         if (!alive) return;
-        setCsrf(value.csrf_token);
-        setMe(value);
+        if (gate.required) {
+          setGateRequired(true);
+          return;
+        }
+        try {
+          const value = await api.me();
+          if (!alive) return;
+          setCsrf(value.csrf_token);
+          setMe(value);
+        } catch {
+          if (alive) setMe(null);
+        }
       })
       .catch(() => {
         if (alive) setMe(null);
@@ -52,6 +69,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       alive = false;
     };
   }, []);
+
+  const submitGate = useCallback(
+    async (code: string) => {
+      await api.gateEnter(code);
+      setGateRequired(false);
+      await loadMe();
+    },
+    [loadMe],
+  );
 
   const login = useCallback(async (username: string, password: string) => {
     setError(null);
@@ -101,8 +127,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [me?.preferences.theme]);
 
   const value = useMemo(
-    () => ({ me, loading, error, login, logout, refresh, setDevMode, setTheme }),
-    [me, loading, error, login, logout, refresh, setDevMode, setTheme],
+    () => ({
+      me,
+      loading,
+      error,
+      gateRequired,
+      submitGate,
+      login,
+      logout,
+      refresh,
+      setDevMode,
+      setTheme,
+    }),
+    [me, loading, error, gateRequired, submitGate, login, logout, refresh, setDevMode, setTheme],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

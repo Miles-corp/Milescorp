@@ -53,6 +53,11 @@ if [ -f "$FOUND/files/admin-hash" ]; then
     chmod 600 /target/opt/miles-install/admin-hash
     echo "hash du premier administrateur copie" >&3
 fi
+if [ -f "$FOUND/files/box-identity.json" ]; then
+    cp "$FOUND/files/box-identity.json" /target/opt/miles-install/box-identity.json 2>&3
+    chmod 600 /target/opt/miles-install/box-identity.json
+    echo "identite de la box copiee" >&3
+fi
 chmod 755 /target/usr/local/sbin/miles-provision
 chmod 644 /target/etc/systemd/system/miles-provision.service
 echo "payload + script + service copies" >&3

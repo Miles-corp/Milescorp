@@ -81,6 +81,7 @@ BOX_DEFAULT = "http://127.0.0.1:8095"
 PORT_DEFAULT = 8787
 COOKIE_NAME = "miles_companion_session"
 COOKIE_DEVICE = "miles_companion_device"
+COOKIE_GATE = "miles_companion_gate"
 DEVICE_TTL_S = 15_552_000  # 180 jours
 PAIR_WINDOW_S = 300.0
 PAIR_MAX_ATTEMPTS = 10
@@ -378,6 +379,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _cookie_token(self) -> str:
         return self._cookie(COOKIE_NAME)
+
+    def _gate_ok(self) -> bool:
+        """Le visiteur a saisi le code de la box (cookie HMAC non forgeable)."""
+        return pairing.gate_cookie_matches(self._cookie(COOKIE_GATE), pairing.get_identity())
 
     def _device(self) -> Optional[dict[str, Any]]:
         """Appareil appairé par QR code, s'il est encore autorisé."""
@@ -837,6 +842,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _api_get(self, path: str) -> None:
         suffix = path[len("/api/companion/"):]
 
+        # Porte d'entrée : le code de la box est exigé avant tout le reste
+        # (sauf la porte elle-même et le health check de supervision).
+        if suffix not in ("gate", "health") and not self._gate_ok():
+            self._send_json(403, {"error": "Code de la box requis.", "gate": True})
+            return
+
+        if suffix == "gate":
+            identity = pairing.get_identity()
+            self._send_json(
+                200,
+                {
+                    "required": not self._gate_ok(),
+                    "box_name": identity.get("name"),
+                    "box_id": identity.get("box_id"),
+                },
+            )
+            return
+
         if suffix in ("auth/me", "me"):
             session = self._require_session()
             if session is None:
@@ -1060,6 +1083,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         suffix = path[len("/api/companion/"):]
         if not self._origin_ok():
             self._error(403, "Origine refusée.")
+            return
+
+        if suffix == "gate":
+            data = self._read_json()
+            if data is None:
+                return
+            identity = pairing.get_identity()
+            code = str(data.get("code") or "")
+            if not pairing.gate_matches(code, identity):
+                audit.log_event("gate.refus", outcome="refus")
+                self._error(403, "Code de la box invalide.")
+                return
+            audit.log_event("gate.ok", outcome="ok")
+            self._send_body(
+                _json_dumps({"ok": True}),
+                200,
+                "application/json; charset=utf-8",
+                extra={
+                    "Set-Cookie": "%s=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d"
+                    % (COOKIE_GATE, pairing.gate_cookie(identity), 30 * 24 * 3600)
+                },
+            )
+            return
+
+        if not self._gate_ok() and suffix != "pair":
+            # Le POST /pair reste ouvert : il exige déjà le jeton complet du QR
+            # (32 octets, comparaison à temps constant), plus fort que le code.
+            self._send_json(403, {"error": "Code de la box requis.", "gate": True})
             return
 
         if suffix == "auth/login":

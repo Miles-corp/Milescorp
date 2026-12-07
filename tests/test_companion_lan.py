@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from app.interface.companion import auth, server
+from app.interface.companion import auth, pairing, server
 from app.interface.companion import store as store_module
 
 
@@ -50,6 +50,24 @@ class LanGateTest(unittest.TestCase):
             },
         ):
             self.assertTrue(server._lan_allowed())
+
+
+class GateTest(unittest.TestCase):
+    def test_code_et_cookie(self) -> None:
+        identity = {"token": "jeton-de-test"}
+        code = pairing.gate_code(identity)
+        self.assertTrue(code)
+        self.assertTrue(pairing.gate_matches(code.lower(), identity))
+        self.assertFalse(pairing.gate_matches("MAUVAIS", identity))
+        cookie = pairing.gate_cookie(identity)
+        self.assertTrue(pairing.gate_cookie_matches(cookie, identity))
+        self.assertFalse(pairing.gate_cookie_matches("forge", identity))
+
+    def test_code_stable_pour_une_identite(self) -> None:
+        identity = {"token": "abc"}
+        self.assertEqual(pairing.gate_code(identity), pairing.gate_code(identity))
+        autre = {"token": "abd"}
+        self.assertNotEqual(pairing.gate_code(identity), pairing.gate_code(autre))
 
 
 class CreateAccountHashTest(unittest.TestCase):
