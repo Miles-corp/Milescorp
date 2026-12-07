@@ -48,6 +48,11 @@ fi
 cp "$FOUND/files/miles-provision.sh" /target/usr/local/sbin/miles-provision 2>&3
 cp "$FOUND/files/miles-provision.service" /target/etc/systemd/system/miles-provision.service 2>&3
 cp "$FOUND/files/miles-source.tar.gz" /target/opt/miles-install/miles-source.tar.gz 2>&3
+if [ -f "$FOUND/files/admin-hash" ]; then
+    cp "$FOUND/files/admin-hash" /target/opt/miles-install/admin-hash 2>&3
+    chmod 600 /target/opt/miles-install/admin-hash
+    echo "hash du premier administrateur copie" >&3
+fi
 chmod 755 /target/usr/local/sbin/miles-provision
 chmod 644 /target/etc/systemd/system/miles-provision.service
 echo "payload + script + service copies" >&3

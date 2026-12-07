@@ -167,6 +167,15 @@ cp "$ISA_DIR/miles-provision.service" "$WORK/files/miles-provision.service"
 cp "$ISA_DIR/miles-late.sh" "$WORK/files/miles-late.sh"
 chmod +x "$WORK/files/miles-late.sh"
 
+# Hash du premier administrateur du site (aucun mot de passe en clair).
+if [ -n "${MILES_ADMIN_HASH_FILE:-}" ] && [ -f "$MILES_ADMIN_HASH_FILE" ]; then
+    cp "$MILES_ADMIN_HASH_FILE" "$WORK/files/admin-hash"
+    chmod 600 "$WORK/files/admin-hash"
+    echo "Hash du premier administrateur embarque."
+else
+    echo "ATTENTION : hash admin absent — le site demandera une creation manuelle."
+fi
+
 # Clé SSH publique : accès « clé seulement » au système installé.
 # Générée localement par build-local.sh dans releases/ (jamais commitée).
 KEYS_FILE="${AUTHORIZED_KEYS_FILE:-$REPO_ROOT/releases/miles-box-authorized_keys}"

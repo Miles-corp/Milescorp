@@ -53,6 +53,25 @@ else
     echo "Identifiants existants : $CRED"
 fi
 
+# 2 bis. Compte administrateur du site : mot de passe genere une fois,
+# seul le hash part dans l'ISO ; le mot de passe reste dans releases/.
+if ! grep -q '^site_password=' "$CRED" 2>/dev/null; then
+    SITE_PW="$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | cut -c1-20)"
+    {
+        echo "site_admin=admin"
+        echo "site_password=$SITE_PW"
+        echo "site_url=http://<ip-de-la-box>:8787"
+    } >> "$CRED"
+    echo "Mot de passe du site ajoute : $CRED"
+fi
+SITE_PW="$(sed -n 's/^site_password=//p' "$CRED" | head -1)"
+[ -n "$SITE_PW" ] || { echo "ERREUR : site_password illisible dans $CRED."; exit 1; }
+ADMIN_HASH_FILE="$REL/.site-admin-hash"
+( cd "$REPO_ROOT" && python3 -c 'import sys; from app.interface.companion.auth import hash_password; print(hash_password(sys.argv[1]))' "$SITE_PW" ) > "$ADMIN_HASH_FILE"
+chmod 600 "$ADMIN_HASH_FILE"
+grep -q '^scrypt\$' "$ADMIN_HASH_FILE" || { echo "ERREUR : hash admin invalide."; exit 1; }
+export MILES_ADMIN_HASH_FILE="$ADMIN_HASH_FILE"
+
 # --- 3. Hashes (jamais affichés) ---
 UPW="$(sed -n 's/^password=//p' "$CRED" | head -1)"
 RPW="$(sed -n 's/^root=//p' "$CRED" | head -1)"

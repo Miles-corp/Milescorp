@@ -166,9 +166,35 @@ def create_account(
     store: Optional[store_module.Store] = None,
 ) -> dict[str, Any]:
     """Créer un compte ; refuse un troisième administrateur."""
+    validate_password(password)
+    return create_account_hash(
+        username,
+        hash_password(password),
+        role=role,
+        display_name=display_name,
+        store=store,
+    )
+
+
+def create_account_hash(
+    username: str,
+    password_hash: str,
+    *,
+    role: str = "user",
+    display_name: str = "",
+    store: Optional[store_module.Store] = None,
+) -> dict[str, Any]:
+    """Créer un compte à partir d'un hash PBKDF2 déjà calculé.
+
+    Utilisé au premier boot : le mot de passe du premier administrateur est
+    généré à la fabrication de l'ISO, seul son hash est embarqué (aucun
+    secret en clair dans l'image), et le mot de passe est remis à
+    l'utilisateur dans le fichier d'identifiants de `releases/`.
+    """
     db = store or store_module.get_store()
     username = validate_username(username)
-    validate_password(password)
+    if not password_hash or not isinstance(password_hash, str):
+        raise AuthError("Hash de mot de passe absent.")
     role = (role or "user").strip().lower()
     if role not in ("admin", "user"):
         raise AuthError("Rôle inconnu.")
@@ -187,7 +213,7 @@ def create_account(
                 "INSERT INTO accounts "
                 "(id, username, display_name, role, password_hash, disabled, created_at) "
                 "VALUES (?, ?, ?, ?, ?, 0, ?)",
-                (account_id, username, name, role, hash_password(password), _now()),
+                (account_id, username, name, role, password_hash, _now()),
             )
             conn.execute(
                 "INSERT INTO preferences (account_id, dev_mode) VALUES (?, 0)",

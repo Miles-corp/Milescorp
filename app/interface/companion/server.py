@@ -1658,17 +1658,24 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 def _lan_allowed() -> bool:
-    """Ouverture LAN : triple condition explicite, jamais par accident.
+    """Ouverture LAN : conditions explicites, jamais par accident.
 
     L'audit indépendant n'a pas encore eu lieu (DEC-019) : le mode LAN reste
-    donc refusé même si les deux variables sont présentes, sauf preuve
-    explicite `COMPANION_LAN_AUDITED=1`.
+    donc refusé même si les variables sont présentes, sauf preuve explicite
+    `COMPANION_LAN_AUDITED=1`.
+
+    `COMPANION_LAN_HOST=0.0.0.0` est accepté : c'est la seule valeur qui
+    survit à un bail DHCP changeant (la box n'a pas d'IP fixe). L'écoute
+    reste conditionnée aux deux autres drapeaux.
     """
     if _env("COMPANION_ALLOW_LAN") != "1":
         return False
     if _env("COMPANION_LAN_AUDITED") != "1":
         return False
-    return _is_private_host(_env("COMPANION_LAN_HOST"))
+    host = _env("COMPANION_LAN_HOST")
+    if host in ("0.0.0.0", "::"):
+        return True
+    return _is_private_host(host)
 
 
 def main(argv: Optional[list[str]] = None) -> int:

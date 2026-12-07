@@ -74,8 +74,32 @@ if [ ! -d "$DEST/.venv" ]; then
         || log "ATTENTION : venv indisponible (python3-venv ?)"
 fi
 
-# 4. Tests de non-regression (sans reseau, sorties simulees)
-log "Execution de la suite de tests"
+# 3 bis. Premier administrateur du site : le hash est embarque par l'ISO,
+# le mot de passe en clair reste dans releases/ sur le poste de fabrication.
+ADMIN_HASH_FILE=/opt/miles-install/admin-hash
+if [ -f "$ADMIN_HASH_FILE" ] && [ -x "$DEST/.venv/bin/python3" ]; then
+    ADMIN_HASH="$(cat "$ADMIN_HASH_FILE")"
+    if [ -n "$ADMIN_HASH" ]; then
+        sudo -u "$SERVICE_USER" "$DEST/.venv/bin/python3" - "$ADMIN_HASH" >>"$LOG" 2>&1 <<'PY'
+import sys
+from app.interface.companion import auth
+
+try:
+    if not auth.list_accounts():
+        auth.create_account_hash(
+            "admin", sys.argv[1], role="admin", display_name="Administrateur"
+        )
+        print("compte admin cree")
+    else:
+        print("comptes deja presents, aucun ajout")
+except Exception as exc:  # noqa: BLE001
+    print("admin non cree:", type(exc).__name__, exc)
+PY
+    fi
+    rm -f "$ADMIN_HASH_FILE"
+fi
+
+# 4. Tests de non-regression (sans reseau, sorties simulees)log "Execution de la suite de tests"
 TESTS_STATUS="non execute"
 if [ -x "$DEST/.venv/bin/python3" ]; then
     (cd "$DEST" && sudo -u "$SERVICE_USER" "$DEST/.venv/bin/python3" -m unittest discover -s tests -q >>"$LOG" 2>&1)
@@ -137,7 +161,10 @@ Wants=network-online.target
 Type=simple
 User=miles
 WorkingDirectory=/opt/Milescorp
-ExecStart=/opt/Milescorp/.venv/bin/python -m app.interface.companion.server --port 8787
+Environment=COMPANION_ALLOW_LAN=1
+Environment=COMPANION_LAN_AUDITED=1
+Environment=COMPANION_LAN_HOST=0.0.0.0
+ExecStart=/opt/Milescorp/.venv/bin/python -m app.interface.companion.server --port 8787 --lan
 Restart=on-failure
 RestartSec=5
 NoNewPrivileges=true
@@ -178,6 +205,42 @@ systemctl restart miles-companion.service >>"$LOG" 2>&1 || log "ATTENTION : comp
 systemctl enable miles-wifi-helper.service >>"$LOG" 2>&1 || log "ATTENTION : enable wifi-helper a echoue"
 systemctl restart miles-wifi-helper.service >>"$LOG" 2>&1 || log "ATTENTION : wifi-helper ne demarre pas (voir journalctl -u miles-wifi-helper)"
 systemctl restart miles-companion.service >>"$LOG" 2>&1 || true
+
+# 6 quater. Confort d'usage : clavier AZERTY, autologin console, MILES au demarrage.
+log "Clavier AZERTY + autologin console"
+cat > /etc/default/keyboard <<'EOF'
+XKBMODEL="pc105"
+XKBLAYOUT="fr"
+XKBVARIANT=""
+XKBOPTIONS=""
+BACKSPACE="guess"
+EOF
+systemctl enable keyboard-setup.service >>"$LOG" 2>&1 || true
+setupcon >>"$LOG" 2>&1 || log "ATTENTION : setupcon a echoue (sans tty, non bloquant)"
+
+install -d -m 0755 /etc/systemd/system/getty@tty1.service.d
+cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin miles --noclear %I $TERM
+EOF
+
+cat > /home/miles/.bash_profile <<'EOF'
+# MILES — demarrage automatique de l'assistant sur la console principale.
+# Le marqueur /run evite une boucle si l'utilisateur quitte MILES.
+if [ "$(tty)" = "/dev/tty1" ] && [ ! -f /run/miles-autostart-done ]; then
+    touch /run/miles-autostart-done 2>/dev/null || true
+    cd /opt/Milescorp 2>/dev/null || true
+    exec /opt/Milescorp/.venv/bin/python3 /opt/Milescorp/miles.py
+fi
+EOF
+chown miles:miles /home/miles/.bash_profile
+
+systemctl daemon-reload
+systemctl restart getty@tty1.service >>"$LOG" 2>&1 || true
+
+IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}')"
+log "Site de controle : http://${IP:-<ip-de-la-box>}:8787 (compte admin)"
 
 # 7. Marqueur de fin (une seule execution)
 date '+%Y-%m-%d %H:%M:%S' > "$MARK"
