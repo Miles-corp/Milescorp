@@ -1,23 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
+import { motion } from "framer-motion";
+import {
+  Cable,
+  CheckCircle2,
+  Loader2,
+  RefreshCw,
+  Radar,
+  Unlink,
+  Wifi,
+  WifiOff,
+} from "lucide-react";
 import { api, errorMessage } from "../api";
 import { useAuth } from "../auth";
-import { Badge, Card, ErrorState, Loading, PageHeader } from "../components/ui";
 
-type Wifi = {
-  device: string;
-  state: string;
-  ssid: string;
-  ipv4: string[];
-} | null;
-
-type Ethernet = {
-  device: string;
-  state: string;
-  ipv4: string[];
-} | null;
-
-type Status = { wifi: Wifi; ethernet: Ethernet };
-
+type WifiState = { device: string; state: string; ssid: string; ipv4: string[] } | null;
+type EthernetState = { device: string; state: string; ipv4: string[] } | null;
+type Status = { wifi: WifiState; ethernet: EthernetState };
 type Network = {
   ssid: string;
   signal: number;
@@ -87,15 +85,14 @@ export function NetworkPage() {
     setMessage(null);
     try {
       const result = await api.wifiConnect(ssid.trim(), psk, target?.key_mgmt || "wpa-psk");
-      setStatus((result.status as unknown as Status) || null);
-      const wifi = (result.status as unknown as Status)?.wifi;
+      const next = (result.status as unknown as Status) || null;
+      setStatus(next);
       setMessage(
-        wifi?.ipv4?.length
-          ? `Connecté à « ${ssid} » — nouvelle adresse : ${wifi.ipv4.join(", ")}. Rouvrez le site sur cette adresse.`
+        next?.wifi?.ipv4?.length
+          ? `Connecté à « ${ssid} » — nouvelle adresse : ${next.wifi.ipv4.join(", ")}. Rouvrez le site sur cette adresse.`
           : `Connexion demandée pour « ${ssid} ».`,
       );
       setTarget(null);
-      setPsk("");
     } catch (exc) {
       setError(errorMessage(exc));
     } finally {
@@ -119,8 +116,8 @@ export function NetworkPage() {
   if (!admin) {
     return (
       <>
-        <PageHeader eyebrow="Réseau" title="Accès réservé" />
-        <p className="callout callout-warn">
+        <h1 className="text-3xl font-extrabold tracking-tight">Accès réservé</h1>
+        <p className="mt-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
           La configuration réseau est réservée aux administrateurs.
         </p>
       </>
@@ -129,172 +126,280 @@ export function NetworkPage() {
 
   return (
     <>
-      <PageHeader
-        eyebrow="Réseau"
-        title="Connexion de la box"
-        description="Ethernet reste le lien de gestion recommandé. Le mot de passe Wi-Fi n'est jamais journalisé ni renvoyé au navigateur."
-        actions={
-          <button type="button" className="btn btn-ghost" onClick={() => void load()}>
-            <i className="ri-refresh-line" aria-hidden="true" />
-            Rafraîchir
-          </button>
-        }
-      />
+      <motion.header
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+        className="mb-8 flex flex-wrap items-end justify-between gap-4"
+      >
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-brand-600 dark:text-brand-300">
+            Réseau
+          </p>
+          <h1 className="mt-1 text-3xl font-extrabold tracking-tight">Connexion de la box</h1>
+          <p className="mt-2 max-w-3xl text-sm text-ink-soft dark:text-slate-400">
+            Ethernet reste le lien de gestion recommandé. Le mot de passe Wi-Fi n'est jamais
+            journalisé ni renvoyé au navigateur.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load()}
+          disabled={loading}
+          className="inline-flex items-center gap-2 rounded-pill border border-slate-900/10 bg-white/80 px-4 py-2 text-sm font-medium transition hover:-translate-y-0.5 disabled:opacity-60 dark:border-white/10 dark:bg-white/5"
+        >
+          {loading ? (
+            <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+          ) : (
+            <RefreshCw size={15} aria-hidden="true" />
+          )}
+          Rafraîchir
+        </button>
+      </motion.header>
 
-      {error ? <ErrorState message={error} onRetry={() => void load()} /> : null}
-      {message ? <p className="callout">{message}</p> : null}
-      {loading && !status ? <Loading label="Lecture du réseau…" /> : null}
+      {error ? (
+        <p role="alert" className="mb-5 rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">
+          {error}
+        </p>
+      ) : null}
+      {message ? (
+        <p role="status" className="mb-5 flex items-start gap-2 rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-300">
+          <CheckCircle2 size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          {message}
+        </p>
+      ) : null}
 
-      <div className="grid-2">
-        <Card title="Wi-Fi" subtitle="connexion gérée par NetworkManager">
+      <div className="grid gap-5 lg:grid-cols-2">
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.05 }}
+          className="surface p-6"
+        >
+          <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight">
+            <Wifi size={18} aria-hidden="true" className="text-brand-600 dark:text-brand-300" />
+            Wi-Fi
+          </h2>
+          <p className="mt-1 text-xs text-ink-faint">connexion gérée par NetworkManager</p>
+
           {status?.wifi ? (
             <>
-              <p className="muted small">
-                Interface <code>{status.wifi.device}</code> — état{" "}
-                <Badge tone={status.wifi.state === "connected" ? "ok" : "muted"}>
+              <p className="mt-4 text-xs text-ink-faint">
+                Interface <code className="font-mono">{status.wifi.device}</code> — état{" "}
+                <span
+                  className={`rounded-pill px-2 py-0.5 font-medium ${
+                    status.wifi.state === "connected"
+                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      : "bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300"
+                  }`}
+                >
                   {status.wifi.state}
-                </Badge>
+                </span>
               </p>
               {status.wifi.state === "connected" ? (
-                <p>
-                  <strong>{status.wifi.ssid || "réseau inconnu"}</strong>
+                <p className="mt-3">
+                  <strong className="text-lg">{status.wifi.ssid || "réseau inconnu"}</strong>
                   <br />
-                  <span className="mono small">{status.wifi.ipv4.join(", ") || "sans adresse"}</span>
+                  <span className="font-mono text-xs text-ink-faint">
+                    {status.wifi.ipv4.join(", ") || "sans adresse"}
+                  </span>
                 </p>
               ) : (
-                <p className="muted">Aucun réseau Wi-Fi connecté.</p>
+                <p className="mt-3 flex items-center gap-2 text-sm text-ink-faint">
+                  <WifiOff size={15} aria-hidden="true" />
+                  Aucun réseau Wi-Fi connecté.
+                </p>
               )}
-              <div className="chip-row">
-                <button type="button" className="btn btn-quiet" onClick={() => void scan()} disabled={scanning}>
-                  <i className={scanning ? "ri-loader-3-line spin" : "ri-radar-line"} aria-hidden="true" />
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void scan()}
+                  disabled={scanning}
+                  className="inline-flex items-center gap-2 rounded-pill bg-brand-600 px-4 py-2 text-sm font-medium text-white transition hover:-translate-y-0.5 disabled:opacity-60"
+                >
+                  {scanning ? (
+                    <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                  ) : (
+                    <Radar size={15} aria-hidden="true" />
+                  )}
                   {scanning ? "Scan…" : "Scanner les réseaux"}
                 </button>
                 {status.wifi.state === "connected" ? (
-                  <button type="button" className="btn btn-ghost" onClick={() => void disconnect()}>
-                    <i className="ri-link-unlink" aria-hidden="true" />
+                  <button
+                    type="button"
+                    onClick={() => void disconnect()}
+                    className="inline-flex items-center gap-2 rounded-pill border border-slate-900/10 px-4 py-2 text-sm font-medium transition hover:bg-white dark:border-white/10 dark:hover:bg-white/10"
+                  >
+                    <Unlink size={15} aria-hidden="true" />
                     Déconnecter
                   </button>
                 ) : null}
               </div>
             </>
           ) : (
-            <p className="muted">Aucune interface Wi-Fi détectée sur cette box.</p>
+            <p className="mt-3 text-sm text-ink-faint">Aucune interface Wi-Fi détectée sur cette box.</p>
           )}
-        </Card>
+        </motion.section>
 
-        <Card title="Ethernet" subtitle="lien de gestion recommandé">
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.1 }}
+          className="surface p-6"
+        >
+          <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight">
+            <Cable size={18} aria-hidden="true" className="text-brand-600 dark:text-brand-300" />
+            Ethernet
+          </h2>
+          <p className="mt-1 text-xs text-ink-faint">lien de gestion recommandé</p>
           {status?.ethernet ? (
             <>
-              <p className="muted small">
-                Interface <code>{status.ethernet.device}</code> — état{" "}
-                <Badge tone={status.ethernet.state === "connected" ? "ok" : "muted"}>
+              <p className="mt-4 text-xs text-ink-faint">
+                Interface <code className="font-mono">{status.ethernet.device}</code> — état{" "}
+                <span
+                  className={`rounded-pill px-2 py-0.5 font-medium ${
+                    status.ethernet.state === "connected"
+                      ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"
+                      : "bg-slate-100 text-slate-600 dark:bg-white/5 dark:text-slate-300"
+                  }`}
+                >
                   {status.ethernet.state}
-                </Badge>
+                </span>
               </p>
-              <p className="mono small">
+              <p className="mt-3 font-mono text-sm">
                 {status.ethernet.ipv4.join(", ") || "sans adresse"}
               </p>
             </>
           ) : (
-            <p className="muted">Aucune interface Ethernet détectée.</p>
+            <p className="mt-3 text-sm text-ink-faint">Aucune interface Ethernet détectée.</p>
           )}
-        </Card>
+        </motion.section>
       </div>
 
       {networks ? (
-        <Card title="Réseaux détectés" subtitle={`${networks.length} réseau(x) — le plus fort en premier`}>
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.4, delay: 0.15 }}
+          className="surface mt-5 p-6"
+        >
+          <h2 className="text-lg font-bold tracking-tight">Réseaux détectés</h2>
+          <p className="mt-1 text-xs text-ink-faint">
+            {networks.length} réseau(x) — le plus fort en premier
+          </p>
           {networks.length === 0 ? (
-            <p className="muted">Aucun réseau visible. Rapprochez la box de la box Wi-Fi.</p>
+            <p className="mt-4 text-sm text-ink-faint">
+              Aucun réseau visible. Rapprochez la box de la box Wi-Fi.
+            </p>
           ) : (
-            <div className="table-wrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th scope="col">Réseau</th>
-                    <th scope="col">Signal</th>
-                    <th scope="col">Sécurité</th>
-                    <th scope="col" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {networks.map((network) => (
-                    <tr key={network.ssid}>
-                      <td>
-                        {network.ssid} {network.in_use ? <Badge tone="ok">connecté</Badge> : null}
-                      </td>
-                      <td>
-                        {network.signal} % <span className="muted small">({signalLabel(network.signal)})</span>
-                      </td>
-                      <td>
-                        <Badge tone={network.security ? "muted" : "warn"}>
-                          {network.security || "ouvert"}
-                        </Badge>
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn btn-quiet btn-small"
-                          onClick={() => {
-                            setTarget(network);
-                            setSsid(network.ssid);
-                            setPsk("");
-                          }}
-                        >
-                          Connecter
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <ul className="mt-4 space-y-2">
+              {networks.map((network) => (
+                <li
+                  key={network.ssid}
+                  className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-900/5 bg-white/60 px-4 py-3 dark:border-white/5 dark:bg-white/[0.03]"
+                >
+                  <span className="min-w-0 flex-1">
+                    <strong className="block truncate text-sm">
+                      {network.ssid}{" "}
+                      {network.in_use ? (
+                        <span className="ml-1 rounded-pill bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+                          connecté
+                        </span>
+                      ) : null}
+                    </strong>
+                    <span className="text-[11px] text-ink-faint">
+                      {network.signal} % ({signalLabel(network.signal)}) ·{" "}
+                      {network.security || "ouvert"}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTarget(network);
+                      setSsid(network.ssid);
+                      setPsk("");
+                    }}
+                    className="rounded-pill border border-slate-900/10 px-3.5 py-1.5 text-xs font-medium transition hover:bg-white dark:border-white/10 dark:hover:bg-white/10"
+                  >
+                    Connecter
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
-        </Card>
+        </motion.section>
       ) : null}
 
       {target ? (
-        <Card title={`Connexion à « ${target.ssid} »`} subtitle="le mot de passe reste sur la box">
-          <div className="form">
-            <label>
-              Réseau
-              <input type="text" value={ssid} onChange={(event) => setSsid(event.target.value)} />
-            </label>
-            <label>
-              Mot de passe
+        <motion.section
+          initial={{ opacity: 0, y: 16 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35 }}
+          className="surface mt-5 p-6"
+        >
+          <h2 className="text-lg font-bold tracking-tight">Connexion à « {target.ssid} »</h2>
+          <p className="mt-1 text-xs text-ink-faint">le mot de passe reste sur la box</p>
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void connect();
+            }}
+            className="mt-4 space-y-3"
+          >
+            <div className="space-y-1.5">
+              <label htmlFor="wifi-ssid" className="block text-xs font-medium text-ink-soft dark:text-slate-300">
+                Réseau
+              </label>
               <input
+                id="wifi-ssid"
+                value={ssid}
+                onChange={(event) => setSsid(event.target.value)}
+                className="w-full rounded-2xl border border-slate-900/10 bg-white/80 px-4 py-3 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-white/[0.04]"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="wifi-psk" className="block text-xs font-medium text-ink-soft dark:text-slate-300">
+                Mot de passe
+              </label>
+              <input
+                id="wifi-psk"
                 type="password"
                 autoComplete="new-password"
                 value={psk}
                 onChange={(event) => setPsk(event.target.value)}
+                className="w-full rounded-2xl border border-slate-900/10 bg-white/80 px-4 py-3 text-sm outline-none transition focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 dark:border-white/10 dark:bg-white/[0.04]"
               />
-            </label>
-          </div>
-          <p className="muted small">
-            WPA2/WPA3 uniquement. La connexion peut interrompre le site si vous y accédez
-            par le Wi-Fi : gardez Ethernet branché pendant la configuration.
-          </p>
-          <div className="chip-row">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => void connect()}
-              disabled={connecting || psk.length < 8}
-            >
-              <i className={connecting ? "ri-loader-3-line spin" : "ri-wifi-line"} aria-hidden="true" />
-              {connecting ? "Connexion…" : "Se connecter"}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                setTarget(null);
-                setPsk("");
-              }}
-            >
-              Annuler
-            </button>
-          </div>
-        </Card>
+            </div>
+            <p className="text-xs text-ink-faint">
+              WPA2/WPA3 uniquement. La connexion peut interrompre le site si vous y accédez par le
+              Wi-Fi : gardez Ethernet branché pendant la configuration.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="submit"
+                disabled={connecting || psk.length < 8}
+                className="inline-flex items-center gap-2 rounded-pill bg-gradient-to-r from-brand-600 to-lagoon-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lift transition hover:-translate-y-0.5 disabled:opacity-60"
+              >
+                {connecting ? (
+                  <Loader2 size={15} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Wifi size={15} aria-hidden="true" />
+                )}
+                {connecting ? "Connexion…" : "Se connecter"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTarget(null);
+                  setPsk("");
+                }}
+                className="rounded-pill border border-slate-900/10 px-4 py-2.5 text-sm dark:border-white/10"
+              >
+                Annuler
+              </button>
+            </div>
+          </form>
+        </motion.section>
       ) : null}
     </>
   );
