@@ -50,11 +50,13 @@ class TestRessourcesDistantes(unittest.TestCase):
         self.assertEqual(URL_ABSOLUE.findall(HTML.read_text(encoding="utf-8")), [])
 
     def test_css_sans_url_absolue(self) -> None:
+        # Les commentaires de licence (Tailwind, polices) citent une URL sans
+        # jamais la charger : on retire les commentaires avant de chercher.
+        commentaires = re.compile(r"/\*.*?\*/", re.S)
         for feuille in CSS:
             with self.subTest(css=feuille.name):
-                self.assertEqual(
-                    URL_ABSOLUE.findall(feuille.read_text(encoding="utf-8")), []
-                )
+                contenu = commentaires.sub("", feuille.read_text(encoding="utf-8"))
+                self.assertEqual(URL_ABSOLUE.findall(contenu), [])
 
     def test_bundle_sans_hote_chargeable(self) -> None:
         for bundle in BUNDLES:

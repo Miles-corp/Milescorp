@@ -9,6 +9,7 @@ from unittest import mock
 
 from app.interface.companion import auth, pairing, server
 from app.interface.companion import store as store_module
+from tests.companion_test_support import CompanionStoreCase, CompanionTestServer
 
 
 class LanGateTest(unittest.TestCase):
@@ -68,6 +69,36 @@ class GateTest(unittest.TestCase):
         self.assertEqual(pairing.gate_code(identity), pairing.gate_code(identity))
         autre = {"token": "abd"}
         self.assertNotEqual(pairing.gate_code(identity), pairing.gate_code(autre))
+
+
+class GateHttpTest(CompanionStoreCase):
+    """La porte est vérifiée au niveau HTTP, pas seulement sur les helpers."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        auth.create_account("admin", "MotDePasseTest123!", role="admin")
+
+    def test_api_refusee_sans_code(self) -> None:
+        with CompanionTestServer(gate=False) as srv:
+            result = srv.request("/api/companion/me")
+            self.assertEqual(result["status"], 403)
+            self.assertTrue(result["json"].get("gate"))
+
+    def test_mauvais_code_refuse(self) -> None:
+        with CompanionTestServer(gate=False) as srv:
+            result = srv.request(
+                "/api/companion/gate", method="POST", body={"code": "NOPE"}
+            )
+            self.assertEqual(result["status"], 403)
+
+    def test_bon_code_ouvre_l_api(self) -> None:
+        with CompanionTestServer(gate=False) as srv:
+            self.assertEqual(srv.gate()["status"], 200)
+            # La porte est franchie : l'API répond « session requise » (401)
+            # et non plus « code de la box requis » (403).
+            result = srv.request("/api/companion/me")
+            self.assertEqual(result["status"], 401)
+            self.assertNotIn("gate", result["json"] or {})
 
 
 class CreateAccountHashTest(unittest.TestCase):

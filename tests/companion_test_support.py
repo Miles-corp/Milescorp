@@ -18,6 +18,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Optional
 
+from app.interface.companion import pairing
 from app.interface.companion import server as companion
 from app.interface.companion import store as store_module
 
@@ -25,7 +26,7 @@ from app.interface.companion import store as store_module
 class CompanionTestServer:
     """Serveur sur un port libre, client avec cookies et en-têtes contrôlés."""
 
-    def __init__(self, *, token: Optional[str] = None) -> None:
+    def __init__(self, *, token: Optional[str] = None, gate: bool = True) -> None:
         self._httpd = companion.Server(("127.0.0.1", 0), companion.Handler)
         self.port = self._httpd.server_address[1]
         self._thread = threading.Thread(target=self._httpd.serve_forever, daemon=True)
@@ -35,6 +36,16 @@ class CompanionTestServer:
             urllib.request.HTTPCookieProcessor(self.jar)
         )
         self.token = token
+        # Un navigateur réel a saisi le code de la box : on reproduit cet état
+        # pour que les tests parlent d'une session normale, pas d'une porte.
+        if gate:
+            self.gate()
+
+    def gate(self) -> dict[str, Any]:
+        code = pairing.gate_code(pairing.get_identity())
+        return self.request(
+            "/api/companion/gate", method="POST", body={"code": code}
+        )
 
     @property
     def origin(self) -> str:
@@ -121,15 +132,31 @@ class CompanionStoreCase(unittest.TestCase):
             "COMPANION_DB": os.environ.get("COMPANION_DB"),
             "COMPANION_AUDIT_LOG": os.environ.get("COMPANION_AUDIT_LOG"),
             "MILES_ENV_FILE": os.environ.get("MILES_ENV_FILE"),
+            "COMPANION_IDENTITY": os.environ.get("COMPANION_IDENTITY"),
         }
         os.environ["COMPANION_DB"] = str(self.tmp / "companion.db")
         os.environ["COMPANION_AUDIT_LOG"] = str(self.tmp / "audit.jsonl")
         os.environ["MILES_ENV_FILE"] = str(self.tmp / "absent.env")
+        identity = self.tmp / "box_identity.json"
+        identity.write_text(
+            json.dumps(
+                {
+                    "box_id": "testbox",
+                    "name": "Box de test",
+                    "token": "jeton-de-test-companion",
+                    "created_at": 0,
+                }
+            ),
+            encoding="utf-8",
+        )
+        os.environ["COMPANION_IDENTITY"] = str(identity)
+        pairing.reset_identity()
         store_module.reset_store()
         self.store = store_module.get_store()
 
     def tearDown(self) -> None:
         store_module.reset_store()
+        pairing.reset_identity()
         for key, value in self._previous.items():
             if value is None:
                 os.environ.pop(key, None)
