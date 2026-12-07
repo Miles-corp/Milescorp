@@ -3140,3 +3140,81 @@ textarea:focus {
 .chip-row .btn {
   gap: 6px;
 }
+
+/* Alerte persistante : un service muet se voit sur toutes les pages. */
+.alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 28px;
+  font-size: 13px;
+  border-bottom: 1px solid transparent;
+}
+
+.alert-banner strong {
+  font-weight: 600;
+}
+
+.alert-warn {
+  background: rgba(251, 191, 36, 0.09);
+  border-bottom-color: rgba(251, 191, 36, 0.28);
+  color: var(--warn);
+}
+
+.alert-error {
+  background: rgba(248, 113, 113, 0.1);
+  border-bottom-color: rgba(248, 113, 113, 0.3);
+  color: var(--error);
+}
+
+.alert-hint {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.alert-banner .btn {
+  margin-left: auto;
+}
+
+.alert-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  animation: alert-pulse var(--dur-pulse) var(--ease) infinite;
+}
+
+@keyframes alert-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+/* Onglet « Connecter la box » : mis en avant tant qu'aucun appareil n'est associé. */
+.nav-connect {
+  margin: 4px 0 10px;
+  border: 1px solid transparent;
+}
+
+.nav-connect.is-attention {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.nav-ping {
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: alert-pulse var(--dur-pulse) var(--ease) infinite;
+}

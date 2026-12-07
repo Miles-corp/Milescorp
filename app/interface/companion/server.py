@@ -1102,7 +1102,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 "application/json; charset=utf-8",
                 extra={
                     "Set-Cookie": "%s=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d"
-                    % (COOKIE_GATE, pairing.gate_cookie(identity), 30 * 24 * 3600)
+                    % (COOKIE_GATE, pairing.gate_cookie(identity), 10 * 365 * 24 * 3600)
                 },
             )
             return

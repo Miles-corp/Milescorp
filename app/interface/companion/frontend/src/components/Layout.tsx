@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth";
+import { api } from "../api";
 import { promptInstall, useInstallState } from "../pwa";
 import { useToast } from "../toast";
 
@@ -20,7 +21,6 @@ const GROUPS: { title: string; items: NavItem[] }[] = [
     items: [
       { to: "/memoire", label: "Mémoire", short: "Mémoire", icon: "ri-brain-line" },
       { to: "/routines", label: "Routines", short: "Routines", icon: "ri-repeat-2-line" },
-      { to: "/decouvrir", label: "Découvrir", short: "Découvrir", icon: "ri-compass-3-line" },
     ],
   },
   {
@@ -50,6 +50,71 @@ export function Layout() {
   const plus = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
   const dev = Boolean(me?.preferences.dev_mode);
+  const [alert, setAlert] = useState<
+    { tone: "warn" | "error"; text: string; hint: string; to: string; since: string } | null
+  >(null);
+
+  // Alerte persistante : un service muet doit se voir sur toutes les pages.
+  useEffect(() => {
+    if (!me) return;
+    let alive = true;
+    const check = async () => {
+      try {
+        const status = await api.status();
+        if (!alive) return;
+        const milesError = (status.miles as { error?: string } | null)?.error;
+        let next: { tone: "warn" | "error"; text: string; hint: string; to: string } | null = null;
+        if (!me.miles_configured) {
+          next = {
+            tone: "warn",
+            text: "MILES n'est pas connecté",
+            hint: "jeton absent du fichier .env de la box",
+            to: "/reglages",
+          };
+        } else if (milesError) {
+          next = { tone: "error", text: "MILES ne répond plus", hint: milesError, to: "/miles" };
+        } else if (!status.provider?.configured) {
+          next = {
+            tone: "warn",
+            text: "Aucun fournisseur IA autorisé",
+            hint: "l'assistant ne peut pas répondre",
+            to: "/ia",
+          };
+        } else if (!status.box?.available) {
+          next = {
+            tone: "warn",
+            text: "Boîtier injoignable",
+            hint: status.box?.reason || "backend muet",
+            to: "/boitier",
+          };
+        }
+        if (!next) {
+          setAlert(null);
+          return;
+        }
+        setAlert((current) => ({
+          ...next!,
+          since: current?.text === next!.text ? current.since : new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+        }));
+      } catch {
+        if (alive) {
+          setAlert({
+            tone: "error",
+            text: "Site local injoignable",
+            hint: "vérifiez la box et le réseau",
+            to: "/",
+            since: new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }),
+          });
+        }
+      }
+    };
+    void check();
+    const id = window.setInterval(() => void check(), 60000);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+    };
+  }, [me]);
 
   const current =
     [
@@ -61,6 +126,7 @@ export function Layout() {
           ]
         : []),
       ...(me?.account.role === "admin" ? [{ to: "/reseau", label: "Réseau" }] : []),
+      { to: "/decouvrir", label: "Connecter la box" },
       { to: "/presentation", label: "Présentation" },
     ]
       .sort((a, b) => b.to.length - a.to.length)
@@ -211,6 +277,18 @@ export function Layout() {
         </NavLink>
 
         <nav className="nav" aria-label="Navigation principale">
+          <NavLink
+            to="/decouvrir"
+            className={({ isActive }) =>
+              `nav-link nav-connect${isActive ? " is-active" : ""}${
+                me?.device ? "" : " is-attention"
+              }`
+            }
+          >
+            <i className="ri-qr-scan-2-line" aria-hidden="true" />
+            Connecter la box
+            {me?.device ? null : <span className="nav-ping" aria-hidden="true" />}
+          </NavLink>
           {GROUPS.map((group) => (
             <div className="nav-group" key={group.title}>
               <p className="nav-group-label">{group.title}</p>
@@ -333,6 +411,19 @@ export function Layout() {
             <i className="ri-terminal-box-line" aria-hidden="true" />
             Mode développeur actif : détails techniques et journaux visibles. Chaque
             consultation est journalisée.
+          </p>
+        ) : null}
+
+        {alert ? (
+          <p className={`alert-banner alert-${alert.tone}`} role="alert">
+            <span className="alert-dot" aria-hidden="true" />
+            <strong>{alert.text}</strong>
+            <span className="alert-hint">
+              {alert.hint} · depuis {alert.since}
+            </span>
+            <Link className="btn btn-small btn-ghost" to={alert.to}>
+              Corriger
+            </Link>
           </p>
         ) : null}
 
