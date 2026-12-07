@@ -83,6 +83,7 @@ export function Layout() {
 
   const all = useMemo(() => {
     const items = groups.flatMap((group) => group.items);
+    items.push({ to: "/decouvrir", label: "Connecter la box", icon: QrCode });
     if (dev) {
       items.push({ to: "/journal", label: "Journal", icon: Terminal });
       items.push({ to: "/developpeur", label: "Outils développeur", icon: Wrench });
