@@ -1,3 +1,4 @@
+@layer legacy {
 /* Miles Companion — feuille unique, tokens inspirés du build Readdy.
    Aucune ressource distante, aucune règle dépendante d'une police en ligne. */
 
@@ -3436,4 +3437,6 @@ h2,
   .btn:hover {
     transform: none;
   }
+}
+
 }

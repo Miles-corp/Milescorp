@@ -3,6 +3,10 @@
    Palette : indigo / cyan / corail — clair dominant.
    ============================================================ */
 
+/* Ordre des couches : le CSS hérité passe SOUS les utilitaires Tailwind.
+   Sans cette déclaration, un CSS non layerisé gagne toujours (cascade). */
+@layer legacy, theme, base, components, utilities;
+
 @import "tailwindcss";
 
 /* Le thème sombre reste piloté par `data-theme="dark"` sur <html>. */
