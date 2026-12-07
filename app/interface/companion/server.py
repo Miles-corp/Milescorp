@@ -312,16 +312,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _send_json(self, status: int, payload: Any) -> None:
         body = _json_dumps(payload)
         self._status_sent = int(status)
-        self.send_response(int(status))
-        self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", "no-store")
-        if self.close_connection:
-            self.send_header("Connection", "close")
-        self._security_headers()
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        try:
+            self.send_response(int(status))
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            self._security_headers()
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            # Le navigateur a fermé l'onglet pendant la réponse : ce n'est pas
+            # une erreur serveur, et la trace ne doit pas polluer le journal.
+            self.close_connection = True
 
     def _send_body(
         self,
@@ -332,18 +337,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
         extra: Optional[dict[str, str]] = None,
     ) -> None:
         self._status_sent = int(status)
-        self.send_response(int(status))
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("Cache-Control", cache)
-        if self.close_connection:
-            self.send_header("Connection", "close")
-        for key, value in (extra or {}).items():
-            self.send_header(key, value)
-        self._security_headers()
-        self.end_headers()
-        if self.command != "HEAD":
-            self.wfile.write(body)
+        try:
+            self.send_response(int(status))
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            if self.close_connection:
+                self.send_header("Connection", "close")
+            for key, value in (extra or {}).items():
+                self.send_header(key, value)
+            self._security_headers()
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
 
     def _send_file(self, path: Path, *, cache: str = "no-store") -> None:
         try:
