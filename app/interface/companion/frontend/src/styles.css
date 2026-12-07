@@ -3218,3 +3218,222 @@ textarea:focus {
   background: var(--accent);
   animation: alert-pulse var(--dur-pulse) var(--ease) infinite;
 }
+
+/* ======================================================================
+   Design system v2 — « cockpit lumineux » (2026-12-07)
+   Bento + verre + formes organiques. Une seule couche, en surcharge :
+   les pages existantes héritent sans réécriture.
+   ====================================================================== */
+
+:root {
+  --radius-card: 24px;
+  --radius-hero: 32px;
+  --radius-pill: 9999px;
+  --glass: rgba(255, 255, 255, 0.66);
+  --glass-strong: rgba(255, 255, 255, 0.82);
+  --glass-border: rgba(15, 23, 42, 0.09);
+  --indigo: #4f46e5;
+  --cyan: #0891b2;
+  --coral: #e11d48;
+  --violet: #7c3aed;
+  --mesh: radial-gradient(1200px 700px at 12% -10%, rgba(79, 70, 229, 0.16), transparent 60%),
+    radial-gradient(900px 600px at 92% 8%, rgba(8, 145, 178, 0.14), transparent 62%),
+    radial-gradient(800px 520px at 50% 110%, rgba(225, 29, 72, 0.1), transparent 60%);
+  --shadow-lift: 0 20px 44px rgba(79, 70, 229, 0.16);
+  --shadow-soft: 0 10px 26px rgba(16, 24, 40, 0.08);
+}
+
+html[data-theme="dark"] {
+  --glass: rgba(16, 19, 26, 0.6);
+  --glass-strong: rgba(20, 24, 32, 0.82);
+  --glass-border: rgba(255, 255, 255, 0.09);
+  --mesh: radial-gradient(1200px 700px at 12% -10%, rgba(99, 102, 241, 0.22), transparent 60%),
+    radial-gradient(900px 600px at 92% 8%, rgba(34, 211, 238, 0.16), transparent 62%),
+    radial-gradient(800px 520px at 50% 110%, rgba(244, 63, 94, 0.14), transparent 60%);
+  --shadow-lift: 0 22px 48px rgba(0, 0, 0, 0.5);
+  --shadow-soft: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+
+/* Fond : un dégradé de maillage fixe, jamais un dégradé plein écran. */
+body {
+  background: var(--mesh), var(--bg);
+  background-attachment: fixed;
+}
+
+/* Formes organiques : trois bulles floues, 14-18 s, GPU uniquement. */
+.blobs {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  contain: strict;
+}
+
+.blob {
+  position: absolute;
+  width: 42vmax;
+  height: 42vmax;
+  border-radius: 50%;
+  filter: blur(80px);
+  opacity: 0.32;
+  will-change: transform;
+}
+
+.blob-a {
+  top: -14vmax;
+  left: -10vmax;
+  background: radial-gradient(circle at 35% 35%, var(--indigo), transparent 68%);
+  animation: blob-float-a 18s var(--ease) infinite;
+}
+
+.blob-b {
+  top: 10vmax;
+  right: -16vmax;
+  background: radial-gradient(circle at 50% 50%, var(--cyan), transparent 66%);
+  opacity: 0.26;
+  animation: blob-float-b 14s var(--ease) infinite;
+}
+
+.blob-c {
+  bottom: -20vmax;
+  left: 30vw;
+  background: radial-gradient(circle at 50% 50%, var(--coral), transparent 66%);
+  opacity: 0.18;
+  animation: blob-float-c 16s var(--ease) infinite;
+}
+
+@keyframes blob-float-a {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(5vmax, 4vmax, 0) scale(1.08); }
+}
+
+@keyframes blob-float-b {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-4vmax, 6vmax, 0) scale(1.12); }
+}
+
+@keyframes blob-float-c {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
+  50% { transform: translate3d(-6vmax, -3vmax, 0) scale(1.06); }
+}
+
+/* Verre : barre latérale et barre supérieure. */
+.sidebar {
+  background: var(--glass);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  border-right: 1px solid var(--glass-border);
+}
+
+.topbar {
+  background: var(--glass);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  border-bottom: 1px solid var(--glass-border);
+}
+
+/* Cartes : arrondi large, ombre douce, élévation au survol. */
+.card {
+  border-radius: var(--radius-card);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-soft);
+  transition: transform var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease),
+    border-color var(--dur-2) var(--ease);
+}
+
+.card:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lift);
+  border-color: var(--accent-line);
+}
+
+/* Boutons : pilule, élévation légère, focus conservé. */
+.btn,
+.btn-small {
+  border-radius: var(--radius-pill);
+}
+
+.btn {
+  transition: transform var(--dur-1) var(--ease), box-shadow var(--dur-2) var(--ease),
+    background-color var(--dur-2) var(--ease);
+}
+
+.btn:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-soft);
+}
+
+.btn:active {
+  transform: translateY(0);
+}
+
+.badge {
+  border-radius: var(--radius-pill);
+}
+
+/* Bento : grille modulaire, asymétrique, 12 colonnes. */
+.bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.bento > * {
+  grid-column: span 12;
+  min-width: 0;
+}
+
+@media (min-width: 760px) {
+  .bento > .bento-4 { grid-column: span 4; }
+  .bento > .bento-5 { grid-column: span 5; }
+  .bento > .bento-6 { grid-column: span 6; }
+  .bento > .bento-7 { grid-column: span 7; }
+  .bento > .bento-8 { grid-column: span 8; }
+  .bento > .bento-full { grid-column: span 12; }
+}
+
+/* Reveal : apparition au défilement, GPU uniquement. */
+[data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 20px, 0);
+  transition: opacity 520ms var(--ease-enter), transform 520ms var(--ease-enter);
+}
+
+[data-reveal].is-in {
+  opacity: 1;
+  transform: none;
+}
+
+/* Titres : graisse forte, interlettrage resserré. */
+h1,
+.page-header h1 {
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+h2,
+.card h2 {
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Réduction : aucun flottement, aucune apparition décalée. */
+@media (prefers-reduced-motion: reduce) {
+  .blob,
+  .alert-dot,
+  .nav-ping {
+    animation: none !important;
+  }
+
+  [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .card:hover,
+  .btn:hover {
+    transform: none;
+  }
+}

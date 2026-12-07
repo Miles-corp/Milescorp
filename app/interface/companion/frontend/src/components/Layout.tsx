@@ -261,6 +261,11 @@ export function Layout() {
 
   return (
     <div className="shell">
+      <div className="blobs" aria-hidden="true">
+        <span className="blob blob-a" />
+        <span className="blob blob-b" />
+        <span className="blob blob-c" />
+      </div>
       <a className="skip-link" href="#contenu">
         Aller au contenu
       </a>

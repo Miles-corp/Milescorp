@@ -4,6 +4,7 @@ import { api, errorMessage } from "../api";
 import type { Applet, Mission, ProviderStatus, SensorSnapshot } from "../types";
 import { missionLabel, missionTone, providerLabel } from "../format";
 import { useAuth } from "../auth";
+import { useReveal } from "../useReveal";
 import {
   Badge,
   Card,
@@ -28,6 +29,7 @@ const TYPE_ICONS: Record<Applet["type"], string> = {
 
 export function HomePage() {
   const { me } = useAuth();
+  useReveal();
   const [status, setStatus] = useState<{
     provider: ProviderStatus;
     miles: Record<string, unknown> | null;
@@ -259,8 +261,9 @@ export function HomePage() {
         ) : null}
       </Card>
 
-      <div className="grid grid-2">
+      <div className="bento" data-reveal>
         <Card
+          className="bento-7"
           title="Missions récentes"
           subtitle="l'état vient de MILES, jamais d'une estimation"
           actions={
@@ -297,7 +300,7 @@ export function HomePage() {
           )}
         </Card>
 
-        <Card title="Lancer une mission" subtitle="action confirmée, exécutée par MILES">
+        <Card className="bento-5" title="Lancer une mission" subtitle="action confirmée, exécutée par MILES">
           <form onSubmit={(event) => event.preventDefault()} className="form">
             <label htmlFor="objective">Objectif</label>
             <textarea
