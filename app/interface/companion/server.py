@@ -319,6 +319,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store")
             if self.close_connection:
                 self.send_header("Connection", "close")
+            for key, value in self._cors_headers().items():
+                self.send_header(key, value)
             self._security_headers()
             self.end_headers()
             if self.command != "HEAD":
@@ -345,6 +347,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if self.close_connection:
                 self.send_header("Connection", "close")
             for key, value in (extra or {}).items():
+                self.send_header(key, value)
+            for key, value in self._cors_headers().items():
                 self.send_header(key, value)
             self._security_headers()
             self.end_headers()
@@ -476,6 +480,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         configured = _env("COMPANION_ORIGIN")
         if configured:
             allowed.add(configured.rstrip("/"))
+        # Site public (Netlify, tunnel) : liste d'origines explicites.
+        extra = _env("COMPANION_ALLOWED_ORIGINS")
+        for item in extra.split(","):
+            if item.strip():
+                allowed.add(item.strip().rstrip("/"))
         normalized = origin.rstrip("/")
         if normalized in {item.rstrip("/") for item in allowed}:
             return True
@@ -486,6 +495,61 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _csrf_ok(self, session: dict[str, Any]) -> bool:
         token = self.headers.get("X-CSRF-Token") or ""
         return bool(token) and hmac.compare_digest(token, str(session.get("csrf_token") or ""))
+
+    # ------------------------------------------------------- CORS (site public)
+    def _cors_origin(self) -> str:
+        """Origine autorisée à lire l'API depuis un autre domaine.
+
+        Ne renvoie une origine que si elle figure explicitement dans
+        `COMPANION_ALLOWED_ORIGINS` (ou l'ancien `COMPANION_ORIGIN`).
+        """
+        origin = (self.headers.get("Origin") or "").strip().rstrip("/")
+        if not origin:
+            return ""
+        candidates = _env("COMPANION_ALLOWED_ORIGINS").split(",")
+        legacy = _env("COMPANION_ORIGIN")
+        if legacy:
+            candidates.append(legacy)
+        for item in candidates:
+            if item.strip() and item.strip().rstrip("/") == origin:
+                return origin
+        return ""
+
+    def _cors_headers(self) -> dict[str, str]:
+        origin = self._cors_origin()
+        if not origin:
+            return {}
+        return {
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+            "Vary": "Origin",
+            "Access-Control-Allow-Headers": (
+                "Content-Type, X-CSRF-Token, ngrok-skip-browser-warning"
+            ),
+            "Access-Control-Allow-Methods": "GET, POST, PATCH, DELETE, OPTIONS",
+        }
+
+    def _cookie_attrs(self, default: str = "Strict") -> str:
+        """Cookies cross-site quand le site public passe par un tunnel.
+
+        `SameSite=None` exige `Secure` : ngrok et Netlify servent en HTTPS.
+        """
+        if _env("COMPANION_CROSS_SITE") == "1":
+            return "SameSite=None; Secure"
+        return "SameSite=%s" % default
+
+    def do_OPTIONS(self) -> None:
+        headers = self._cors_headers()
+        if not headers:
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        self.send_response(204)
+        for key, value in headers.items():
+            self.send_header(key, value)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _drain_unread_body(self) -> None:
         """Consommer un corps que la route n'a pas lu.
@@ -1109,8 +1173,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 200,
                 "application/json; charset=utf-8",
                 extra={
-                    "Set-Cookie": "%s=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d"
-                    % (COOKIE_GATE, pairing.gate_cookie(identity), 10 * 365 * 24 * 3600)
+                    "Set-Cookie": "%s=%s; HttpOnly; %s; Path=/; Max-Age=%d"
+                    % (
+                        COOKIE_GATE,
+                        pairing.gate_cookie(identity),
+                        self._cookie_attrs(),
+                        10 * 365 * 24 * 3600,
+                    )
                 },
             )
             return
@@ -1424,9 +1493,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             user_agent=self.headers.get("User-Agent") or "",
         )
         secure = _env("COMPANION_SECURE_COOKIES") == "1"
-        cookie = "%s=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d%s" % (
+        cookie = "%s=%s; HttpOnly; %s; Path=/; Max-Age=%d%s" % (
             COOKIE_NAME,
             token,
+            self._cookie_attrs(),
             int(expires - _now()),
             "; Secure" if secure else "",
         )
@@ -1537,9 +1607,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             detail={"box": identity["box_id"]},
         )
         secure = _env("COMPANION_SECURE_COOKIES") == "1"
-        cookie = "%s=%s; HttpOnly; SameSite=Lax; Path=/; Max-Age=%d%s" % (
+        cookie = "%s=%s; HttpOnly; %s; Path=/; Max-Age=%d%s" % (
             COOKIE_DEVICE,
             device_token,
+            self._cookie_attrs("Lax"),
             DEVICE_TTL_S,
             "; Secure" if secure else "",
         )
