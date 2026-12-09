@@ -63,6 +63,7 @@ from app.interface.companion import (
     sensors,
     store as store_module,
     tunnel,
+    updates,
     wifi,
 )
 from app.interface.companion.miles_client import MilesClient, MilesError, get_client, reset_client
@@ -581,6 +582,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.rfile.read(length)
         except OSError:
             self.close_connection = True
+
+    def _updates_reply(self, command: str) -> None:
+        try:
+            reply = updates.call(command)
+        except updates.UpdateError as exc:
+            self._send_json(503, {"error": str(exc)})
+            return
+        if not reply.get("ok"):
+            self._send_json(
+                502,
+                {
+                    "error": str(reply.get("error") or "Mise à jour impossible."),
+                    "detail": str(reply.get("detail") or "")[:200],
+                },
+            )
+            return
+        self._send_json(200, reply)
 
     def _read_json(self) -> Optional[dict[str, Any]]:
         length = int(self.headers.get("Content-Length") or 0)
@@ -1158,6 +1176,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json(503, {"error": str(exc)})
             return
 
+        if suffix == "updates/status":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            self._updates_reply("status")
+            return
+
         if suffix == "accounts":
             if session["role"] != "admin":
                 self._error(403, "Action réservée aux administrateurs.")
@@ -1376,6 +1401,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json(200, tunnel.call(action))
             except tunnel.TunnelError as exc:
                 self._send_json(502, {"error": str(exc)})
+            return
+
+        if suffix in ("updates/check", "updates/apply", "updates/rollback"):
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            action = suffix.split("/", 1)[1]
+            audit.log_event("update." + action, account=session, outcome="ok")
+            self._updates_reply(action)
             return
 
         if suffix == "message":

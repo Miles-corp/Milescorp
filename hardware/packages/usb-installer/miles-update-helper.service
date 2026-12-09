@@ -1,0 +1,45 @@
+[Unit]
+Description=MILES update helper (root)
+Documentation=file:/usr/local/libexec/miles-update-helper
+After=network-online.target
+Wants=network-online.target
+Before=miles-companion.service
+
+[Service]
+Type=simple
+User=root
+Group=miles-update
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/miles-update-helper
+Restart=on-failure
+RestartSec=2
+
+RuntimeDirectory=miles-update
+RuntimeDirectoryMode=0750
+StateDirectory=miles-update
+StateDirectoryMode=0700
+UMask=0077
+LimitCORE=0
+TasksMax=64
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt /etc/miles-update
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+# chown de l'arbre installé (miles:miles) et lecture des fichiers de la box.
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_CHOWN CAP_FOWNER CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH
+
+[Install]
+WantedBy=multi-user.target

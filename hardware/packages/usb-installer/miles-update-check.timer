@@ -1,0 +1,10 @@
+[Unit]
+Description=MILES - verification quotidienne des mises a jour
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=1h
+
+[Install]
+WantedBy=timers.target

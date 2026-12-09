@@ -232,6 +232,37 @@ else
     log "ATTENTION : ngrok absent de la cle — le tunnel restera indisponible"
 fi
 
+# 6 ter ter. Mises a jour signees : helper root a 4 verbes.
+# Le site n'a aucun privilege : il verifie et applique par le socket Unix.
+log "Installation du helper de mise a jour"
+groupadd --system miles-update 2>/dev/null || true
+install -m 0755 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-update-helper" \
+    /usr/local/libexec/miles-update-helper
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-update-helper.service" \
+    /etc/systemd/system/miles-update-helper.service
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-update-check.service" \
+    /etc/systemd/system/miles-update-check.service
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-update-check.timer" \
+    /etc/systemd/system/miles-update-check.timer
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-companion-update.conf" \
+    /etc/systemd/system/miles-companion.service.d/30-update.conf
+install -d -m 0750 -o root -g miles-update /etc/miles-update
+if [ -f "$DEST/hardware/packages/updates/update.pub" ]; then
+    install -m 0644 -o root -g root \
+        "$DEST/hardware/packages/updates/update.pub" \
+        /etc/miles-update/update.pub
+else
+    log "ATTENTION : cle publique de mise a jour absente — OTA indisponible"
+fi
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-update.conf" \
+    /etc/miles-update/config.json
+
 systemctl daemon-reload
 systemctl enable miles.service >>"$LOG" 2>&1 || log "ATTENTION : enable a echoue"
 systemctl restart miles.service >>"$LOG" 2>&1 || log "ATTENTION : premier demarrage en echec (.env est cense exister — voir systemctl status miles)"
@@ -242,6 +273,10 @@ systemctl restart miles-wifi-helper.service >>"$LOG" 2>&1 || log "ATTENTION : wi
 systemctl enable miles-tunnel-helper.service >>"$LOG" 2>&1 || log "ATTENTION : enable tunnel-helper a echoue"
 systemctl restart miles-tunnel-helper.service >>"$LOG" 2>&1 || log "ATTENTION : tunnel-helper ne demarre pas (voir journalctl -u miles-tunnel-helper)"
 systemctl enable miles-tunnel.service >>"$LOG" 2>&1 || true
+systemctl enable miles-update-helper.service >>"$LOG" 2>&1 || log "ATTENTION : enable update-helper a echoue"
+systemctl restart miles-update-helper.service >>"$LOG" 2>&1 || log "ATTENTION : update-helper ne demarre pas (voir journalctl -u miles-update-helper)"
+systemctl enable miles-update-check.timer >>"$LOG" 2>&1 || log "ATTENTION : enable update-timer a echoue"
+systemctl start miles-update-check.timer >>"$LOG" 2>&1 || true
 systemctl restart miles-companion.service >>"$LOG" 2>&1 || true
 
 # 6 quater. Confort d'usage : clavier AZERTY, autologin console, MILES au demarrage.
