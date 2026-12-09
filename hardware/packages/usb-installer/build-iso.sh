@@ -436,7 +436,8 @@ fi
 
 # ------------------------------------------------- 7. REGENERATION ISO
 echo "=== 6/6 — Regeneration de l'ISO hybride ==="
-OUTISO="$OUTDIR/miles-debian13-autoinstall-$(date +%Y%m%d).iso"
+ISO_DATE="${MILES_ISO_DATE:-$(date +%Y%m%d)}"
+OUTISO="$OUTDIR/miles-debian13-autoinstall-$ISO_DATE.iso"
 rm -f "$OUTISO"
 
 XORRISO_ARGS=(

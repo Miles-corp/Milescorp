@@ -154,11 +154,16 @@ def main() -> int:
     args = parser.parse_args()
     if not args.dir.is_dir():
         raise SystemExit(f"dossier absent : {args.dir}")
-    assets = [args.dir / name for name in args.asset] if args.asset else [
-        args.dir / "latest.json",
-        args.dir / "latest.json.sig",
-        *sorted(args.dir.glob("miles-box-*.tar.gz")),
-    ]
+    if args.asset:
+        assets = [args.dir / name for name in args.asset]
+    else:
+        manifest = json.loads((args.dir / "latest.json").read_text(encoding="utf-8"))
+        archive_name = Path(urllib.parse.urlparse(manifest["tarball"]).path).name
+        assets = [
+            args.dir / "latest.json",
+            args.dir / "latest.json.sig",
+            args.dir / archive_name,
+        ]
     for path in assets:
         if not path.is_file():
             raise SystemExit(f"asset absent : {path}")

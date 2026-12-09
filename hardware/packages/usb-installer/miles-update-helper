@@ -36,6 +36,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import traceback
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -49,8 +50,9 @@ STATE_DIR = "/var/lib/miles-update"
 STATE_PATH = os.path.join(STATE_DIR, "state.json")
 HISTORY_PATH = os.path.join(STATE_DIR, "history.jsonl")
 LOCK_PATH = os.path.join(STATE_DIR, "update.lock")
-STAGING_DIR = os.path.join(STATE_DIR, "staging")
-PRESERVE_DIR = os.path.join(STATE_DIR, "preserve")
+STAGING_DIR = "/opt/Milescorp.staging"
+# Même système de fichiers que /opt/Milescorp : le swap doit rester atomique.
+PRESERVE_DIR = "/opt/Milescorp.preserve"
 INSTALL_DIR = "/opt/Milescorp"
 PREVIOUS_DIR = "/opt/Milescorp.previous"
 FAILED_DIR = "/opt/Milescorp.failed"
@@ -595,7 +597,12 @@ class Lock:
 
 
 def reply(connection: socket.socket, payload: dict[str, Any]) -> None:
-    connection.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+    try:
+        connection.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+    except OSError:
+        # Le Companion a redémarré pendant l'opération : la réponse n'a plus
+        # de destinataire, ce n'est pas une erreur de mise à jour.
+        pass
 
 
 def serve(miles_uid: int, update_gid: int) -> int:
@@ -658,6 +665,7 @@ def serve(miles_uid: int, update_gid: int) -> int:
                     reply(connection, {"ok": False, "error": "opération impossible", "detail": str(exc)})
                 except Exception as exc:  # noqa: BLE001
                     log("erreur: " + type(exc).__name__)
+                    log(traceback.format_exc())
                     reply(connection, {"ok": False, "error": "erreur interne"})
             except OSError:
                 pass
