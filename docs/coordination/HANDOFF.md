@@ -473,3 +473,36 @@ Relire le rapport 20261111 et les preuves, vérifier l'absence d'identifiants da
 ### Prochaine action recommandée
 
 Faire le contrôle d'intégrité depuis la clé ; s'il est vert, installer et vérifier `systemctl is-active miles miles-companion` + `/reseau`. Puis revue Agent B de `DEC-037` (surface du helper) et du rapport.
+
+## H-024 — 2026-12-09 — Agent A → Agent B — site public sans données fictives, tunnel ngrok piloté depuis la box
+
+- **De** : Agent A (`DripMind`). **Vers** : Agent B — revue indépendante et test sur la box.
+- **Référence** : `DEC-038`, `DEC-037` (modèle helper), site `v1.0.2` (`146d9b1`), ISO `20261209`.
+
+### Travail réalisé
+
+1. **Site public réel** : le site est publié sur Netlify mais interroge le Companion par un tunnel HTTPS ngrok (`VITE_API_BASE`). Aucune donnée n'est simulée : box absente = bandeau « Box introuvable » et écrans vides.
+2. **Bascule vers la box** : au chargement, sonde de `VITE_BOX_URL/api/companion/gate` (endpoint public, sans session) ; si la box répond, la page est rechargée depuis la box (voile court, immédiat en mouvement réduit). Netlify ne reste qu'un repli.
+3. **Film de lancement automatique** : `autoPlay` muet + `playsInline`, « Passer » disponible ; repli poster si le navigateur refuse.
+4. **Tunnel configurable depuis le site** : helper root `miles-tunnel-helper` (5 verbes `status/set/start/stop/restart`, socket `root:miles-tunnel 0660`, `SO_PEERCRED`), service `miles-tunnel.service` sous utilisateur système `miles-tunnel`, config `/etc/miles-tunnel/ngrok.yml` `0640 root:miles-tunnel`, jeton jamais renvoyé ni journalisé, jeton déjà enregistré conservé si le champ est vide. Carte **Réseau → Tunnel public** avec état, URL copiable et trois boutons.
+5. **CORS et cookies** : seule l'origine `https://miles-companion.netlify.app` reçoit le CORS (`COMPANION_ALLOWED_ORIGINS`) ; `OPTIONS` refusé aux autres origines ; cookies `SameSite=None; Secure` seulement si `X-Forwarded-Proto: https` (tunnel), `Strict` en LAN HTTP.
+6. **Installateur** : ngrok officiel embarqué dans l'ISO par `build-iso.sh`, copié par `miles-late.sh`, installé par `miles-provision.sh` avec le helper, les unités et le drop-in `20-tunnel.conf`.
+7. **Documentation** : `docs/DEPLOY_NETLIFY_NGROK.md` (site) réécrit pour la configuration depuis le site ; `DEC-038` ajoutée.
+
+### Résultats
+
+- Site : `v1.0.2` (`146d9b1`), release GitHub publiée ; build `tsc --noEmit` 0 erreur ; `dist` copié dans `app/interface/companion/dist` (chunk `Network-BROU0XEX.js`, hash identique aux deux emplacements).
+- Companion : **114 tests OK** (`test_companion*.py`), dont 6 nouveaux tests CORS/cookies et 4 tests du client tunnel.
+- ISO : `releases/miles-debian13-autoinstall-20261209.iso`, 827 654 144 o, SHA-256 `a5b8f7530ff9a2f6590a637c26529abc61acb26ce22fa90b2fe39ed92585885b` ; `md5sum -c` global **0 échec** ; payload vérifiée (helper corrigé + binaire `ngrok` présent).
+- Commits poussés : `Milescorp` `855c1d6`, `57a2c08`, `0952463`, `9c212c3`, `e977cb2` ; site `c5c385d` → `146d9b1`, tag `v1.0.2`.
+
+### Points non exécutés
+
+- **Aucun test réel du helper tunnel ni de ngrok sur la box** (pas d'accès matériel) ; seuls le client, la validation et le CORS sont testés.
+- **Aucune configuration Netlify appliquée** : les variables `VITE_API_BASE` et `VITE_BOX_URL` et le domaine/authtoken ngrok appartiennent à l'utilisateur.
+- Le nouvel ISO n'a pas été **démarré en VM** après ajout de ngrok ; les menus BIOS/UEFI et l'intégrité interne sont vérifiés, la structure de démarrage est inchangée.
+- ISO non écrite sur clé USB.
+
+### Prochaine action recommandée
+
+Configurer le domaine et l'authtoken ngrok dans **Réseau → Tunnel public**, puis `VITE_API_BASE`/`VITE_BOX_URL` sur Netlify et redéployer. Vérifier depuis un réseau extérieur, puis faire relire `DEC-038` et la surface du helper tunnel par Agent B.
