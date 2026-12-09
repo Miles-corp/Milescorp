@@ -493,3 +493,18 @@ tion et les règles de collaboration.
   6. **Bascule vers la box** : au chargement, le site Netlify sonde `VITE_BOX_URL/api/companion/gate` (endpoint public, sans session). Si la box répond, la page est rechargée depuis la box (voile court, ou immédiat en mouvement réduit) : plus d'hébergement Netlify. Sinon, repli Netlify avec bandeau.
 - **Alternatives écartées** : données de démonstration (explicitement refusées) ; exposition directe du Companion sans tunnel ; `COMPANION_CROSS_SITE=1` global (cookie `Secure` rejeté en LAN HTTP) ; jeton ngrok dans `argv` ou fichier lisible par `miles`.
 - **Conséquences** : l'ISO doit être reconstruite pour embarquer le helper, ngrok et le nouveau `dist` ; la box doit rester allumée pour servir des données réelles ; décision à faire relire par Agent B (surface d'exposition Internet). Box éteinte = site Netlify sans données, comportement assumé.
+
+## DEC-039 - Mises a jour OTA : manifeste signe ECDSA, helper root, rollback automatique
+
+- **Date** : 2026-12-10
+- **Decide par** : Agent A
+- **Contexte** : la box doit recevoir des mises a jour par reseau sans exposer de cle privee ni accepter une archive non verifiee. L'ISO 20261209 n'a aucun mecanisme OTA.
+- **Decisions** :
+  1. **Source** : GitHub Releases du depot public `Miles-corp/Milescorp`, tag fixe `updates`, assets `latest.json`, `latest.json.sig`, `miles-box-X.Y.Z.tar.gz`. Aucun jeton sur la box.
+  2. **Signature** : ECDSA P-256 via OpenSSL ; la cle privee reste dans `releases/` (hors Git, sauvegarde hors ligne), seule la cle publique est dans le depot et l'ISO. Le helper verifie la signature **avant** de lire le JSON.
+  3. **Integration** : helper root `miles-update-helper` a quatre verbes (`status`, `check`, `apply`, `rollback`) sur socket `root:miles-update 0660`, `SO_PEERCRED` ; le Companion reste sans privilege.
+  4. **Application** : archive verifiee par SHA-256, extraction sans `..`/liens/absolus, `app/version.py` coherent, arbre installe dans `/opt/Milescorp` apres arret des services ; `data/`, `.env`, `.venv`, `config/`, `logs/` preserves ; health check `/healthz` avec la version attendue ; **rollback automatique** si le health check echoue ; une seule version precedente conservee.
+  5. **Politique** : verification quotidienne par timer, **installation confirmee par un administrateur**, jamais d'auto-install ; downgrade refuse ; canal `stable`.
+  6. **Premiere mise a jour** : l'ISO 20261210 (ou une installation manuelle du helper) est requise ; le helper n'est pas mis a jour par l'OTA.
+- **Alternatives ecartees** : archive non signee (un depot GitHub compromis suffirait), cle privee sur la box (vol du secret), auto-installation (pas de controle admin), scripts `curl | bash` (non verifiables).
+- **Consequences** : le health check impose que la nouvelle version reponde sur `/healthz` ; une mise a jour du helper exige une nouvelle ISO ; GitHub est un point de disponibilite (echec propre hors ligne).
