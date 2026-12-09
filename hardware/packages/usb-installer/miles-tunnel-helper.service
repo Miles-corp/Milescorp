@@ -1,0 +1,43 @@
+[Unit]
+Description=MILES Tunnel helper (ngrok, root)
+Documentation=file:/usr/local/libexec/miles-tunnel-helper
+After=network-online.target
+Wants=network-online.target
+Before=miles-companion.service
+
+[Service]
+Type=simple
+User=root
+Group=miles-tunnel
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/miles-tunnel-helper
+Restart=on-failure
+RestartSec=2
+
+RuntimeDirectory=miles-tunnel
+RuntimeDirectoryMode=0750
+UMask=0077
+LimitCORE=0
+TasksMax=64
+
+# systemctl est le seul binaire lancé par le helper.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/etc/miles-tunnel
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

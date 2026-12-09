@@ -62,6 +62,7 @@ from app.interface.companion import (
     providers,
     sensors,
     store as store_module,
+    tunnel,
     wifi,
 )
 from app.interface.companion.miles_client import MilesClient, MilesError, get_client, reset_client
@@ -533,8 +534,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Cookies cross-site quand le site public passe par un tunnel.
 
         `SameSite=None` exige `Secure` : ngrok et Netlify servent en HTTPS.
+        On le déduit de la requête (`X-Forwarded-Proto` posé par ngrok) pour
+        ne pas casser l'accès LAN en HTTP, où un cookie `Secure` serait rejeté.
         """
-        if _env("COMPANION_CROSS_SITE") == "1":
+        forwarded = (self.headers.get("X-Forwarded-Proto") or "").strip().lower()
+        if _env("COMPANION_CROSS_SITE") == "1" or forwarded == "https":
             return "SameSite=None; Secure"
         return "SameSite=%s" % default
 
@@ -1142,6 +1146,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json(503, {"error": str(exc)})
             return
 
+        if suffix == "tunnel/status":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            try:
+                self._send_json(200, tunnel.call("status"))
+            except tunnel.TunnelError as exc:
+                self._send_json(503, {"error": str(exc)})
+            return
+
         if suffix == "accounts":
             if session["role"] != "admin":
                 self._error(403, "Action réservée aux administrateurs.")
@@ -1322,6 +1336,43 @@ class Handler(http.server.BaseHTTPRequestHandler):
             try:
                 self._send_json(200, wifi.call("disconnect"))
             except wifi.WifiError as exc:
+                self._send_json(502, {"error": str(exc)})
+            return
+
+        if suffix == "tunnel/set":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            domain = str(data.get("domain") or "").strip()
+            token = str(data.get("token") or "").strip()
+            if not domain or not token:
+                self._error(400, "Domaine et jeton ngrok requis.")
+                return
+            # Le jeton n'est JAMAIS journalisé : ni cible, ni détail, ni erreur.
+            audit.log_event(
+                "tunnel.set",
+                account=session,
+                target=domain[:253],
+                outcome="ok",
+            )
+            try:
+                self._send_json(200, tunnel.call("set", domain=domain, token=token))
+            except tunnel.TunnelError as exc:
+                self._send_json(502, {"error": str(exc)})
+            return
+
+        if suffix in ("tunnel/start", "tunnel/stop", "tunnel/restart"):
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            action = suffix.split("/", 1)[1]
+            audit.log_event("tunnel." + action, account=session, outcome="ok")
+            try:
+                self._send_json(200, tunnel.call(action))
+            except tunnel.TunnelError as exc:
                 self._send_json(502, {"error": str(exc)})
             return
 

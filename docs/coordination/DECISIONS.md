@@ -478,3 +478,18 @@ tion et les règles de collaboration.
 - **Décision** : service root dédié `miles-wifi-helper` exposant **quatre verbes** (`status`, `scan`, `connect`, `disconnect`) sur un socket Unix `root:miles-wifi 0660`, avec vérification `SO_PEERCRED`. Le PSK est écrit dans un keyfile NetworkManager `0600` ; `nmcli` n'est appelé qu'avec des arguments constants. Le site reste `User=miles` sans privilège, avec `SupplementaryGroups=miles-wifi`.
 - **Alternatives écartées** : règle polkit `settings.modify.system` (donne à tout processus `miles` le droit de modifier toutes les connexions système, et `nmcli password` expose le PSK) ; groupe `netdev` (sans effet sur la politique NM Debian 13) ; D-Bus direct (même refus polkit, surface plus large) ; sudoers/setuid (élévation générale, journalisation de la commande).
 - **Conséquences** : le helper est un démon root confiné par systemd (`ProtectSystem=strict`, capacités vides, `LimitCORE=0`) ; il doit rester `root:root 0755` et toute modification exige une revue indépendante. Le PSK traverse le LAN en HTTP tant que TLS n'est pas en place : à trancher avant usage hors réseau de confiance.
+
+## DEC-038 - Site public : tunnel ngrok piloté depuis la box, CORS limité à Netlify, zéro donnée fictive
+
+- **Date** : 2026-12-09
+- **Décidé par** : Agent A
+- **Contexte** : le site publié sur Netlify doit afficher de vraies données. Un site statique ne peut pas joindre le Companion resté en réseau local ; l'utilisateur a autorisé l'exposition via un tunnel ngrok et refusé toute donnée simulée.
+- **Décisions** :
+  1. **Aucune donnée fictive** : si la box ne répond pas, le site affiche « Box introuvable » et n'invente aucune valeur. Le site Netlify reste actif, mais vide de mesures.
+  2. **Tunnel ngrok piloté depuis le site** : helper root `miles-tunnel-helper` à cinq verbes (`status`, `set`, `start`, `stop`, `restart`) sur socket Unix `root:miles-tunnel 0660`, vérification `SO_PEERCRED`, service `miles-tunnel.service` sous utilisateur système `miles-tunnel`. Le binaire ngrok est embarqué dans l'ISO.
+  3. **Jeton ngrok** : saisi en HTTPS depuis la page Réseau (admin), écrit dans `/etc/miles-tunnel/ngrok.yml` (`0600 root`), jamais renvoyé au navigateur, jamais journalisé. Un jeton déjà enregistré peut être conservé en laissant le champ vide.
+  4. **CORS restreint** : seule l'origine `https://miles-companion.netlify.app` reçoit `Access-Control-Allow-Origin` et `Allow-Credentials` (drop-in `COMPANION_ALLOWED_ORIGINS`). Toute autre origine reste refusée, y compris en préflight `OPTIONS`.
+  5. **Cookies cross-site contextuels** : `SameSite=None; Secure` uniquement quand la requête arrive par le tunnel (`X-Forwarded-Proto: https`), `SameSite=Strict`/`Lax` en LAN HTTP. Évite de casser l'accès téléphone en HTTP tout en permettant la session Netlify → ngrok.
+  6. **Bascule vers la box** : au chargement, le site Netlify sonde `VITE_BOX_URL/api/companion/gate` (endpoint public, sans session). Si la box répond, la page est rechargée depuis la box (voile court, ou immédiat en mouvement réduit) : plus d'hébergement Netlify. Sinon, repli Netlify avec bandeau.
+- **Alternatives écartées** : données de démonstration (explicitement refusées) ; exposition directe du Companion sans tunnel ; `COMPANION_CROSS_SITE=1` global (cookie `Secure` rejeté en LAN HTTP) ; jeton ngrok dans `argv` ou fichier lisible par `miles`.
+- **Conséquences** : l'ISO doit être reconstruite pour embarquer le helper, ngrok et le nouveau `dist` ; la box doit rester allumée pour servir des données réelles ; décision à faire relire par Agent B (surface d'exposition Internet). Box éteinte = site Netlify sans données, comportement assumé.

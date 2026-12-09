@@ -1,0 +1,37 @@
+[Unit]
+Description=MILES - tunnel public ngrok
+Documentation=https://ngrok.com/docs
+After=network-online.target miles-companion.service
+Wants=network-online.target
+ConditionFileNotEmpty=/etc/miles-tunnel/ngrok.yml
+
+[Service]
+Type=simple
+User=miles-tunnel
+Group=miles-tunnel
+Environment=HOME=/var/lib/miles-tunnel
+StateDirectory=miles-tunnel
+StateDirectoryMode=0700
+ExecStart=/usr/local/bin/ngrok start --all --config /etc/miles-tunnel/ngrok.yml --log=stdout
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

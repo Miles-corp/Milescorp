@@ -196,6 +196,22 @@ else
     exit 1
 fi
 
+# ngrok (tunnel public) : binaire officiel linux-amd64, embarque dans l'ISO.
+# Sans lui, le site reste utilisable mais le tunnel ne peut pas demarrer.
+NGROK_TGZ="${MILES_NGROK_TGZ:-$WORK/ngrok.tgz}"
+if [ ! -f "$NGROK_TGZ" ]; then
+    curl -fsSL -o "$NGROK_TGZ" \
+        https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-linux-amd64.tgz \
+        || echo "ATTENTION : telechargement de ngrok impossible (tunnel absent de l'ISO)."
+fi
+if [ -f "$NGROK_TGZ" ] && tar -xzf "$NGROK_TGZ" -C "$WORK/files" ngrok 2>/dev/null; then
+    chmod 0755 "$WORK/files/ngrok"
+    sha256sum "$WORK/files/ngrok" > "$WORK/files/ngrok.sha256"
+    echo "ngrok embarque ($(du -h "$WORK/files/ngrok" | cut -f1))."
+else
+    echo "ATTENTION : ngrok non embarque — le tunnel devra etre installe sur la box."
+fi
+
 # ------------------------------------------------- 6. INITRD + MENUS
 # Nettoyage des extraits d une execution precedente (evite les residus console=ttyS0)
 rm -f "$WORK"/initrd.gz "$WORK"/initrd-new.gz "$WORK"/grub.cfg "$WORK"/isolinux.cfg

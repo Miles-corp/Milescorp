@@ -1,0 +1,265 @@
+#!/usr/bin/python3 -I
+"""Helper privilégié du tunnel ngrok pour Miles Companion.
+
+Contrat de sécurité
+-------------------
+* socket Unix /run/miles-tunnel/control.sock, root:miles-tunnel, 0660 ;
+* cinq verbes : status, set, start, stop, restart ;
+* le jeton ngrok n'est jamais renvoyé ni journalisé : il est écrit dans
+  /etc/miles-tunnel/ngrok.yml (0600 root) et transmis par le socket uniquement ;
+* aucune commande shell : systemctl et des chemins constants ;
+* le service web reste sans privilège (groupe miles-tunnel en lecture du socket).
+"""
+
+from __future__ import annotations
+
+import grp
+import json
+import os
+import pwd
+import re
+import shutil
+import socket
+import stat
+import struct
+import subprocess
+import sys
+from typing import Any
+
+SOCKET_PATH = "/run/miles-tunnel/control.sock"
+RUN_DIR = "/run/miles-tunnel"
+CONF_DIR = "/etc/miles-tunnel"
+CONF_PATH = os.path.join(CONF_DIR, "ngrok.yml")
+SERVICE = "miles-tunnel.service"
+MAX_MESSAGE = 4096
+DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{16,256}$")
+ACTIONS = {"start", "stop", "restart"}
+
+
+class BadRequest(Exception):
+    """Requête invalide, message sûr pour l'utilisateur."""
+
+
+class CommandFailed(Exception):
+    """Échec systemctl, message déjà expurgé."""
+
+
+def log(message: str) -> None:
+    print("miles-tunnel: " + message, file=sys.stderr, flush=True)
+
+
+def systemctl(*args: str) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            ["/usr/bin/systemctl", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=30,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CommandFailed(type(exc).__name__) from exc
+    return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
+
+
+def read_config() -> dict[str, Any]:
+    """Domaine et présence d'un jeton — jamais la valeur du jeton."""
+    state: dict[str, Any] = {"configured": False, "domain": "", "token_set": False, "source": None}
+    try:
+        with open(CONF_PATH, "r", encoding="utf-8") as handle:
+            content = handle.read()
+    except OSError:
+        return state
+    match = re.search(r"^\s*domain:\s*(\S+)\s*$", content, re.M)
+    if match:
+        state["domain"] = match.group(1).strip().strip('"')
+    state["token_set"] = bool(re.search(r"^\s*authtoken:\s*\S+", content, re.M))
+    state["configured"] = bool(state["domain"] and state["token_set"])
+    state["source"] = CONF_PATH
+    return state
+
+
+def clean_domain(value: Any) -> str:
+    if not isinstance(value, str):
+        raise BadRequest("domaine manquant")
+    domain = value.strip().lower()
+    if not DOMAIN_RE.match(domain) or len(domain) > 253:
+        raise BadRequest("domaine invalide (ex. miles-box.ngrok-free.app)")
+    return domain
+
+
+def clean_token(value: Any) -> str:
+    if not isinstance(value, str):
+        raise BadRequest("jeton manquant")
+    token = value.strip()
+    if not TOKEN_RE.match(token):
+        raise BadRequest("jeton ngrok invalide (lettres, chiffres, - et _)")
+    return token
+
+
+def write_config(domain: str, token: str) -> None:
+    os.makedirs(CONF_DIR, mode=0o700, exist_ok=True)
+    info = os.stat(CONF_DIR)
+    if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077:
+        raise CommandFailed("dossier de configuration non sûr")
+    content = (
+        'version: "3"\n'
+        "agent:\n"
+        f'  authtoken: "{token}"\n'
+        "tunnels:\n"
+        "  miles:\n"
+        "    proto: http\n"
+        "    addr: 8787\n"
+        f'    domain: "{domain}"\n'
+    )
+    temporary = CONF_PATH + ".tmp"
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(content)
+        handle.flush()
+        os.fsync(handle.fileno())
+        os.fchmod(handle.fileno(), 0o600)
+    os.replace(temporary, CONF_PATH)
+
+
+def read_token() -> str:
+    """Jeton existant, uniquement pour le réécrire (jamais renvoyé)."""
+    try:
+        with open(CONF_PATH, "r", encoding="utf-8") as handle:
+            content = handle.read()
+    except OSError:
+        return ""
+    match = re.search(r"^\s*authtoken:\s*[\"']?([^\"'\s]+)", content, re.M)
+    return match.group(1) if match else ""
+
+
+def status() -> dict[str, Any]:
+    code, output = systemctl("is-active", SERVICE)
+    active = output.strip().splitlines()[0] if output.strip() else "unknown"
+    config = read_config()
+    return {
+        "service": active,
+        "active": code == 0 and active == "active",
+        "configured": config["configured"],
+        "domain": config["domain"],
+        "token_set": config["token_set"],
+        "installed": bool(shutil.which("ngrok")),
+    }
+
+
+def dispatch(request: Any) -> dict[str, Any]:
+    if not isinstance(request, dict):
+        raise BadRequest("objet JSON attendu")
+    command = request.get("cmd")
+    if command == "status":
+        if set(request) != {"cmd"}:
+            raise BadRequest("champ inconnu")
+        return status()
+    if command == "set":
+        if set(request) - {"cmd", "domain", "token"}:
+            raise BadRequest("champ inconnu")
+        if not shutil.which("ngrok"):
+            raise CommandFailed("ngrok n'est pas installé sur la box")
+        domain = clean_domain(request.get("domain"))
+        raw_token = request.get("token")
+        if raw_token in (None, ""):
+            token = read_token()
+            if not token:
+                raise BadRequest("jeton ngrok requis")
+        else:
+            token = clean_token(raw_token)
+        write_config(domain, token)
+        systemctl("restart", SERVICE)
+        log("configuration ecrite pour " + domain)
+        return status()
+    if command in ACTIONS:
+        if set(request) != {"cmd"}:
+            raise BadRequest("champ inconnu")
+        if command != "stop" and not shutil.which("ngrok"):
+            raise CommandFailed("ngrok n'est pas installé sur la box")
+        code, output = systemctl(command, SERVICE)
+        if code != 0:
+            raise CommandFailed(" ".join(output.split())[:200])
+        log("action " + command + " ok")
+        return status()
+    raise BadRequest("commande inconnue")
+
+
+def reply(connection: socket.socket, payload: dict[str, Any]) -> None:
+    connection.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+
+
+def main() -> int:
+    try:
+        miles_uid = pwd.getpwnam("miles").pw_uid
+        tunnel_gid = grp.getgrnam("miles-tunnel").gr_gid
+    except KeyError as exc:
+        log("utilisateur ou groupe absent: %s" % exc)
+        return 1
+    os.umask(0o077)
+    try:
+        os.makedirs(RUN_DIR, mode=0o750, exist_ok=True)
+        info = os.stat(RUN_DIR)
+        if info.st_gid != tunnel_gid:
+            os.chown(RUN_DIR, 0, tunnel_gid)
+        os.chmod(RUN_DIR, 0o750)
+        os.unlink(SOCKET_PATH)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log("preparation du socket: %s" % type(exc).__name__)
+        return 1
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(SOCKET_PATH)
+    os.chmod(SOCKET_PATH, 0o660)
+    if os.stat(SOCKET_PATH).st_gid != tunnel_gid:
+        log("socket: groupe inattendu")
+        return 1
+    server.listen(8)
+    log("pret sur " + SOCKET_PATH)
+    while True:
+        connection, _ = server.accept()
+        with connection:
+            try:
+                connection.settimeout(10.0)
+                raw = connection.getsockopt(
+                    socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
+                )
+                _pid, peer_uid, _peer_gid = struct.unpack("3i", raw)
+                if peer_uid not in (0, miles_uid):
+                    reply(connection, {"ok": False, "error": "accès refusé"})
+                    continue
+                buffer = b""
+                while len(buffer) <= MAX_MESSAGE and not buffer.endswith(b"\n"):
+                    chunk = connection.recv(1024)
+                    if not chunk:
+                        break
+                    buffer += chunk
+                if len(buffer) > MAX_MESSAGE:
+                    reply(connection, {"ok": False, "error": "requête trop longue"})
+                    continue
+                try:
+                    request = json.loads(buffer.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    reply(connection, {"ok": False, "error": "JSON invalide"})
+                    continue
+                command = request.get("cmd") if isinstance(request, dict) else "?"
+                try:
+                    result = dispatch(request)
+                    reply(connection, {"ok": True, "cmd": command, **result})
+                except BadRequest as exc:
+                    reply(connection, {"ok": False, "error": str(exc)})
+                except CommandFailed as exc:
+                    reply(connection, {"ok": False, "error": "opération impossible", "detail": str(exc)})
+                except Exception as exc:  # noqa: BLE001
+                    log("erreur: %s" % type(exc).__name__)
+                    reply(connection, {"ok": False, "error": "erreur interne"})
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

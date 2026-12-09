@@ -204,6 +204,34 @@ install -m 0644 -o root -g root \
     /etc/systemd/system/miles-companion.service.d/10-wifi.conf
 install -d -m 0755 -o root -g root /etc/NetworkManager/system-connections
 
+# 6 ter bis. Tunnel public ngrok : helper privilegie a 5 verbes.
+# Le site n'a aucun privilege : il configure le tunnel par le socket Unix.
+log "Installation du helper Tunnel"
+groupadd --system miles-tunnel 2>/dev/null || true
+useradd --system --gid miles-tunnel --no-create-home \
+    --home-dir /var/lib/miles-tunnel --shell /usr/sbin/nologin miles-tunnel 2>/dev/null || true
+install -m 0755 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-tunnel-helper" \
+    /usr/local/libexec/miles-tunnel-helper
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-tunnel-helper.service" \
+    /etc/systemd/system/miles-tunnel-helper.service
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-tunnel.service" \
+    /etc/systemd/system/miles-tunnel.service
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-companion-tunnel.conf" \
+    /etc/systemd/system/miles-companion.service.d/20-tunnel.conf
+install -d -m 0750 -o root -g miles-tunnel /etc/miles-tunnel
+# Binaire ngrok embarque dans la cle d'installation (facultatif).
+if [ -f /opt/miles-install/ngrok ]; then
+    install -m 0755 -o root -g root /opt/miles-install/ngrok /usr/local/bin/ngrok
+    rm -f /opt/miles-install/ngrok
+    log "ngrok installe dans /usr/local/bin"
+else
+    log "ATTENTION : ngrok absent de la cle — le tunnel restera indisponible"
+fi
+
 systemctl daemon-reload
 systemctl enable miles.service >>"$LOG" 2>&1 || log "ATTENTION : enable a echoue"
 systemctl restart miles.service >>"$LOG" 2>&1 || log "ATTENTION : premier demarrage en echec (.env est cense exister — voir systemctl status miles)"
@@ -211,6 +239,9 @@ systemctl enable miles-companion.service >>"$LOG" 2>&1 || log "ATTENTION : enabl
 systemctl restart miles-companion.service >>"$LOG" 2>&1 || log "ATTENTION : companion ne demarre pas (voir journalctl -u miles-companion)"
 systemctl enable miles-wifi-helper.service >>"$LOG" 2>&1 || log "ATTENTION : enable wifi-helper a echoue"
 systemctl restart miles-wifi-helper.service >>"$LOG" 2>&1 || log "ATTENTION : wifi-helper ne demarre pas (voir journalctl -u miles-wifi-helper)"
+systemctl enable miles-tunnel-helper.service >>"$LOG" 2>&1 || log "ATTENTION : enable tunnel-helper a echoue"
+systemctl restart miles-tunnel-helper.service >>"$LOG" 2>&1 || log "ATTENTION : tunnel-helper ne demarre pas (voir journalctl -u miles-tunnel-helper)"
+systemctl enable miles-tunnel.service >>"$LOG" 2>&1 || true
 systemctl restart miles-companion.service >>"$LOG" 2>&1 || true
 
 # 6 quater. Confort d'usage : clavier AZERTY, autologin console, MILES au demarrage.

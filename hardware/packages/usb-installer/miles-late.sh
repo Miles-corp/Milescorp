@@ -58,6 +58,13 @@ if [ -f "$FOUND/files/box-identity.json" ]; then
     chmod 600 /target/opt/miles-install/box-identity.json
     echo "identite de la box copiee" >&3
 fi
+if [ -f "$FOUND/files/ngrok" ]; then
+    cp "$FOUND/files/ngrok" /target/opt/miles-install/ngrok 2>&3
+    chmod 755 /target/opt/miles-install/ngrok
+    echo "binaire ngrok copie" >&3
+else
+    echo "ATTENTION : ngrok absent (tunnel public indisponible)" >&3
+fi
 chmod 755 /target/usr/local/sbin/miles-provision
 chmod 644 /target/etc/systemd/system/miles-provision.service
 echo "payload + script + service copies" >&3
