@@ -26,12 +26,15 @@ INFO = DIST / "build-info.json"
 def dist_digest() -> tuple[str, int]:
     """Même algorithme que `miles-companion-site/scripts/build-info.mjs`."""
     files = sorted(
-        (path, path.relative_to(DIST).as_posix())
-        for path in DIST.rglob("*")
-        if path.is_file() and path.name != "build-info.json"
+        (
+            (path.relative_to(DIST).as_posix(), path)
+            for path in DIST.rglob("*")
+            if path.is_file() and path.name != "build-info.json"
+        ),
+        key=lambda item: item[0],
     )
     digest = hashlib.sha256()
-    for path, relative in files:
+    for relative, path in files:
         digest.update((relative + "\n").encode("utf-8"))
         digest.update(hashlib.sha256(path.read_bytes()).hexdigest().encode("ascii"))
         digest.update(b"\n")
