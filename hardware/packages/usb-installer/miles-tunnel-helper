@@ -101,10 +101,16 @@ def clean_token(value: Any) -> str:
 
 
 def write_config(domain: str, token: str) -> None:
-    os.makedirs(CONF_DIR, mode=0o700, exist_ok=True)
+    try:
+        gid = grp.getgrnam("miles-tunnel").gr_gid
+    except KeyError as exc:
+        raise CommandFailed("groupe miles-tunnel absent") from exc
+    os.makedirs(CONF_DIR, mode=0o750, exist_ok=True)
     info = os.stat(CONF_DIR)
-    if not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o077:
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o027:
         raise CommandFailed("dossier de configuration non sûr")
+    os.chown(CONF_DIR, 0, gid)
+    os.chmod(CONF_DIR, 0o750)
     content = (
         'version: "3"\n'
         "agent:\n"
@@ -121,8 +127,10 @@ def write_config(domain: str, token: str) -> None:
         handle.write(content)
         handle.flush()
         os.fsync(handle.fileno())
-        os.fchmod(handle.fileno(), 0o600)
+        os.fchmod(handle.fileno(), 0o640)
+        os.fchown(handle.fileno(), 0, gid)
     os.replace(temporary, CONF_PATH)
+    os.chmod(CONF_PATH, 0o640)
 
 
 def read_token() -> str:
