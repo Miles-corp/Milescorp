@@ -495,6 +495,7 @@ Faire le contrôle d'intégrité depuis la clé ; s'il est vert, installer et v�
 - Companion : **114 tests OK** (`test_companion*.py`), dont 6 nouveaux tests CORS/cookies et 4 tests du client tunnel.
 - ISO : `releases/miles-debian13-autoinstall-20261209.iso`, 827 654 144 o, SHA-256 `a5b8f7530ff9a2f6590a637c26529abc61acb26ce22fa90b2fe39ed92585885b` ; `md5sum -c` global **0 échec** ; payload vérifiée (helper corrigé + binaire `ngrok` présent).
 - Commits poussés : `Milescorp` `855c1d6`, `57a2c08`, `0952463`, `9c212c3`, `e977cb2` ; site `c5c385d` → `146d9b1`, tag `v1.0.2`.
+- **Correctif de traçabilité** : la sonde de bascule visait `/health` (session requise) au lieu de `/gate` (public). Corrigé dans le commit site `d1b8f8e`, tagué **`v1.0.3`** et publié. Le `dist` déjà copié dans `Milescorp` et embarqué dans l'ISO contient bien ce correctif (aucun rebuild ISO nécessaire).
 
 ### Points non exécutés
 
