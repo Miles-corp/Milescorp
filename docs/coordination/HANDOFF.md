@@ -507,3 +507,40 @@ Faire le contrôle d'intégrité depuis la clé ; s'il est vert, installer et v�
 ### Prochaine action recommandée
 
 Configurer le domaine et l'authtoken ngrok dans **Réseau → Tunnel public**, puis `VITE_API_BASE`/`VITE_BOX_URL` sur Netlify et redéployer. Vérifier depuis un réseau extérieur, puis faire relire `DEC-038` et la surface du helper tunnel par Agent B.
+
+## H-025 — 2026-12-09 — Agent A → Agent B — sandbox Debian 13, OTA signée et ISO 20261210
+
+- **De** : Agent A (`DripMind`). **Vers** : Agent B — revue indépendante, test box réelle.
+- **Référence** : `DEC-038`, `DEC-039`, site `74fbe1b`, ISO `20261210`.
+
+### Travail réalisé
+
+1. **Base OTA** : `build-info.mjs` corrigé (écriture dans `dist/`, version + empreinte), `app/version.py` 1.1.0, `miles.py --version`, version exposée par `/healthz` et `/api/companion/health`, test `test_companion_dist.py`.
+2. **Sandbox Debian 13** : `debootstrap trixie`, import WSL `MilesBox`, utilisateur `miles`, `/opt/Milescorp`, venv, identité de test `sandbox00001`, admin de test, unités `miles.service` et `miles-companion.service` (LAN audité), snapshot `MilesBox-base-20261209.tar` (494 520 320 o), keepalive WSL.
+3. **Site mobile** : Playwright 1.65 + axe, 6 scénarios × 3 profils (desktop, Pixel 7, iPhone 13 via Chromium), simulation Netlify cross-origin 5174→8787, Lighthouse mobile (accessibilité 100, CLS 0,00006, LCP 4,35 s — limite documentée).
+4. **OTA** : helper root `miles-update-helper` (4 verbes, socket 0660, `SO_PEERCRED`, manifeste vérifié avant JSON, allowlist HTTPS + redirections, extraction sûre, verrou), unités service/timer, config `/etc/miles-update`, clé publique, routes Companion admin+CSRF+audit, carte « Mises à jour » dans Réglages.
+5. **Signature** : paire ECDSA P-256 générée une fois dans `releases/update-signing-key.pem` (0600, hors Git) ; clé publique `hardware/packages/updates/update.pub` versionnée ; `scripts/build_update.py` et `scripts/publish_update.py`.
+6. **Publication** : release GitHub tag `updates` avec `latest.json`, `latest.json.sig`, `miles-box-1.1.1.tar.gz`. Le 1.1.2 cassé de test a été supprimé de la release et du dossier local.
+7. **ISO 20261210** : updater + unités + clé publique + `miles-update.conf` + `dist` avec carte + version 1.1.0 ; payload 515 fichiers, 4 536 Ko.
+
+### Résultats
+
+- **Companion : 120 tests OK** ; **helper Linux : 8 OK** ; **client OTA : 3 OK** ; **dist : 3 OK** ; site **Vitest 9 OK**, typecheck 0 erreur ; **Playwright 18 OK** (dont cross-origin et carte Mises à jour).
+- **Sandbox OTA** : 1.1.0 → check 1.1.1 → apply (health 1.1.1, données et admin préservés) → rollback 1.1.0 ; journal `apply ok` / `rollback ok`.
+- **Sécurité** : manifeste altéré refusé (signature) ; `server.py` invalide refusé au preflight sans arrêter les services ; mise à jour cassée au démarrage → **rollback automatique** (`rolled_back`).
+- **GitHub réel** : check/apply 1.1.1/rollback 1.1.0 depuis la sandbox configurée sur la release publique.
+- **Timer** : `miles-update-check.timer` actif ; vérification quotidienne, aucune installation automatique ; audit `update.check/apply/rollback`.
+- **ISO** : `releases/miles-debian13-autoinstall-20261210.iso`, 829 751 296 o, SHA-256 `acb883f3b9ce0f6ed50bcbcfe63507de60561635592b5da2e8d3c32c145b94a6`, **`md5sum -c` 0 échec**.
+- **Commits** : `Milescorp` `eb3e790`, `5a19807`, `41729eb`, `06757aa`, `ea0f8ab`, `64bddff`, `9d45a8f` ; site `8bc2a06`, `8625270`, `74fbe1b`, `747317d`.
+
+### En cours / non exécuté
+
+- **Installation QEMU UEFI de l'ISO 20261210 en cours** (l'installateur Debian progresse, disque > 400 Mo). Premier boot et OTA dans la VM à terminer ; résultat à ajouter en fin de H-025.
+- **WebKit réel indisponible sous Windows** (`EPERM` à l'installation) : le profil iPhone 13 utilise Chromium avec le viewport/UA iPhone.
+- **Netlify** : variables `VITE_API_BASE`/`VITE_BOX_URL` toujours à poser par l'utilisateur ; le site publié n'est pas encore branché sur le tunnel de la box.
+- **Box réelle** : doit être réinstallée avec l'ISO 20261210 (ou recevoir le helper en SSH) pour que l'OTA soit disponible ; test matériel non exécuté.
+- **LCP mobile 4,35 s** supérieur à la cible 2,5 s sous throttling ; accessibilité et CLS conformes.
+
+### Prochaine action recommandée
+
+Terminer le premier boot QEMU et l'OTA dans la VM, puis poser les variables Netlify et réinstaller la box avec l'ISO 20261210. Faire relire `DEC-039` et le helper OTA par Agent B (surface root, signature, extraction).
