@@ -66,6 +66,7 @@ from app.interface.companion import (
     wifi,
 )
 from app.interface.companion.miles_client import MilesClient, MilesError, get_client, reset_client
+from app.version import VERSION
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parents[2]
@@ -662,7 +663,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     # ------------------------------------------------------------ routage
     def _route_get(self, path: str) -> None:
         if path == "/healthz":
-            self._send_json(200, {"status": "ok"})
+            self._send_json(200, {"status": "ok", "version": VERSION})
             return
         if path == "/setup":
             self._serve_setup()
@@ -962,6 +963,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             client = get_client()
             result: dict[str, Any] = {
                 "site": "ok",
+                "version": VERSION,
                 "miles_configured": client.available,
                 "miles": None,
             }

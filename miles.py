@@ -31,12 +31,18 @@ from app.orchestration.store import MissionStore
 from app.security.paths import PathSecurityError, resolve_authorized_path
 from app.tools.grants import GrantRegistry, default_session_id
 from app.tools.service import ToolService
+from app.version import VERSION
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="miles",
         description="MILES — Assistant personnel intelligent (prototype)",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version="MILES %s" % VERSION,
     )
     parser.add_argument(
         "--config",
