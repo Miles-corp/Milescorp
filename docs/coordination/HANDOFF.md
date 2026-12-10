@@ -565,3 +565,13 @@ Terminer le premier boot QEMU et l'OTA dans la VM, puis poser les variables Netl
 - **Tests finaux** : Companion **120 OK**, helper OTA **8 OK**, client OTA **3 OK**, dist **3 OK**, site Vitest **9 OK**, typecheck 0 erreur, Playwright **18 OK**.
 - **Nettoyage** : anciennes ISO 20261208 à 20261212 supprimées ; seule la **20261213** est conservée. VHDX Ubuntu compacté (C: ~6 Go libres après builds/QEMU).
 - **Reste côté utilisateur** : redéployer Netlify avec `VITE_API_BASE`/`VITE_BOX_URL`, réinstaller la box avec l'ISO 20261213, configurer domaine + authtoken ngrok dans Réseau → Tunnel public. Le bundle Netlify publié est encore l'ancien (sans carte OTA).
+
+### Addendum limites — 2026-12-10
+
+- **ISO 20261214** : `releases/miles-debian13-autoinstall-20261214.iso`, 869 597 184 octets, SHA-256 `cd6ae6b6a372e2785a84cdb9d6f5cecb0e68e0954fc995f40aecd90b5e2888f9`, **`md5sum -c` 0 échec** ; Cloudflare + LCP + correctif admin.
+- **LCP** : 4,35 s → **2,63 s** (PERF 91, A11Y 100, CLS 0,00006, FCP 2,25 s). Cible 2,5 s non atteinte ; CSS principal/Remixicon encore render-blocking. Splash statique + WebP + preload + film différé.
+- **Cloudflare Tunnel** : helper multi-fournisseur, wrapper `miles-tunnel-run`, jeton `0640`, `cloudflared` embarqué, UI Réseau (Cloudflare/ngrok). **Test réel bloqué** faute de tunnel/token Cloudflare.
+- **WebKit** : Node 22 installé dans WSL, `npm ci` + WebKit en cours d’exécution pour le profil iPhone réel.
+- **Netlify** : commits site `155d58f` et `dd1eddd` poussés ; le bundle public reste `index-t6hkRHht.js` (ancien). **Bloqué** sans accès aux logs/token Netlify ; vérifier branche/build du site.
+- **Audit** : `docs/reports/AUDIT_20261210_AGENT_A.md` (12 constats priorisés, roadmap 30/60/90).
+- **OTA** : release `updates` passée à **1.1.2** (site LCP + tunnel Cloudflare/ngrok) ; archive signée `e2634b19…`.
