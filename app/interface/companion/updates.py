@@ -14,8 +14,8 @@ from typing import Any, Optional
 SOCKET_PATH = "/run/miles-update/control.sock"
 MAX_REPLY = 64 * 1024
 TIMEOUTS = {
-    "status": 20.0,
-    "check": 90.0,
+    "status": 45.0,
+    "check": 120.0,
     "apply": 300.0,
     "rollback": 180.0,
 }
@@ -40,7 +40,7 @@ def call(command: str, timeout: Optional[float] = None, **fields: Any) -> dict[s
         raise UpdateError("paramètres de mise à jour trop longs")
     deadline = timeout or TIMEOUTS[command]
     buffer = b""
-    for attempt in range(2):
+    for attempt in range(3):
         try:
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
                 client.settimeout(deadline)
@@ -55,10 +55,10 @@ def call(command: str, timeout: Optional[float] = None, **fields: Any) -> dict[s
             break
         except OSError as exc:
             # Course au premier boot : le socket du helper peut apparaître
-            # quelques centaines de ms après le Companion. On réessaie une
-            # fois pour les lectures ; jamais pour apply/rollback.
-            if command in ("status", "check") and attempt == 0:
-                time.sleep(0.5)
+            # quelques secondes après le Companion. On réessaie pour les
+            # lectures ; jamais pour apply/rollback.
+            if command in ("status", "check") and attempt < 2:
+                time.sleep(1.0 * (attempt + 1))
                 continue
             raise UpdateError("helper de mise à jour indisponible") from exc
     try:

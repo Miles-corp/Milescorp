@@ -88,7 +88,7 @@ def log(message: str) -> None:
     print("miles-update: " + message, file=sys.stderr, flush=True)
 
 
-def systemctl(*args: str) -> tuple[int, str]:
+def systemctl(*args: str, timeout: float = 45.0) -> tuple[int, str]:
     try:
         result = subprocess.run(
             ["/usr/bin/systemctl", *args],
@@ -96,7 +96,7 @@ def systemctl(*args: str) -> tuple[int, str]:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=45,
+            timeout=timeout,
             env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -518,8 +518,10 @@ def rollback(uid: int, gid: int) -> dict[str, Any]:
 def status() -> dict[str, Any]:
     state = read_state()
     configured = load_config()
-    miles_code, _ = systemctl("is-active", SERVICE_MILES)
-    companion_code, companion_out = systemctl("is-active", SERVICE_COMPANION)
+    miles_code, _ = systemctl("is-active", SERVICE_MILES, timeout=3.0)
+    companion_code, companion_out = systemctl(
+        "is-active", SERVICE_COMPANION, timeout=3.0
+    )
     return {
         "configured": configured,
         "installed": state.get("installed"),
