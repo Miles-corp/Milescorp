@@ -553,3 +553,15 @@ Terminer le premier boot QEMU et l'OTA dans la VM, puis poser les variables Netl
 - **Contournement pour le test** : admin recréé dans la VM avec le hash de `releases/.site-admin-hash` (jamais affiché), puis OTA réelle dans la VM : **1.1.0 → check 1.1.1 → apply 1.1.1 → rollback 1.1.0**, avec `previous` correct.
 - **ISO corrigée 20261211** en construction avec ce correctif ; une réinstallation QEMU fraîche vérifiera la création automatique de l'admin.
 - **Nettoyage disque** : C: était saturé par le VHDX Ubuntu (42,5 Go). Anciennes ISO 20261208/202609 et artefacts de build supprimés, `fstrim` + VHDX sparse → **14,7 Go libres**. La 20261210 est conservée ; la 20261211 la remplacera.
+
+### Addendum final — ISO 20261213
+
+- **ISO finale** : `releases/miles-debian13-autoinstall-20261213.iso`, 829 751 296 octets, SHA-256 `41c7a368e23158ab3dd76fdcc95c85cfd31fe42bb107efba513d70a9e3d5da22`, **`md5sum -c` 0 échec** (contrôle complet), menus BIOS/UEFI vérifiés.
+- **Chaîne QEMU** :
+  - 20261210 : installation + premier boot ; bug admin découvert (aucun compte), corrigé.
+  - 20261211 : installation fraîche, **admin créé automatiquement** (login 200) ; `updates/status` 503 au tout premier appel (course de boot), OTA OK après réchauffement.
+  - Correctif appliqué à chaud sur la VM 20261212 : helper `status` borné à 3 s par `systemctl`, retry client 3×. Après **reboot**, login 200, **`updates/status` 200 au premier appel**, OTA 1.1.0 → 1.1.1 → rollback 1.1.0.
+  - **20261213** packagé avec ces fichiers exacts ; intégrité vérifiée. Pas de réinstallation QEMU complète de la 20261213 (packaging identique aux fichiers validés sur la VM) — limite assumée.
+- **Tests finaux** : Companion **120 OK**, helper OTA **8 OK**, client OTA **3 OK**, dist **3 OK**, site Vitest **9 OK**, typecheck 0 erreur, Playwright **18 OK**.
+- **Nettoyage** : anciennes ISO 20261208 à 20261212 supprimées ; seule la **20261213** est conservée. VHDX Ubuntu compacté (C: ~6 Go libres après builds/QEMU).
+- **Reste côté utilisateur** : redéployer Netlify avec `VITE_API_BASE`/`VITE_BOX_URL`, réinstaller la box avec l'ISO 20261213, configurer domaine + authtoken ngrok dans Réseau → Tunnel public. Le bundle Netlify publié est encore l'ancien (sans carte OTA).
