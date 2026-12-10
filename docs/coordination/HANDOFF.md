@@ -544,3 +544,12 @@ Configurer le domaine et l'authtoken ngrok dans **Réseau → Tunnel public**, p
 ### Prochaine action recommandée
 
 Terminer le premier boot QEMU et l'OTA dans la VM, puis poser les variables Netlify et réinstaller la box avec l'ISO 20261210. Faire relire `DEC-039` et le helper OTA par Agent B (surface root, signature, extraction).
+
+### Addendum QEMU — 2026-12-10
+
+- **Installation 20261210** en QEMU UEFI/TCG : réussie, premier boot avec API `/healthz` **1.1.0**.
+- **Bug critique trouvé** : le premier administrateur n'était pas créé. `miles-provision.sh` lançait le Python depuis `/` sans `PYTHONPATH` : `ModuleNotFoundError: No module named 'app'`, donc `accounts = []` et login **401**.
+- **Correctif** (`c6fc100`) : `env PYTHONPATH="$DEST" COMPANION_DB="$DEST/data/companion.db"` autour du Python d'initialisation. Le compte admin est désormais créé dans la bonne base.
+- **Contournement pour le test** : admin recréé dans la VM avec le hash de `releases/.site-admin-hash` (jamais affiché), puis OTA réelle dans la VM : **1.1.0 → check 1.1.1 → apply 1.1.1 → rollback 1.1.0**, avec `previous` correct.
+- **ISO corrigée 20261211** en construction avec ce correctif ; une réinstallation QEMU fraîche vérifiera la création automatique de l'admin.
+- **Nettoyage disque** : C: était saturé par le VHDX Ubuntu (42,5 Go). Anciennes ISO 20261208/202609 et artefacts de build supprimés, `fstrim` + VHDX sparse → **14,7 Go libres**. La 20261210 est conservée ; la 20261211 la remplacera.
