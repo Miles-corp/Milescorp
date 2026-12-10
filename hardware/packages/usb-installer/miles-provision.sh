@@ -87,7 +87,8 @@ ADMIN_HASH_FILE=/opt/miles-install/admin-hash
 if [ -f "$ADMIN_HASH_FILE" ] && [ -x "$DEST/.venv/bin/python3" ]; then
     ADMIN_HASH="$(cat "$ADMIN_HASH_FILE")"
     if [ -n "$ADMIN_HASH" ]; then
-        sudo -u "$SERVICE_USER" "$DEST/.venv/bin/python3" - "$ADMIN_HASH" >>"$LOG" 2>&1 <<'PY'
+        sudo -u "$SERVICE_USER" env PYTHONPATH="$DEST" COMPANION_DB="$DEST/data/companion.db" \
+            "$DEST/.venv/bin/python3" - "$ADMIN_HASH" >>"$LOG" 2>&1 <<'PY'
 import sys
 from app.interface.companion import auth
 
