@@ -1,0 +1,28 @@
+#!/bin/sh
+# Lance le tunnel configuré (Cloudflare Tunnel ou ngrok), sans exposer le jeton.
+set -eu
+
+CONF=/etc/miles-tunnel/config.json
+[ -r "$CONF" ] || { echo "configuration tunnel absente" >&2; exit 1; }
+
+provider=$(sed -n 's/.*"provider"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CONF" | head -n1)
+
+case "$provider" in
+  cloudflare)
+    [ -r /etc/miles-tunnel/cloudflare.token ] || {
+      echo "jeton Cloudflare absent" >&2
+      exit 1
+    }
+    TUNNEL_TOKEN=$(cat /etc/miles-tunnel/cloudflare.token)
+    export TUNNEL_TOKEN
+    exec /usr/local/bin/cloudflared tunnel run
+    ;;
+  ngrok|"")
+    exec /usr/local/bin/ngrok start --all \
+      --config /etc/miles-tunnel/ngrok.yml --log=stdout
+    ;;
+  *)
+    echo "fournisseur tunnel inconnu" >&2
+    exit 1
+    ;;
+esac

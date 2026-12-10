@@ -220,6 +220,9 @@ install -m 0644 -o root -g root \
 install -m 0644 -o root -g root \
     "$DEST/hardware/packages/usb-installer/miles-tunnel.service" \
     /etc/systemd/system/miles-tunnel.service
+install -m 0755 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-tunnel-run" \
+    /usr/local/libexec/miles-tunnel-run
 install -m 0644 -o root -g root \
     "$DEST/hardware/packages/usb-installer/miles-companion-tunnel.conf" \
     /etc/systemd/system/miles-companion.service.d/20-tunnel.conf
@@ -230,7 +233,15 @@ if [ -f /opt/miles-install/ngrok ]; then
     rm -f /opt/miles-install/ngrok
     log "ngrok installe dans /usr/local/bin"
 else
-    log "ATTENTION : ngrok absent de la cle — le tunnel restera indisponible"
+    log "ATTENTION : ngrok absent de la cle — le fournisseur ngrok restera indisponible"
+fi
+# Binaire Cloudflare Tunnel (fournisseur recommande).
+if [ -f /opt/miles-install/cloudflared ]; then
+    install -m 0755 -o root -g root /opt/miles-install/cloudflared /usr/local/bin/cloudflared
+    rm -f /opt/miles-install/cloudflared
+    log "cloudflared installe dans /usr/local/bin"
+else
+    log "ATTENTION : cloudflared absent de la cle — le fournisseur Cloudflare restera indisponible"
 fi
 
 # 6 ter ter. Mises a jour signees : helper root a 4 verbes.

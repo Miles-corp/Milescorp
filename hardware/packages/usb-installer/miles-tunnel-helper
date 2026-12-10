@@ -1,14 +1,15 @@
 #!/usr/bin/python3 -I
-"""Helper privilégié du tunnel ngrok pour Miles Companion.
+"""Helper privilégié du tunnel public MILES (Cloudflare Tunnel ou ngrok).
 
 Contrat de sécurité
 -------------------
 * socket Unix /run/miles-tunnel/control.sock, root:miles-tunnel, 0660 ;
-* cinq verbes : status, set, start, stop, restart ;
-* le jeton ngrok n'est jamais renvoyé ni journalisé : il est écrit dans
-  /etc/miles-tunnel/ngrok.yml (0600 root) et transmis par le socket uniquement ;
-* aucune commande shell : systemctl et des chemins constants ;
-* le service web reste sans privilège (groupe miles-tunnel en lecture du socket).
+* verbes : status, set, start, stop, restart ;
+* le jeton (Cloudflare ou ngrok) n'est jamais renvoyé ni journalisé ;
+* Cloudflare : /etc/miles-tunnel/cloudflare.token (0640 root:miles-tunnel),
+  consommé par le wrapper miles-tunnel-run via TUNNEL_TOKEN (jamais argv) ;
+* ngrok : /etc/miles-tunnel/ngrok.yml (0640 root:miles-tunnel) ;
+* le service web reste sans privilège (groupe miles-tunnel).
 """
 
 from __future__ import annotations
@@ -29,11 +30,17 @@ from typing import Any
 SOCKET_PATH = "/run/miles-tunnel/control.sock"
 RUN_DIR = "/run/miles-tunnel"
 CONF_DIR = "/etc/miles-tunnel"
-CONF_PATH = os.path.join(CONF_DIR, "ngrok.yml")
+CONF_JSON = os.path.join(CONF_DIR, "config.json")
+NGROK_PATH = os.path.join(CONF_DIR, "ngrok.yml")
+CF_TOKEN_PATH = os.path.join(CONF_DIR, "cloudflare.token")
 SERVICE = "miles-tunnel.service"
 MAX_MESSAGE = 4096
+PROVIDERS = ("cloudflare", "ngrok")
 DOMAIN_RE = re.compile(r"^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$")
-TOKEN_RE = re.compile(r"^[A-Za-z0-9_\-]{16,256}$")
+TOKEN_RES = {
+    "ngrok": re.compile(r"^[A-Za-z0-9_\-]{16,256}$"),
+    "cloudflare": re.compile(r"^[A-Za-z0-9_=.\-]{16,512}$"),
+}
 ACTIONS = {"start", "stop", "restart"}
 
 
@@ -65,42 +72,32 @@ def systemctl(*args: str) -> tuple[int, str]:
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
-def read_config() -> dict[str, Any]:
-    """Domaine et présence d'un jeton — jamais la valeur du jeton."""
-    state: dict[str, Any] = {"configured": False, "domain": "", "token_set": False, "source": None}
-    try:
-        with open(CONF_PATH, "r", encoding="utf-8") as handle:
-            content = handle.read()
-    except OSError:
-        return state
-    match = re.search(r"^\s*domain:\s*(\S+)\s*$", content, re.M)
-    if match:
-        state["domain"] = match.group(1).strip().strip('"')
-    state["token_set"] = bool(re.search(r"^\s*authtoken:\s*\S+", content, re.M))
-    state["configured"] = bool(state["domain"] and state["token_set"])
-    state["source"] = CONF_PATH
-    return state
-
-
 def clean_domain(value: Any) -> str:
     if not isinstance(value, str):
         raise BadRequest("domaine manquant")
     domain = value.strip().lower()
     if not DOMAIN_RE.match(domain) or len(domain) > 253:
-        raise BadRequest("domaine invalide (ex. miles-box.ngrok-free.app)")
+        raise BadRequest("domaine invalide (ex. miles.exemple.fr)")
     return domain
 
 
-def clean_token(value: Any) -> str:
+def clean_provider(value: Any) -> str:
+    provider = str(value or "ngrok").strip().lower()
+    if provider not in PROVIDERS:
+        raise BadRequest("fournisseur inconnu (cloudflare ou ngrok)")
+    return provider
+
+
+def clean_token(value: Any, provider: str) -> str:
     if not isinstance(value, str):
         raise BadRequest("jeton manquant")
     token = value.strip()
-    if not TOKEN_RE.match(token):
-        raise BadRequest("jeton ngrok invalide (lettres, chiffres, - et _)")
+    if not TOKEN_RES[provider].match(token):
+        raise BadRequest("jeton %s invalide" % provider)
     return token
 
 
-def write_config(domain: str, token: str) -> None:
+def ensure_conf_dir() -> int:
     try:
         gid = grp.getgrnam("miles-tunnel").gr_gid
     except KeyError as exc:
@@ -108,8 +105,6 @@ def write_config(domain: str, token: str) -> None:
     os.makedirs(CONF_DIR, mode=0o750, exist_ok=True)
     os.chmod(CONF_DIR, 0o750)
     info = os.stat(CONF_DIR)
-    # Le processus tourne avec Group=miles-tunnel : les fichiers créés
-    # héritent du bon groupe sans CAP_CHOWN (capacités vides).
     if (
         not stat.S_ISDIR(info.st_mode)
         or info.st_uid != 0
@@ -117,31 +112,55 @@ def write_config(domain: str, token: str) -> None:
         or stat.S_IMODE(info.st_mode) != 0o750
     ):
         raise CommandFailed("dossier de configuration non sûr")
-    content = (
-        'version: "3"\n'
-        "agent:\n"
-        f'  authtoken: "{token}"\n'
-        "tunnels:\n"
-        "  miles:\n"
-        "    proto: http\n"
-        "    addr: 8787\n"
-        f'    domain: "{domain}"\n'
-    )
-    temporary = CONF_PATH + ".tmp"
+    return gid
+
+
+def write_secure(path: str, content: str) -> None:
+    temporary = path + ".tmp"
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
     with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
         handle.write(content)
         handle.flush()
         os.fsync(handle.fileno())
         os.fchmod(handle.fileno(), 0o640)
-    os.replace(temporary, CONF_PATH)
-    os.chmod(CONF_PATH, 0o640)
+    os.replace(temporary, path)
+    os.chmod(path, 0o640)
 
 
-def read_token() -> str:
+def write_config(provider: str, domain: str, token: str) -> None:
+    ensure_conf_dir()
+    if provider == "cloudflare":
+        write_secure(CF_TOKEN_PATH, token + "\n")
+    else:
+        write_secure(
+            NGROK_PATH,
+            'version: "3"\n'
+            "agent:\n"
+            f'  authtoken: "{token}"\n'
+            "tunnels:\n"
+            "  miles:\n"
+            "    proto: http\n"
+            "    addr: 8787\n"
+            f'    domain: "{domain}"\n',
+        )
+    write_secure(
+        CONF_JSON,
+        json.dumps(
+            {"provider": provider, "domain": domain, "token_set": True},
+            ensure_ascii=False,
+            indent=2,
+        )
+        + "\n",
+    )
+
+
+def read_token(provider: str) -> str:
     """Jeton existant, uniquement pour le réécrire (jamais renvoyé)."""
     try:
-        with open(CONF_PATH, "r", encoding="utf-8") as handle:
+        if provider == "cloudflare":
+            with open(CF_TOKEN_PATH, "r", encoding="utf-8") as handle:
+                return handle.read().strip()
+        with open(NGROK_PATH, "r", encoding="utf-8") as handle:
             content = handle.read()
     except OSError:
         return ""
@@ -149,17 +168,57 @@ def read_token() -> str:
     return match.group(1) if match else ""
 
 
+def read_config() -> dict[str, Any]:
+    """Fournisseur, domaine et présence d'un jeton — jamais la valeur."""
+    state: dict[str, Any] = {
+        "configured": False,
+        "provider": "ngrok",
+        "domain": "",
+        "token_set": False,
+        "source": None,
+    }
+    try:
+        with open(CONF_JSON, "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        data = None
+    if isinstance(data, dict):
+        provider = str(data.get("provider") or "ngrok").lower()
+        state["provider"] = provider if provider in PROVIDERS else "ngrok"
+        state["domain"] = str(data.get("domain") or "")
+        state["token_set"] = bool(data.get("token_set"))
+        state["source"] = CONF_JSON
+    else:
+        # Migration depuis l'ancienne configuration ngrok seule.
+        try:
+            with open(NGROK_PATH, "r", encoding="utf-8") as handle:
+                content = handle.read()
+        except OSError:
+            return state
+        match = re.search(r"^\s*domain:\s*(\S+)\s*$", content, re.M)
+        if match:
+            state["domain"] = match.group(1).strip().strip('"')
+        state["token_set"] = bool(re.search(r"^\s*authtoken:\s*\S+", content, re.M))
+        state["source"] = NGROK_PATH
+    state["configured"] = bool(
+        state["provider"] in PROVIDERS and state["domain"] and state["token_set"]
+    )
+    return state
+
+
 def status() -> dict[str, Any]:
     code, output = systemctl("is-active", SERVICE)
     active = output.strip().splitlines()[0] if output.strip() else "unknown"
     config = read_config()
+    binary = "cloudflared" if config["provider"] == "cloudflare" else "ngrok"
     return {
         "service": active,
         "active": code == 0 and active == "active",
+        "provider": config["provider"],
         "configured": config["configured"],
         "domain": config["domain"],
         "token_set": config["token_set"],
-        "installed": bool(shutil.which("ngrok")),
+        "installed": bool(shutil.which(binary)),
     }
 
 
@@ -172,27 +231,32 @@ def dispatch(request: Any) -> dict[str, Any]:
             raise BadRequest("champ inconnu")
         return status()
     if command == "set":
-        if set(request) - {"cmd", "domain", "token"}:
+        if set(request) - {"cmd", "provider", "domain", "token"}:
             raise BadRequest("champ inconnu")
-        if not shutil.which("ngrok"):
-            raise CommandFailed("ngrok n'est pas installé sur la box")
+        provider = clean_provider(request.get("provider"))
+        binary = "cloudflared" if provider == "cloudflare" else "ngrok"
+        if not shutil.which(binary):
+            raise CommandFailed("%s n'est pas installé sur la box" % binary)
         domain = clean_domain(request.get("domain"))
         raw_token = request.get("token")
         if raw_token in (None, ""):
-            token = read_token()
+            token = read_token(provider)
             if not token:
-                raise BadRequest("jeton ngrok requis")
+                raise BadRequest("jeton %s requis" % provider)
         else:
-            token = clean_token(raw_token)
-        write_config(domain, token)
+            token = clean_token(raw_token, provider)
+        write_config(provider, domain, token)
         systemctl("restart", SERVICE)
-        log("configuration ecrite pour " + domain)
+        log("configuration ecrite (%s) pour %s" % (provider, domain))
         return status()
     if command in ACTIONS:
         if set(request) != {"cmd"}:
             raise BadRequest("champ inconnu")
-        if command != "stop" and not shutil.which("ngrok"):
-            raise CommandFailed("ngrok n'est pas installé sur la box")
+        if command != "stop":
+            provider = read_config()["provider"]
+            binary = "cloudflared" if provider == "cloudflare" else "ngrok"
+            if not shutil.which(binary):
+                raise CommandFailed("%s n'est pas installé sur la box" % binary)
         code, output = systemctl(command, SERVICE)
         if code != 0:
             raise CommandFailed(" ".join(output.split())[:200])
@@ -202,7 +266,10 @@ def dispatch(request: Any) -> dict[str, Any]:
 
 
 def reply(connection: socket.socket, payload: dict[str, Any]) -> None:
-    connection.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+    try:
+        connection.sendall((json.dumps(payload, ensure_ascii=False) + "\n").encode("utf-8"))
+    except OSError:
+        pass
 
 
 def main() -> int:

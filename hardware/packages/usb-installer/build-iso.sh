@@ -209,7 +209,23 @@ if [ -f "$NGROK_TGZ" ] && tar -xzf "$NGROK_TGZ" -C "$WORK/files" ngrok 2>/dev/nu
     sha256sum "$WORK/files/ngrok" > "$WORK/files/ngrok.sha256"
     echo "ngrok embarque ($(du -h "$WORK/files/ngrok" | cut -f1))."
 else
-    echo "ATTENTION : ngrok non embarque — le tunnel devra etre installe sur la box."
+    echo "ATTENTION : ngrok non embarque - le tunnel devra etre installe sur la box."
+fi
+
+# Cloudflare Tunnel (fournisseur recommande) : binaire officiel linux-amd64.
+CF_BIN="$WORK/cloudflared"
+if [ ! -f "$CF_BIN" ]; then
+    curl -fsSL -o "$CF_BIN" \
+        https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 \
+        || echo "ATTENTION : telechargement de cloudflared impossible."
+fi
+if [ -f "$CF_BIN" ]; then
+    chmod 0755 "$CF_BIN"
+    sha256sum "$CF_BIN" > "$WORK/files/cloudflared.sha256"
+    cp "$CF_BIN" "$WORK/files/cloudflared"
+    echo "cloudflared embarque ($(du -h "$CF_BIN" | cut -f1))."
+else
+    echo "ATTENTION : cloudflared non embarque."
 fi
 
 # ------------------------------------------------- 6. INITRD + MENUS

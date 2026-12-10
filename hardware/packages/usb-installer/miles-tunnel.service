@@ -1,9 +1,9 @@
 [Unit]
-Description=MILES - tunnel public ngrok
-Documentation=https://ngrok.com/docs
+Description=MILES - tunnel public (Cloudflare Tunnel ou ngrok)
+Documentation=file:/usr/local/libexec/miles-tunnel-run
 After=network-online.target miles-companion.service
 Wants=network-online.target
-ConditionFileNotEmpty=/etc/miles-tunnel/ngrok.yml
+ConditionFileNotEmpty=/etc/miles-tunnel/config.json
 
 [Service]
 Type=simple
@@ -12,7 +12,7 @@ Group=miles-tunnel
 Environment=HOME=/var/lib/miles-tunnel
 StateDirectory=miles-tunnel
 StateDirectoryMode=0700
-ExecStart=/usr/local/bin/ngrok start --all --config /etc/miles-tunnel/ngrok.yml --log=stdout
+ExecStart=/usr/local/libexec/miles-tunnel-run
 Restart=always
 RestartSec=5
 NoNewPrivileges=true

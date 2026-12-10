@@ -65,6 +65,13 @@ if [ -f "$FOUND/files/ngrok" ]; then
 else
     echo "ATTENTION : ngrok absent (tunnel public indisponible)" >&3
 fi
+if [ -f "$FOUND/files/cloudflared" ]; then
+    cp "$FOUND/files/cloudflared" /target/opt/miles-install/cloudflared 2>&3
+    chmod 755 /target/opt/miles-install/cloudflared
+    echo "binaire cloudflared copie" >&3
+else
+    echo "ATTENTION : cloudflared absent (tunnel Cloudflare indisponible)" >&3
+fi
 chmod 755 /target/usr/local/sbin/miles-provision
 chmod 644 /target/etc/systemd/system/miles-provision.service
 echo "payload + script + service copies" >&3
