@@ -575,3 +575,13 @@ Terminer le premier boot QEMU et l'OTA dans la VM, puis poser les variables Netl
 - **Netlify** : commits site `155d58f` et `dd1eddd` poussés ; le bundle public reste `index-t6hkRHht.js` (ancien). **Bloqué** sans accès aux logs/token Netlify ; vérifier branche/build du site.
 - **Audit** : `docs/reports/AUDIT_20261210_AGENT_A.md` (12 constats priorisés, roadmap 30/60/90).
 - **OTA** : release `updates` passée à **1.1.2** (site LCP + tunnel Cloudflare/ngrok) ; archive signée `e2634b19…`.
+
+### Addendum final limites — 2026-12-10
+
+- **ISO 20261215** : `releases/miles-debian13-autoinstall-20261215.iso`, 870 645 760 octets, SHA-256 `051f33d55ebc7927075ae56cb34d4fb7ad8e5b764be51d7534da0dd6c897146c`, **`md5sum -c` 0 échec** ; Cloudflare + LCP + CSP WebKit + admin.
+- **WebKit iPhone réel** : Node 22 + Playwright WebKit dans WSL ; **5/5 tests OK** après correction CSP (`style-src 'self' 'unsafe-inline'`, script-src inchangé) et sélecteur E2E.
+- **LCP** : 4,35 s → **2,63 s** (PERF 91, A11Y 100, CLS 0,00006, FCP 2,25 s). Cible 2,5 s non atteinte de 130 ms ; CSS render-blocking restant (audit).
+- **Cloudflare** : helper multi-fournisseur, wrapper `miles-tunnel-run`, jeton `0640`, `cloudflared` embarqué, UI Réseau Cloudflare/ngrok. **Test tunnel réel bloqué** (token/hostname Cloudflare absents).
+- **Netlify** : pushs `155d58f`, `dd1eddd`, `3ac832b`, branches `main` et `master` ; le bundle public reste `index-t6hkRHht.js`. **Bloqué** sans logs/token Netlify ; vérifier la branche et le build du site.
+- **OTA 1.1.3** publiée (site LCP, CSP, tunnel Cloudflare/ngrok) ; archive `4cf9471e…`.
+- **Audit** : `docs/reports/AUDIT_20261210_AGENT_A.md` (12 constats + roadmap 30/60/90).
