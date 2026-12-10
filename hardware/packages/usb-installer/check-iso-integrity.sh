@@ -3,9 +3,9 @@
 # md5sum.txt doivent correspondre. C'est le même contrôle que l'entrée
 # « Vérifier l'intégrité du disque » de l'installateur Debian.
 set -u
-ISO="/mnt/c/Users/StanC/Desktop/Milescorp/releases/miles-debian13-autoinstall-20261213.iso"
+ISO="/mnt/c/Users/StanC/Desktop/Milescorp/releases/miles-debian13-autoinstall-20261214.iso"
 WORK="/root/iso-check"
-ATTENDU="41c7a368e23158ab3dd76fdcc95c85cfd31fe42bb107efba513d70a9e3d5da22"
+ATTENDU="cd6ae6b6a372e2785a84cdb9d6f5cecb0e68e0954fc995f40aecd90b5e2888f9"
 
 echo "=== 1. empreinte du fichier ISO ==="
 ACTUEL=$(sha256sum "$ISO" | cut -d' ' -f1)
