@@ -237,6 +237,7 @@ fi
 # Le site n'a aucun privilege : il verifie et applique par le socket Unix.
 log "Installation du helper de mise a jour"
 groupadd --system miles-update 2>/dev/null || true
+usermod -aG miles-update "$SERVICE_USER" 2>/dev/null || true
 install -m 0755 -o root -g root \
     "$DEST/hardware/packages/usb-installer/miles-update-helper" \
     /usr/local/libexec/miles-update-helper
