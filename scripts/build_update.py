@@ -9,6 +9,9 @@ Le manifeste et son archive sont destinés à la release GitHub `updates` :
 
 Le script n'écrit jamais la clé privée : elle reste dans `releases/` (ignoré
 par Git) et n'est lue que par OpenSSL pour signer.
+
+`--source` permet d'empaqueter une autre racine que ce dépôt : la publication
+GitHub s'en sert pour construire l'OTA depuis le source contenu dans l'ISO.
 """
 
 from __future__ import annotations
@@ -42,20 +45,20 @@ def sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-def runtime_files() -> list[Path]:
+def runtime_files(source: Path = REPO) -> list[Path]:
     files: list[Path] = []
     for name in ("miles.py",):
-        path = REPO / name
+        path = source / name
         if path.is_file():
             files.append(path)
     for root in ("app", "assets"):
-        base = REPO / root
+        base = source / root
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*")):
             if not path.is_file():
                 continue
-            relative = path.relative_to(REPO).as_posix()
+            relative = path.relative_to(source).as_posix()
             if "/__pycache__/" in "/" + relative or relative.endswith(".pyc"):
                 continue
             if relative.startswith("app/interface/companion/frontend/"):
@@ -64,9 +67,9 @@ def runtime_files() -> list[Path]:
     return files
 
 
-def inject_version(version: str, temporary: Path) -> Path:
-    source = REPO / "app" / "version.py"
-    content = source.read_text(encoding="utf-8")
+def inject_version(source: Path, version: str, temporary: Path) -> Path:
+    version_source = source / "app" / "version.py"
+    content = version_source.read_text(encoding="utf-8")
     updated, count = VERSION_RE.subn(f'VERSION = "{version}"', content, count=1)
     if count != 1:
         raise SystemExit("app/version.py ne contient pas VERSION = \"...\"")
@@ -75,12 +78,12 @@ def inject_version(version: str, temporary: Path) -> Path:
     return target
 
 
-def build_archive(version: str, destination: Path) -> None:
+def build_archive(source: Path, version: str, destination: Path) -> None:
     with tempfile.TemporaryDirectory() as tmp:
-        version_file = inject_version(version, Path(tmp))
+        version_file = inject_version(source, version, Path(tmp))
         with tarfile.open(destination, "w:gz") as tar:
-            for path in runtime_files():
-                relative = path.relative_to(REPO).as_posix()
+            for path in runtime_files(source):
+                relative = path.relative_to(source).as_posix()
                 if relative == "app/version.py":
                     tar.add(version_file, arcname="app/version.py")
                 else:
@@ -96,6 +99,12 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=DEFAULT_OUT)
     parser.add_argument("--key", type=Path, default=DEFAULT_KEY)
     parser.add_argument(
+        "--source",
+        type=Path,
+        default=REPO,
+        help="racine du code a empaqueter (defaut : ce depot)",
+    )
+    parser.add_argument(
         "--tarball-url",
         default="",
         help="URL absolue de l'archive (défaut : release GitHub `updates`)",
@@ -107,11 +116,14 @@ def main() -> int:
         raise SystemExit("version invalide (format X.Y.Z)")
     if not args.key.is_file():
         raise SystemExit(f"clé de signature absente : {args.key}")
+    source = args.source.resolve()
+    if not (source / "miles.py").is_file() or not (source / "app" / "version.py").is_file():
+        raise SystemExit(f"source invalide (miles.py et app/version.py requis) : {source}")
 
     args.out.mkdir(parents=True, exist_ok=True)
     name = f"miles-box-{version}.tar.gz"
     archive = args.out / name
-    build_archive(version, archive)
+    build_archive(source, version, archive)
     digest = sha256(archive)
     tarball_url = args.tarball_url.strip() or f"{DEFAULT_URL}/{name}"
     notes = args.notes.strip() or f"Mise à jour MILES {version}."

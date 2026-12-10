@@ -1,0 +1,190 @@
+name: Publier une mise a jour OTA
+
+# Deux facons de publier :
+# 1. Creer une release GitHub avec l'ISO en piece jointe, puis la publier :
+#    ce workflow se declenche tout seul.
+# 2. Onglet Actions -> "Publier une mise a jour OTA" -> Run workflow,
+#    en indiquant le tag de la release qui contient l'ISO.
+#
+# Le workflow extrait le source de l'ISO (files/miles-source.tar.gz),
+# construit l'archive OTA, la signe avec la cle ECDSA stockee dans le
+# secret MILES_UPDATE_SIGNING_KEY, verifie la signature, puis publie
+# latest.json / latest.json.sig / miles-box-X.Y.Z.tar.gz sur la release
+# fixe `updates`. Les box voient la mise a jour au prochain controle
+# quotidien ; l'installation reste confirmee par l'administrateur.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag de la release GitHub qui contient l'ISO (ex. iso-20261216)"
+        required: true
+        type: string
+      version:
+        description: "Version OTA X.Y.Z (vide = lue dans l'ISO)"
+        required: false
+        type: string
+      notes:
+        description: "Notes affichees dans Reglages -> Mises a jour"
+        required: false
+        type: string
+      asset_name:
+        description: "Nom exact de l'ISO si la release en contient plusieurs"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ota-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'release' && github.event.release.tag_name != 'updates')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ota-production
+    steps:
+      - name: Recuperer les scripts du depot
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Telecharger l'ISO de la release
+        id: iso
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          INPUT_ASSET: ${{ inputs.asset_name }}
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-${EVENT_TAG:-}}"
+          if [ -z "$tag" ]; then
+            echo "::error::Aucun tag de release fourni."
+            exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          mkdir -p iso
+          if [ -n "${INPUT_ASSET:-}" ]; then
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$INPUT_ASSET" --dir iso
+          else
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "*.iso" --dir iso
+          fi
+          mapfile -t isos < <(find iso -maxdepth 1 -type f -iname '*.iso')
+          if [ "${#isos[@]}" -eq 0 ]; then
+            echo "::error::Aucune ISO attachee a la release $tag."
+            exit 1
+          fi
+          if [ "${#isos[@]}" -gt 1 ]; then
+            echo "::error::Plusieurs ISO trouvees : renseigne asset_name."
+            exit 1
+          fi
+          echo "iso=${isos[0]}" >> "$GITHUB_OUTPUT"
+          echo "ISO : ${isos[0]} ($(stat -c%s "${isos[0]}") octets)"
+
+      - name: Extraire le source de l'ISO
+        env:
+          ISO_PATH: ${{ steps.iso.outputs.iso }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full
+          mkdir -p iso-extract src
+          7z x -y -o"$PWD/iso-extract" "$ISO_PATH" "files/miles-source.tar.gz" >/dev/null
+          payload="$PWD/iso-extract/files/miles-source.tar.gz"
+          if [ ! -f "$payload" ]; then
+            payload="$(find iso-extract -name miles-source.tar.gz -type f | head -n1)"
+          fi
+          if [ -z "$payload" ] || [ ! -f "$payload" ]; then
+            echo "::error::miles-source.tar.gz absent de l'ISO."
+            exit 1
+          fi
+          tar -xzf "$payload" -C src
+          if [ ! -f src/miles.py ] || [ ! -f src/app/version.py ]; then
+            echo "::error::Le source extrait de l'ISO est incomplet."
+            exit 1
+          fi
+          echo "Source extrait : $(du -sh src | cut -f1)"
+
+      - name: Determiner et verifier la version
+        id: version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION:-}"
+          if [ -z "$version" ]; then
+            version="$(sed -n 's/^VERSION = "\([0-9][0-9.]*\)"/\1/p' src/app/version.py | head -n1)"
+          fi
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version invalide : '$version' (format X.Y.Z)."
+            exit 1
+          fi
+          mkdir -p current
+          if gh release download updates --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir current --clobber 2>/dev/null; then
+            current="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' current/latest.json)"
+            if [ "$(printf '%s\n%s\n' "$current" "$version" | sort -V | tail -n1)" = "$current" ]; then
+              echo "::error::La version $version doit etre superieure a la version publiee $current."
+              echo "Incremente app/version.py, reconstruis l'ISO, puis relance."
+              exit 1
+            fi
+            echo "Version publiee : $current -> nouvelle : $version"
+          else
+            echo "Aucune release 'updates' existante : premiere publication."
+          fi
+          notes="${INPUT_NOTES:-Mise a jour MILES $version.}"
+          notes="$(printf '%s' "$notes" | tr '\n' ' ')"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "notes=$notes" >> "$GITHUB_OUTPUT"
+
+      - name: Construire et signer l'archive OTA
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          NOTES: ${{ steps.version.outputs.notes }}
+          MILES_UPDATE_SIGNING_KEY: ${{ secrets.MILES_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MILES_UPDATE_SIGNING_KEY:-}" ]; then
+            echo "::error::Secret MILES_UPDATE_SIGNING_KEY absent (cle privee ECDSA)."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/update-signing-key.pem"
+          umask 077
+          printf '%s\n' "$MILES_UPDATE_SIGNING_KEY" > "$key"
+          python3 scripts/build_update.py \
+            --source src \
+            --version "$VERSION" \
+            --notes "$NOTES" \
+            --key "$key" \
+            --out releases/updates
+          openssl dgst -sha256 -verify hardware/packages/updates/update.pub \
+            -signature releases/updates/latest.json.sig \
+            releases/updates/latest.json
+
+      - name: Publier sur la release updates
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 scripts/publish_update.py --repo "$GITHUB_REPOSITORY"
+          {
+            echo "### Mise a jour $VERSION publiee"
+            echo ""
+            echo "- Manifeste : https://github.com/$GITHUB_REPOSITORY/releases/download/updates/latest.json"
+            echo "- Archive : https://github.com/$GITHUB_REPOSITORY/releases/download/updates/miles-box-$VERSION.tar.gz"
+            echo "- Les box la voient au prochain controle quotidien ; l'installation reste confirmee par l'administrateur."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Effacer la cle temporaire
+        if: always()
+        run: rm -f "$RUNNER_TEMP/update-signing-key.pem"

@@ -508,3 +508,17 @@ tion et les règles de collaboration.
   6. **Premiere mise a jour** : l'ISO 20261210 (ou une installation manuelle du helper) est requise ; le helper n'est pas mis a jour par l'OTA.
 - **Alternatives ecartees** : archive non signee (un depot GitHub compromis suffirait), cle privee sur la box (vol du secret), auto-installation (pas de controle admin), scripts `curl | bash` (non verifiables).
 - **Consequences** : le health check impose que la nouvelle version reponde sur `/healthz` ; une mise a jour du helper exige une nouvelle ISO ; GitHub est un point de disponibilite (echec propre hors ligne).
+
+## DEC-040 — Publication OTA depuis GitHub : ISO téléversée, archive signée, clavier AZERTY garanti
+
+- **Date** : 2026-12-10
+- **Décidé par** : Agent A
+- **Contexte** : l'utilisateur ne peut pas configurer la box manuellement et veut une page unique dans le projet GitHub : téléverser la nouvelle ISO, et toutes les box reçoivent la mise à jour. L'ancienne ISO 20261208 restait en QWERTY malgré le preseed ; le clavier doit être garanti sans intervention.
+- **Décisions** :
+  1. **Workflow GitHub Actions** `.github/workflows/publish-update.yml`, déclenché par la publication d'une release contenant l'ISO ou manuellement depuis l'onglet Actions. Il extrait `files/miles-source.tar.gz` de l'ISO, construit l'archive OTA, la signe, vérifie la signature puis publie `latest.json`, `latest.json.sig` et `miles-box-X.Y.Z.tar.gz` sur la release fixe `updates`.
+  2. **Clé privée uniquement dans un secret GitHub** `MILES_UPDATE_SIGNING_KEY` (environnement protégé `ota-production` recommandé) ; jamais dans le navigateur, le site, l'ISO ou Git. La clé publique du dépôt sert de vérification avant publication.
+  3. **Version strictement croissante** : le workflow compare la version de l'ISO (ou l'entrée manuelle) à `latest.json` et refuse toute version égale ou inférieure. La version est injectée dans `app/version.py` de l'archive.
+  4. **Clavier AZERTY garanti** : en plus du preseed `keyboard-configuration`/`console-setup` en `fr`, `miles-late.sh` écrit `/target/etc/default/keyboard` (`XKBLAYOUT=fr`, `pc105`) et `/target/etc/vconsole.conf` (`KEYMAP=fr`) dans le système installé.
+  5. **Politique inchangée** : la mise à jour est proposée à toutes les box au contrôle quotidien ; l'installation reste confirmée par l'administrateur (DEC-039).
+- **Alternatives écartées** : uploader l'ISO sur le site Netlify (pas de secret dans le navigateur, pas de serveur), publier l'ISO complète comme mise à jour (870 Mo, inutile pour une box déjà installée), laisser le clavier au preseed seul (défaut constaté sur l'ancienne ISO).
+- **Conséquences** : la boîte de publication est l'interface GitHub Releases/Actions ; le helper OTA n'est pas mis à jour par ce canal (nouvelle ISO requise). Le workflow exige le secret et une version bump avant toute publication.

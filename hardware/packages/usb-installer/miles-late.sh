@@ -101,6 +101,27 @@ SSHD
 chmod 644 /target/etc/ssh/sshd_config.d/10-miles.conf
 echo "sshd : cle uniquement, root interdit" >&3
 
+# 2 ter. Clavier francais AZERTY des le premier boot.
+# Le preseed configure l'installateur, mais certains systemes installes
+# conservent un keymap US. On ecrit la configuration dans /target :
+# console-setup et systemd-vconsole-setup l'appliquent au demarrage.
+mkdir -p /target/etc/default /target/etc
+cat > /target/etc/default/keyboard <<'KEYBOARD'
+# MILES - clavier francais AZERTY (installe automatiquement).
+XKBMODEL="pc105"
+XKBLAYOUT="fr"
+XKBVARIANT=""
+XKBOPTIONS=""
+BACKSPACE="guess"
+KEYBOARD
+chmod 644 /target/etc/default/keyboard
+cat > /target/etc/vconsole.conf <<'VCONSOLE'
+# MILES - keymap console francais.
+KEYMAP=fr
+VCONSOLE
+chmod 644 /target/etc/vconsole.conf
+echo "clavier francais AZERTY configure pour le premier boot" >&3
+
 # 3. Activer miles-provision.service au 1er boot (symlink manuel)
 mkdir -p /target/etc/systemd/system/multi-user.target.wants
 ln -sf /etc/systemd/system/miles-provision.service \
