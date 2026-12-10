@@ -56,3 +56,12 @@ vient du dépôt dédié.
 | `app/interface/companion/dist/` | build du site (non versionné) |
 | `app/interface/companion/assets/` | polices, icônes, médias partagés |
 | `app/interface/companion/setup.html` | page de configuration locale `/setup` |
+
+## Mises à jour de la box (OTA)
+
+Le site inclut la carte **Réglages → Mises à jour de la box** (vérifier, installer,
+rollback). La construction de l'archive, la signature ECDSA et la publication
+GitHub sont décrites dans [OTA.md](OTA.md).
+
+L'ISO 20261213 embarque le helper OTA, sa clé publique et le timer de
+vérification quotidienne.
