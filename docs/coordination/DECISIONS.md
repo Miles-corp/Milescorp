@@ -522,3 +522,18 @@ tion et les règles de collaboration.
   5. **Politique inchangée** : la mise à jour est proposée à toutes les box au contrôle quotidien ; l'installation reste confirmée par l'administrateur (DEC-039).
 - **Alternatives écartées** : uploader l'ISO sur le site Netlify (pas de secret dans le navigateur, pas de serveur), publier l'ISO complète comme mise à jour (870 Mo, inutile pour une box déjà installée), laisser le clavier au preseed seul (défaut constaté sur l'ancienne ISO).
 - **Conséquences** : la boîte de publication est l'interface GitHub Releases/Actions ; le helper OTA n'est pas mis à jour par ce canal (nouvelle ISO requise). Le workflow exige le secret et une version bump avant toute publication.
+
+## DEC-041 — Administration à deux fondateurs et canal système clavier
+
+- **Date** : 2026-12-12
+- **Décidé par** : Agent A
+- **Contexte** : l'utilisateur veut une page sécurisée, réservée aux deux fondateurs, pour envoyer une nouvelle ISO ou une mise à jour applicative à toutes les box, avec double validation et notification. Le clavier AZERTY doit aussi pouvoir être corrigé en ligne sur les box déjà installées.
+- **Décisions** :
+  1. **Application Tkinter locale** identique sur le PC de chaque fondateur, sans domaine ni serveur public. Deux comptes nominatifs : e-mail + mot de passe (scrypt) + TOTP gratuit. Gmail configurable pour les notifications ; mot de passe d'application et PAT GitHub chiffrés localement (DPAPI Windows).
+  2. **État partagé** : un draft release GitHub. Un fondateur dépose l'ISO/le tag/la version/les notes, l'autre reçoit un e-mail, télécharge et vérifie le SHA-256, puis approuve. La publication de la release déclenche le workflow existant. Double validation **procédurale** : les deux fondateurs ont les droits Write et sont de confiance ; le journal et la release gardent la trace. Limite assumée : un fondateur peut contourner l'app via GitHub.
+  3. **Modes de publication** : `iso` (source extraite de l'ISO), `app` (tag/commit Git déjà poussé), `system` (correctif clavier signé).
+  4. **Clé de signature** : uniquement dans le secret GitHub `MILES_UPDATE_SIGNING_KEY` ; jamais dans l'app, le navigateur ou Git.
+  5. **Canal système volontairement étroit** : allowlist `/etc/default/keyboard`, `/etc/vconsole.conf`, `miles-keyboard.service` et son activation. Le helper root vérifie signature + SHA-256, applique avec sauvegarde et rollback, et n'accepte aucun script ni service arbitraire. L'installation reste confirmée par l'administrateur.
+  6. **Bootstrap** : le helper root n'est pas mis à jour par l'OTA ; le helper étendu doit être embarqué dans l'ISO 20261218. Une box installée avant cette ISO doit être réinstallée une fois pour activer le canal système. La 20261217 corrige déjà le clavier à l'installation.
+- **Alternatives écartées** : page web publique avec clé de signature dans le navigateur (faille), mot de passe partagé (pas de comptes nominatifs), double validation cryptographique par serveur (complexité disproportionnée pour deux fondateurs), canal système généraliste (surface root trop large).
+- **Conséquences** : la première box doit être réinstallée avec 20261218 pour recevoir les futurs correctifs système en ligne ; les mises à jour applicatives restent disponibles via GitHub Releases. Le helper système est un composant root à revoir indépendamment avant toute extension.
