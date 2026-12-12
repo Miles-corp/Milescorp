@@ -55,9 +55,25 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Lire le marqueur de la release
+        id: marker
+        env:
+          OTA_BODY: ${{ github.event.release.body }}
+        run: python3 scripts/parse_ota_marker.py
+
+      - name: Verifier le mode de publication
+        run: |
+          set -euo pipefail
+          if [ "${{ steps.marker.outputs.mode }}" = "system" ]; then
+            echo "::error::Le mode systeme n'est pas encore actif."
+            exit 1
+          fi
 
       - name: Telecharger l'ISO de la release
         id: iso
+        if: steps.marker.outputs.mode == 'iso'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_TAG: ${{ inputs.release_tag }}
@@ -90,6 +106,7 @@ jobs:
           echo "ISO : ${isos[0]} ($(stat -c%s "${isos[0]}") octets)"
 
       - name: Extraire le source de l'ISO
+        if: steps.marker.outputs.mode == 'iso'
         env:
           ISO_PATH: ${{ steps.iso.outputs.iso }}
         run: |
@@ -113,17 +130,42 @@ jobs:
           fi
           echo "Source extrait : $(du -sh src | cut -f1)"
 
+      - name: Extraire le source du tag Git
+        if: steps.marker.outputs.mode == 'app'
+        env:
+          REF: ${{ steps.marker.outputs.source_ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REF" ]; then
+            echo "::error::source_ref absent du marqueur."
+            exit 1
+          fi
+          git fetch --tags origin
+          git worktree add --detach "$RUNNER_TEMP/app-src" "$REF"
+          if [ ! -f "$RUNNER_TEMP/app-src/miles.py" ] || [ ! -f "$RUNNER_TEMP/app-src/app/version.py" ]; then
+            echo "::error::Source du tag incomplet."
+            exit 1
+          fi
+          echo "Source du tag : $REF"
+
       - name: Determiner et verifier la version
         id: version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_NOTES: ${{ inputs.notes }}
+          MARKER_VERSION: ${{ steps.marker.outputs.version }}
+          MODE: ${{ steps.marker.outputs.mode }}
         run: |
           set -euo pipefail
-          version="${INPUT_VERSION:-}"
+          version="${INPUT_VERSION:-${MARKER_VERSION:-}}"
+          if [ "${MODE:-iso}" = "app" ]; then
+            src="$RUNNER_TEMP/app-src"
+          else
+            src="src"
+          fi
           if [ -z "$version" ]; then
-            version="$(sed -n 's/^VERSION = "\([0-9][0-9.]*\)"/\1/p' src/app/version.py | head -n1)"
+            version="$(sed -n 's/^VERSION = "\([0-9][0-9.]*\)"/\1/p' "$src/app/version.py" | head -n1)"
           fi
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::Version invalide : '$version' (format X.Y.Z)."
@@ -145,6 +187,7 @@ jobs:
           notes="$(printf '%s' "$notes" | tr '\n' ' ')"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "notes=$notes" >> "$GITHUB_OUTPUT"
+          echo "src=$src" >> "$GITHUB_OUTPUT"
 
       - name: Construire et signer l'archive OTA
         env:
@@ -161,7 +204,7 @@ jobs:
           umask 077
           printf '%s\n' "$MILES_UPDATE_SIGNING_KEY" > "$key"
           python3 scripts/build_update.py \
-            --source src \
+            --source "${{ steps.version.outputs.src }}" \
             --version "$VERSION" \
             --notes "$NOTES" \
             --key "$key" \
