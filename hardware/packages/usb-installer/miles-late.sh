@@ -120,7 +120,27 @@ cat > /target/etc/vconsole.conf <<'VCONSOLE'
 KEYMAP=fr
 VCONSOLE
 chmod 644 /target/etc/vconsole.conf
-echo "clavier francais AZERTY configure pour le premier boot" >&3
+# Unite appliquee a CHAQUE boot, pas seulement au premier : si un paquet
+# ou un service reecrit la configuration, le clavier reste AZERTY.
+cat > /target/etc/systemd/system/miles-keyboard.service <<'KEYBOARD_UNIT'
+[Unit]
+Description=MILES - clavier francais AZERTY
+After=local-fs.target systemd-vconsole-setup.service
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'loadkeys fr 2>/dev/null || true; setupcon --force 2>/dev/null || true; localectl set-x11-keymap fr pc105 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target
+KEYBOARD_UNIT
+chmod 644 /target/etc/systemd/system/miles-keyboard.service
+mkdir -p /target/etc/systemd/system/multi-user.target.wants
+ln -sf /etc/systemd/system/miles-keyboard.service \
+    /target/etc/systemd/system/multi-user.target.wants/miles-keyboard.service
+echo "service miles-keyboard actif a chaque boot" >&3
 
 # 3. Activer miles-provision.service au 1er boot (symlink manuel)
 mkdir -p /target/etc/systemd/system/multi-user.target.wants

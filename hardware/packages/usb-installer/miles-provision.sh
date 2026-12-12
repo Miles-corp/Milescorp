@@ -316,6 +316,12 @@ if command -v setupcon >/dev/null 2>&1; then
 else
     log "console-setup absent : vconsole.conf assure le clavier console"
 fi
+# Unite installee par miles-late.sh : garantit le clavier a chaque boot.
+if [ -f /etc/systemd/system/miles-keyboard.service ]; then
+    systemctl daemon-reload >>"$LOG" 2>&1 || true
+    systemctl enable miles-keyboard.service >>"$LOG" 2>&1 || true
+    systemctl restart miles-keyboard.service >>"$LOG" 2>&1 || true
+fi
 
 install -d -m 0755 /etc/systemd/system/getty@tty1.service.d
 cat > /etc/systemd/system/getty@tty1.service.d/autologin.conf <<'EOF'
