@@ -20,16 +20,19 @@ double validation par les deux fondateurs.
 python admin/miles_admin.py
 ```
 
-Au premier lancement :
+Chaque fondateur installe l'application sur son propre PC.
 
-1. Créer les deux comptes nominatifs (e-mail + mot de passe + TOTP).
-2. Ajouter les deux secrets TOTP dans Google Authenticator ou Aegis.
-3. Ouvrir **Réglages** et saisir :
+Au premier lancement, sur chaque PC :
+
+1. Créer **ton** compte nominatif (ton e-mail + mot de passe + TOTP).
+2. Saisir l'e-mail du **second fondateur** (pour les notifications).
+3. Ajouter ton secret TOTP dans Google Authenticator ou Aegis.
+4. Ouvrir **Réglages** et saisir :
    - le dépôt GitHub ;
    - le PAT GitHub ;
    - l'adresse Gmail d'envoi ;
    - le mot de passe d'application Gmail ;
-   - l'e-mail du second fondateur.
+   - l'e-mail du second fondateur (modifiable).
 
 Les secrets locaux (PAT, mot de passe Gmail, secrets TOTP) sont chiffrés avec
 DPAPI Windows dans `%LOCALAPPDATA%\MilesAdmin`.

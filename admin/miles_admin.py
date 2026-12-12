@@ -527,7 +527,7 @@ class MilesAdmin(tk.Tk):
 
     def show_start(self) -> None:
         self.clear()
-        if len(self.accounts) < 2:
+        if len(self.accounts) < 1:
             SetupFrame(self.container, self)
         else:
             LoginFrame(self.container, self)
@@ -546,65 +546,68 @@ class SetupFrame(ttk.Frame):
         ttk.Label(
             self,
             text=(
-                "Cree deux comptes nominatifs. Chaque fondateur recevra un secret TOTP "
-                "a ajouter dans son application d'authentification."
+                "Cree ton compte nominatif sur ce PC. Le second fondateur fera de meme "
+                "sur le sien, avec son propre e-mail. Chaque compte recoit un secret TOTP."
             ),
             wraplength=900,
         ).pack(anchor="w", pady=(4, 12))
 
         form = ttk.Frame(self)
         form.pack(fill="x")
-        self.entries: list[dict[str, ttk.Entry]] = []
-        for index in (1, 2):
-            group = ttk.LabelFrame(form, text=f"Fondateur {index}", padding=10)
-            group.pack(fill="x", pady=6)
-            email = ttk.Entry(group)
-            password = ttk.Entry(group, show="*")
-            confirm = ttk.Entry(group, show="*")
-            ttk.Label(group, text="E-mail").grid(row=0, column=0, sticky="w")
-            email.grid(row=0, column=1, sticky="ew", padx=8)
-            ttk.Label(group, text="Mot de passe").grid(row=1, column=0, sticky="w")
-            password.grid(row=1, column=1, sticky="ew", padx=8)
-            ttk.Label(group, text="Confirmation").grid(row=2, column=0, sticky="w")
-            confirm.grid(row=2, column=1, sticky="ew", padx=8)
-            group.columnconfigure(1, weight=1)
-            self.entries.append({"email": email, "password": password, "confirm": confirm})
+        group = ttk.LabelFrame(form, text="Mon compte", padding=10)
+        group.pack(fill="x", pady=6)
+        self.email = ttk.Entry(group)
+        self.password = ttk.Entry(group, show="*")
+        self.confirm = ttk.Entry(group, show="*")
+        ttk.Label(group, text="E-mail").grid(row=0, column=0, sticky="w")
+        self.email.grid(row=0, column=1, sticky="ew", padx=8)
+        ttk.Label(group, text="Mot de passe").grid(row=1, column=0, sticky="w")
+        self.password.grid(row=1, column=1, sticky="ew", padx=8)
+        ttk.Label(group, text="Confirmation").grid(row=2, column=0, sticky="w")
+        self.confirm.grid(row=2, column=1, sticky="ew", padx=8)
+        group.columnconfigure(1, weight=1)
 
-        ttk.Button(self, text="Creer les deux comptes", command=self.create).pack(anchor="e", pady=12)
+        other = ttk.LabelFrame(form, text="Second fondateur", padding=10)
+        other.pack(fill="x", pady=6)
+        ttk.Label(other, text="E-mail du second fondateur").grid(row=0, column=0, sticky="w")
+        self.other_email = ttk.Entry(other)
+        self.other_email.grid(row=0, column=1, sticky="ew", padx=8)
+        other.columnconfigure(1, weight=1)
+
+        ttk.Button(self, text="Creer mon compte", command=self.create).pack(anchor="e", pady=12)
 
     def create(self) -> None:
-        values = []
-        for index, entry in enumerate(self.entries, start=1):
-            email = entry["email"].get().strip().lower()
-            password = entry["password"].get()
-            confirm = entry["confirm"].get()
-            if not email or "@" not in email:
-                messagebox.showerror("Comptes", f"E-mail invalide pour le fondateur {index}.")
-                return
-            if len(password) < 12:
-                messagebox.showerror("Comptes", "Le mot de passe doit contenir au moins 12 caracteres.")
-                return
-            if password != confirm:
-                messagebox.showerror("Comptes", f"Les mots de passe du fondateur {index} ne correspondent pas.")
-                return
-            values.append((email, password))
-        if values[0][0] == values[1][0]:
-            messagebox.showerror("Comptes", "Les deux comptes doivent avoir des e-mails differents.")
+        email = self.email.get().strip().lower()
+        password = self.password.get()
+        confirm = self.confirm.get()
+        other_email = self.other_email.get().strip().lower()
+        if not email or "@" not in email:
+            messagebox.showerror("Compte", "E-mail invalide.")
             return
-        accounts = [create_account(email, password) for email, password in values]
-        save_accounts(accounts)
-        secrets_text = []
-        for account in accounts:
-            secret = unprotect(account["totp"]).decode("ascii")
-            secrets_text.append(f"{account['email']}\n  secret : {secret}\n  URI : {otpauth_uri(account['email'], secret)}")
-        audit(values[0][0], "setup.accounts", "deux comptes crees")
+        if len(password) < 12:
+            messagebox.showerror("Compte", "Le mot de passe doit contenir au moins 12 caracteres.")
+            return
+        if password != confirm:
+            messagebox.showerror("Compte", "Les mots de passe ne correspondent pas.")
+            return
+        if not other_email or "@" not in other_email or other_email == email:
+            messagebox.showerror("Compte", "E-mail du second fondateur invalide ou identique.")
+            return
+        account = create_account(email, password)
+        save_accounts([account])
+        config = load_config()
+        config["notify_to"] = other_email
+        save_config(config)
+        secret = unprotect(account["totp"]).decode("ascii")
+        audit(email, "setup.account", "compte cree")
         messagebox.showinfo(
-            "Comptes crees",
-            "Ajoute ces deux secrets dans Google Authenticator ou Aegis :\n\n"
-            + "\n\n".join(secrets_text)
-            + "\n\nIls ne seront plus affiches ensuite.",
+            "Compte cree",
+            "Ajoute ce secret dans Google Authenticator ou Aegis :\n\n"
+            f"{secret}\n\nURI :\n{otpauth_uri(email, secret)}\n\n"
+            "Il ne sera plus affiche ensuite.",
         )
         self.app.accounts = load_accounts()
+        self.app.config_data = load_config()
         self.app.show_start()
 
 
