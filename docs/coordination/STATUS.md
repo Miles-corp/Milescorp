@@ -414,3 +414,13 @@ Aucun blocage à ce jour.
 - **WiFi** : helper root 4 verbes (socket `root:miles-wifi 0660`, `SO_PEERCRED`), PSK en keyfile `0600`, jamais en argv ; routes `/wifi/*` admin+CSRF ; page `/reseau` ; `psk`/`passphrase` expurgés de l'audit ; 10 tests OK.
 - **Incident** : disque C: plein (0 o) → VHD WSL en lecture seule → build interrompu. Nettoyé (ISO live abandonnée, caches, artefacts) ; 4,9 Go libres.
 - **Reste à faire** : test réel de la clé (contrôle d'intégrité du disque), test du helper WiFi sur la box, TLS avant exposition du formulaire hors réseau de confiance.
+
+## Spécification agents d’appareils — 2026-12-13 (Agent A)
+
+- **Tâche** : `TASK-DEV-074` — spécification V1 Android + Windows, sans code de production.
+- **Choix utilisateur** : Android 16 minimum + Windows 11 minimum ; commandes accessibles à distance via HTTPS ; catégories initiales URL, lancement d’applications autorisées et notifications ; voix push-to-talk, cloud possible avec consentement.
+- **Document** : `docs/specs/DEVICE_AGENTS_V1.md` (DRAFT à relire avant implémentation).
+- **Parcours initial** : « ouvre Bing sur mon téléphone » → agent Android appairé ouvre l’app Bing si installée, sinon le navigateur par défaut, sur appareil déjà déverrouillé.
+- **Garde-fous** : aucune levée du verrouillage, shell/PowerShell arbitraire, frappe injectée, privilège administrateur persistant ou micro toujours ouvert ; capacités séparées par appareil et révocables.
+- **Architecture proposée** : agents natifs Android/Windows en session utilisateur, connexion sortante TLS à la box, jeton par appareil (Android Keystore/Windows DPAPI), action typée contrôlée par le Companion ; validation de l’API dédiée et du Basic Auth tunnel à réaliser avant développement.
+- **État** : spécification rédigée ; implémentation non commencée, en attente de validation utilisateur et de la sélection des apps autorisées.
