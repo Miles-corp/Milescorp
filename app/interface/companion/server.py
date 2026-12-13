@@ -399,6 +399,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Le visiteur a saisi le code de la box (cookie HMAC non forgeable)."""
         return pairing.gate_cookie_matches(self._cookie(COOKIE_GATE), pairing.get_identity())
 
+    def _client_is_loopback(self) -> bool:
+        """Le premier compte ne peut être créé que depuis la box elle-même."""
+        if not self.client_address:
+            return False
+        raw = str(self.client_address[0])
+        if raw.startswith("::ffff:"):
+            raw = raw[7:]
+        try:
+            return ipaddress.ip_address(raw).is_loopback
+        except ValueError:
+            return False
+
     def _device(self) -> Optional[dict[str, Any]]:
         """Appareil appairé par QR code, s'il est encore autorisé."""
         if self._device_loaded:
@@ -776,6 +788,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _serve_shared_asset(self, path: str) -> None:
         relative = path[len("/assets/"):]
         target = _safe_join(ASSETS_DIR, relative)
+        if target is None or not target.is_file():
+            # Le build Vite copie aussi les images et le film dans dist/assets.
+            target = _safe_join(DIST_DIR / "assets", relative)
         if target is None or not target.is_file() or target.suffix.lower() not in MIME:
             self._error(404, "Ressource introuvable.")
             return
@@ -951,6 +966,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     "required": not self._gate_ok(),
                     "box_name": identity.get("name"),
                     "box_id": identity.get("box_id"),
+                },
+            )
+            return
+
+        if suffix == "auth/bootstrap":
+            accounts = auth.list_accounts()
+            self._send_json(
+                200,
+                {
+                    "needs_admin": not accounts,
+                    "can_bootstrap": not accounts and self._client_is_loopback(),
                 },
             )
             return
@@ -1229,6 +1255,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             # Le POST /pair reste ouvert : il exige déjà le jeton complet du QR
             # (32 octets, comparaison à temps constant), plus fort que le code.
             self._send_json(403, {"error": "Code de la box requis.", "gate": True})
+            return
+
+        if suffix == "auth/bootstrap":
+            self._post_bootstrap()
             return
 
         if suffix == "auth/login":
@@ -1574,6 +1604,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(401, {"error": "Identifiant ou mot de passe incorrect."})
             return
         auth.clear_login_failures(username, ip)
+        audit.log_event("auth.login", account=account, outcome="ok")
+        self._start_session(account)
+
+    def _post_bootstrap(self) -> None:
+        """Créer le premier administrateur, uniquement depuis la box."""
+        if auth.list_accounts():
+            self._send_json(409, {"error": "Un compte existe déjà sur cette box."})
+            return
+        if not self._client_is_loopback():
+            self._send_json(
+                403,
+                {
+                    "error": "Le premier compte doit être créé sur la box elle-même "
+                    "(127.0.0.1)."
+                },
+            )
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        username = str(data.get("username") or "").strip()
+        password = str(data.get("password") or "")
+        try:
+            account = auth.create_account(username, password, role="admin")
+        except auth.AuthError as exc:
+            audit.log_event("auth.bootstrap", target=username, outcome="refus")
+            self._send_json(400, {"error": str(exc)})
+            return
+        audit.log_event("auth.bootstrap", account=account, outcome="ok")
+        self._start_session(account)
+
+    def _start_session(self, account: dict[str, Any]) -> None:
+        ip = self.client_address[0] if self.client_address else ""
         token, csrf, expires = auth.create_session(
             account["id"],
             ip=ip,
@@ -1587,7 +1650,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             int(expires - _now()),
             "; Secure" if secure else "",
         )
-        audit.log_event("auth.login", account=account, outcome="ok")
         self._send_body(
             _json_dumps(
                 {
