@@ -858,14 +858,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     # -------------------------------------------------------------- setup
     def _serve_setup(self) -> None:
-        if not _is_loopback(self.client_address[0]):
-            self._error(403, "La connexion d'un fournisseur se fait sur la box (127.0.0.1).")
+        if not self._setup_is_direct_loopback():
+            self._error(
+                403,
+                "La connexion d'un fournisseur se fait directement sur la box "
+                "(127.0.0.1), pas via un tunnel ou un proxy.",
+            )
             return
         self._send_body(
             self._render_setup(self._new_setup_token(), "").encode("utf-8"),
             200,
             "text/html; charset=utf-8",
         )
+
+    def _setup_is_direct_loopback(self) -> bool:
+        """Les secrets fournisseur ne sont acceptés que sur une connexion directe.
+
+        Un reverse-proxy local (ngrok, par exemple) apparaît dans
+        ``client_address`` comme 127.0.0.1. Les en-têtes Forwarded/X-Forwarded
+        signalent que le navigateur d'origine n'est pas le navigateur local
+        de la box. Cette vérification protège GET /setup et POST /setup même
+        si la policy du tunnel est absente ou mal configurée.
+        """
+        if not self.client_address or not _is_loopback(str(self.client_address[0])):
+            return False
+        proxy_headers = (
+            "Forwarded",
+            "X-Forwarded-For",
+            "X-Forwarded-Host",
+            "X-Forwarded-Proto",
+            "X-Original-Host",
+        )
+        return not any((self.headers.get(name) or "").strip() for name in proxy_headers)
 
     def _new_setup_token(self) -> str:
         token = secrets.token_urlsafe(32)
@@ -891,8 +915,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         )
 
     def _post_setup(self) -> None:
-        if not _is_loopback(self.client_address[0]):
-            self._error(403, "La connexion d'un fournisseur se fait sur la box (127.0.0.1).")
+        if not self._setup_is_direct_loopback():
+            self._error(
+                403,
+                "La connexion d'un fournisseur se fait directement sur la box "
+                "(127.0.0.1), pas via un tunnel ou un proxy.",
+            )
             return
         if not self._origin_ok():
             self._error(403, "Origine refusée.")
