@@ -424,3 +424,14 @@ Aucun blocage à ce jour.
 - **Garde-fous** : aucune levée du verrouillage, shell/PowerShell arbitraire, frappe injectée, privilège administrateur persistant ou micro toujours ouvert ; capacités séparées par appareil et révocables.
 - **Architecture proposée** : agents natifs Android/Windows en session utilisateur, connexion sortante TLS à la box, jeton par appareil (Android Keystore/Windows DPAPI), action typée contrôlée par le Companion ; validation de l’API dédiée et du Basic Auth tunnel à réaliser avant développement.
 - **État** : spécification rédigée ; implémentation non commencée, en attente de validation utilisateur et de la sélection des apps autorisées.
+- **Choix utilisateur confirmés** : agent Android + agent Windows ; minimum Android 16 / Windows 11 ; commandes à distance via HTTPS ; catégories URL, lancement d’apps autorisées et notifications ; voix push-to-talk, cloud possible.
+- **Sécurité** : l’écran verrouillé n’est jamais contourné ; aucun shell arbitraire, injection clavier ou micro toujours actif. Actions initiales proposées : Bing (app si installée, sinon navigateur), notifications. À valider avec le document avant création de la tâche d’implémentation.
+
+## Accès distant HTTPS à la box — 2026-12-13 (Agent A)
+
+- Box `192.168.1.142` ; tunnel ngrok `stool-prowess-poet.ngrok-free.dev`, service `miles-tunnel` actif et configuré avec Basic Auth au niveau du tunnel.
+- Vérification externe : sans Basic Auth + `ngrok-skip-browser-warning` → **401** ; Basic Auth valide → gate Companion **200** (`required=true`), page du Companion **200**.
+- Le forfait ngrok gratuit affiche un interstitiel « Visit Site » sur chaque nouveau navigateur ; c’est l’avertissement anti-abus ngrok, pas une erreur TLS. Après acceptation, le parcours est : Basic Auth → code de porte → login box.
+- Parcours tunnel Playwright : film non muet (`audioBytes > 0`), routes principales chargées ; 401 `/me` pré-login et 503 missions/mémoire sans fournisseur MILES attendus ; aucune erreur JavaScript.
+- PWA sur tunnel après acceptation de l’interstitiel : manifeste `standalone`, service worker **activated**. Le prompt d’installation réel n’a pas été accepté en headless.
+- Le PC Windows ne résout pas `miles.local` et le fichier hosts n’a pas été modifié faute de droits élevés ; le tunnel HTTPS fonctionne. Aucun mot de passe ni jeton n’est inscrit dans ce document.
