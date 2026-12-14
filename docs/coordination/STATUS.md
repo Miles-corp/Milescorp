@@ -459,6 +459,13 @@ Aucun blocage à ce jour.
 - **Caméra** : objectif déclaré « surveillance », détection de mouvement, clips locaux 3 jours modifiables, vision possible depuis l’app/tunnel, indicateur LED caméra + indicateur site. La caméra/micro restent désactivés ; clarifier zone surveillée, autres personnes, identification consentie ou détection seule, partage/accès, audio, rétention, et acceptabilité que le relais ngrok transporte le flux.
 - **Tâches** : `TASK-DEV-075` DONE ; `TASK-DEV-076` DONE (setup direct-loopback, tunnel 403) ; `TASK-DEV-077` IN_PROGRESS (catalogue/abonnement MILES Cloud) ; `TASK-DEV-078` BLOCKED (privacy vidéo à préciser).
 
+## Référencement du site public — 2026-12-14 (Agent A)
+
+- Demande utilisateur : qu'une recherche web « miles », « milescorp » ou « miles box » présente le site Miles.
+- Site `miles-companion-site`, commits `0d615b7` et `f638a24` poussés et déployés sur Netlify : canonical/og:url, données structurées JSON-LD (Organization Milescorp, WebSite, SoftwareApplication) autorisées par hash CSP, `sitemap.xml`, `robots.txt` avec Sitemap, mention « Milescorp » en pied de page, clé IndexNow.
+- Vérifié en ligne : page 200 avec JSON-LD et canonical, `sitemap.xml` 200, clé IndexNow 200, en-tête CSP contenant le hash. IndexNow a accepté les URL `/` (202) et `/connexion` (200).
+- Limite : l'indexation et le classement Google ne sont pas garantis ; une validation dans Google Search Console (compte utilisateur) et, à terme, un nom de domaine seraient nécessaires pour un résultat fiable sur ces mots.
+
 ## Préparation OTA système A/B — 2026-12-13 (Agent A)
 
 - **Choix reçu** : OTA du système complet avec slots A/B ; l’artefact est téléchargé et vérifié en arrière-plan, puis l’administrateur confirme l’écriture du slot inactif et le redémarrage. Pas d’installation ni redémarrage automatique.
