@@ -568,3 +568,15 @@ tion et les règles de collaboration.
   5. Données et secrets spécifiques à une box demeurent sur la partition persistante ; aucune sauvegarde, identité ou clé privée n’est intégrée aux images/artefacts communs.
 - **Sources techniques** : documentation amont RAUC, sections Integration/GRUB, `system.conf` et Using/Marking a Boot as Successful or Failed (`https://rauc.readthedocs.io/en/latest/integration.html`, `https://rauc.readthedocs.io/en/latest/using.html`).
 - **Conséquences / limites** : le GRUB amont documente une tentative par slot activé. La configuration de la même ESP pour BIOS et UEFI, le partitionnement Debian Installer et le rollback devront être prouvés en QEMU avant de livrer l’ISO. La box physique reste inchangée.
+
+## DEC-045 — Miles ISO Drop : dépôt privé des ISO entre fondateurs
+
+- **Date** : 2026-12-14
+- **Décidé par** : Agent A, à la demande de l'utilisateur
+- **Contexte** : l'utilisateur veut un petit logiciel avec icône sur le bureau, partagé avec son collègue, pour glisser une ISO, la vérifier et la rendre disponible facilement. L'ancienne application à deux fondateurs avec TOTP/Gmail (DEC-041) reste annulée ; les ISO contiennent l'identité et le hash administrateur de la box.
+- **Décisions** :
+  1. Outil Windows Tkinter léger `tools/miles_iso_drop.py` : glisser-déposer (tkinterdnd2) ou sélection de fichier, calcul SHA-256, lecture ISO 9660 interne, contrôle preseed/payload/version/installation A-B/RAUC.
+  2. Envoi de l'ISO et de son empreinte `.sha256` dans la release `isos` d'un dépôt GitHub **privé** partagé entre les deux fondateurs.
+  3. Tout dépôt non privé est refusé explicitement avant envoi ; le jeton GitHub est saisi masqué et stocké chiffré par DPAPI Windows localement ; aucune clé de signature OTA n'est stockée.
+  4. Raccourci bureau « Miles ISO Drop » avec icône dédiée ; le collègue installe Python + `tkinterdnd2` et configure son propre jeton sur le dépôt privé.
+- **Limites** : aucun dépôt privé ni jeton n'a été créé/testé en réel ; l'envoi GitHub reste à valider par l'utilisateur. L'outil ne remplace pas un canal OTA ni la distribution officielle.

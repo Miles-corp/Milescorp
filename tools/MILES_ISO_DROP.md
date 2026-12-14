@@ -1,0 +1,59 @@
+# Miles ISO Drop — glisser, vérifier, envoyer une ISO
+
+Petit outil Windows pour les fondateurs : déposer une ISO MILES, la vérifier
+localement, puis l'envoyer dans un **dépôt GitHub privé** partagé avec ton
+collègue.
+
+## Ce que fait l'outil
+
+1. Glisser-déposer (ou parcourir) une ISO.
+2. Calcule son SHA-256.
+3. Vérifie sa structure : `preseed.cfg`, payload MILES (`miles.py`, version),
+   présence de l'installation A/B et du certificat RAUC.
+4. Envoie l'ISO et son empreinte `.sha256` dans la release `isos` d'un dépôt
+   GitHub **privé**.
+
+## Sécurité
+
+- L'ISO contient l'identité d'appairage et le hash administrateur de la box :
+  **ne jamais la publier**.
+- L'outil **refuse tout dépôt public** (vérification de l'attribut `private`
+  via l'API GitHub avant l'envoi).
+- Le jeton GitHub est chiffré localement par **DPAPI Windows** dans
+  `%LOCALAPPDATA%\MilesIsoDrop\config.json`. Il n'est jamais affiché, jamais
+  journalisé, jamais commité.
+- Aucune clé de signature OTA n'est stockée par l'outil.
+
+## Installation (une fois par PC)
+
+1. Windows 11 avec Python 3.12 (Tkinter inclus).
+2. Installer la dépendance de glisser-déposer :
+
+```powershell
+python -m pip install -r tools/requirements-iso-drop.txt
+```
+
+3. Créer un dépôt GitHub **privé** (par exemple `Miles-corp/miles-iso-private`)
+   et y inviter ton collègue.
+4. Sur github.com → Settings → Developer settings → Fine-grained tokens :
+   créer un jeton limité à ce dépôt privé avec **Contents: Read and write**.
+5. Lancer `python tools/miles_iso_drop.py` (ou le raccourci bureau
+   « Miles ISO Drop »). Coller le dépôt et le jeton dans les réglages, puis
+   **Enregistrer les réglages**.
+
+## Utilisation
+
+1. Glisser l'ISO sur la zone (ou cliquer pour choisir le fichier).
+2. Lire le verdict : **OK — ISO complète** (SHA-256, version, A/B).
+3. Cliquer **Envoyer l'ISO au dépôt privé**. Ton collègue la retrouve dans
+   l'onglet Releases du dépôt privé (tag `isos`).
+
+Le raccourci existant sur ce PC pointe vers `tools/miles_iso_drop.py` avec
+l'icône `tools/miles-iso-drop.ico`.
+
+## Tests
+
+```powershell
+python -m unittest tests.test_miles_iso_drop -v
+python tools/miles_iso_drop.py --check releases/<iso>.iso
+```
