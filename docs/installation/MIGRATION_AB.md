@@ -51,22 +51,25 @@ arbitrage de temps et de taille, pas une donnée unique.
 Sur la box, en tant que `miles`, sans afficher de secret :
 
 ```bash
-sudo tar -C / -czf /tmp/miles-backup.tar.gz \
-  opt/Milescorp/data \
-  opt/Milescorp/.env \
-  home/miles/.ssh \
-  etc/miles-tunnel
-sudo chmod 600 /tmp/miles-backup.tar.gz
-sha256sum /tmp/miles-backup.tar.gz
+sudo bash scripts/box_backup.sh --out /tmp/miles-backup \
+  --age age1...   # facultatif : chiffrement direct vers une clé age publique
 ```
 
-Transférer l'archive hors de la box par un canal chiffré, puis chiffrer le
-fichier au repos (par exemple avec `age` ou `gpg`). Ne jamais la déposer dans
-le dépôt Git, un espace public ou un journal de CI.
+Le script `scripts/box_backup.sh` archive uniquement les chemins listés en
+section 3, produit une archive `0600` et son empreinte SHA-256, et supprime le
+clair après chiffrement réussi. Sans outil de chiffrement disponible, copier
+l'archive par un canal chiffré puis la chiffrer au repos (ou utiliser `--gpg`).
 
-Test de restauration : extraire l'archive dans un répertoire temporaire sur une
-machine de test et vérifier la présence et la lisibilité des fichiers attendus,
-sans démarrer de service avec ces secrets.
+Test de restauration sur une cible jetable :
+
+```bash
+bash scripts/box_restore.sh --archive backup.tar.gz --root /tmp/restauration-test
+```
+
+`scripts/box_restore.sh` vérifie l'empreinte, refuse tout chemin hors des quatre
+chemins autorisés, refuse d'écraser sans `--force` et remet les modes sensibles
+(`.env` 0600, `.ssh` 0700). Ne jamais déposer la sauvegarde dans le dépôt Git,
+un espace public ou un journal de CI.
 
 ## 5. Installation
 
