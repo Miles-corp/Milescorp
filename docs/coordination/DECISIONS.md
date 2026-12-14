@@ -538,3 +538,33 @@ tion et les règles de collaboration.
 - **Alternatives écartées** : page web publique avec clé de signature dans le navigateur (faille), mot de passe partagé (pas de comptes nominatifs), double validation cryptographique par serveur (complexité disproportionnée pour deux fondateurs), canal système généraliste (surface root trop large).
 - **Conséquences** : la première box doit être réinstallée avec 20261218 pour recevoir les futurs correctifs système en ligne ; les mises à jour applicatives restent disponibles via GitHub Releases. Le helper système est un composant root à revoir indépendamment avant toute extension.
 - **Statut** : ANNULEE le 2026-12-12 — abandon de l'app admin et du canal système en ligne ; la distribution des ISO reste manuelle, l'ISO 20261217 (correctif clavier) reste le livrable.
+
+## DEC-043 — Préparer les mises à jour complètes A/B de MILES à distance
+
+- **Date** : 2026-12-13
+- **Décidé par** : utilisateur ; retranscrit par Agent A
+- **Contexte** : l’utilisateur veut continuer à administrer/configurer MILES depuis un autre accès Internet et recevoir à l’avenir des mises à jour du système complet « comme un nouvel OS de téléphone ». La box physique fonctionne actuellement avec une seule partition racine ext4 ; le canal OTA signé existant ne met à jour que l’application et quelques fichiers système expressément autorisés.
+- **Décisions validées** :
+  1. Cible : un mécanisme d’images système complètes à slots **A/B**, permettant de télécharger une version dans le slot inactif, de basculer au redémarrage, de vérifier la santé puis de revenir au slot précédent si le démarrage échoue.
+  2. Politique : la box vérifie et télécharge/prépare la mise à jour en arrière-plan, mais **un administrateur confirme l’installation et le redémarrage** ; aucun redémarrage système silencieux ou installation automatique.
+  3. La préparation/publication doit être accessible depuis un réseau externe sans exposer de port entrant sur la box ; la box récupère des artefacts versionnés via HTTPS, avec manifeste et signature cryptographique vérifiés localement.
+  4. Ne pas convertir à distance la partition actuelle. L’activation de l’A/B demandera une migration/réinstallation initiale depuis une ISO compatible, avec sauvegarde vérifiée des données et configuration puis test de restauration.
+  5. Conserver l’OTA applicative actuelle séparée et ne pas la confondre avec l’OTA du système complet ; les changements en cours du canal système limité au clavier restent hors périmètre A/B.
+  6. La nouvelle ISO doit conserver la compatibilité **BIOS legacy et UEFI**, comme l’ISO actuelle ; les deux modes doivent être testés avant de livrer l’image.
+  7. Pour la migration de la box existante, l’utilisateur souhaite **préserver** les comptes Companion, l’appairage/identité, la configuration du tunnel et Ollama/Qwen3 par sauvegarde chiffrée et restauration vérifiée. Aucune sauvegarde/restauration ni migration physique n’est encore réalisée.
+- **Alternatives écartées** : mise à niveau in-place de Debian à distance (risque d’interrompre le seul système démarrable) ; prétendre qu’un rollback de l’application équivaut à un rollback de l’OS ; réécrire le partitionnement de la box de production par SSH.
+- **Conséquences / limites** : l’installation actuelle n’est pas A/B et ne peut pas offrir cette garantie. Les spécifications et tests en machine virtuelle doivent précéder toute production d’ISO. Le mécanisme de boot, les tailles des slots, la conservation de `/boot` par slot, la migration des données et la restauration doivent être validés en BIOS et UEFI. Jusqu’à la migration, seule l’administration via l’interface/tunnel et l’OTA applicative restent disponibles ; aucun changement de partition de la box physique n’est autorisé par cette décision.
+
+## DEC-044 — RAUC + GRUB pour le prototype OTA A/B PC
+
+- **Date** : 2026-12-13
+- **Décidé par** : Agent A (choix d’implémentation pour `TASK-DEV-079`)
+- **Contexte** : le choix utilisateur impose deux slots, BIOS legacy + UEFI, bundles signés et rollback sans écriture sur le slot actif.
+- **Décisions** :
+  1. Utiliser **RAUC** pour vérifier/installer les bundles et gérer l’état A/B ; backend **GRUB** avec `grubenv` sur l’ESP partagée, en dehors des racines remplaçables.
+  2. Définir deux slots ext4 racine (kernel/initramfs inclus dans chaque slot), une ESP partagée, la partition BIOS-GRUB et une partition de données indépendante. RAUC cible les slots par `PARTLABEL`, jamais par nom de disque énuméré.
+  3. Télécharger et vérifier un bundle signé avant confirmation ; l’installation de bundle et la sélection du slot sont séparées du redémarrage, qui demeure confirmé par l’administrateur.
+  4. Le service de santé MILES marque le slot `good` seulement après démarrage des services requis ; un échec détecté dans systemd marque le slot `bad` et déclenche un redémarrage vers l’ancien slot. Les échecs avant systemd nécessitent un watchdog matériel/firmware ou une remise sous tension ; cette limite doit être testée et documentée.
+  5. Données et secrets spécifiques à une box demeurent sur la partition persistante ; aucune sauvegarde, identité ou clé privée n’est intégrée aux images/artefacts communs.
+- **Sources techniques** : documentation amont RAUC, sections Integration/GRUB, `system.conf` et Using/Marking a Boot as Successful or Failed (`https://rauc.readthedocs.io/en/latest/integration.html`, `https://rauc.readthedocs.io/en/latest/using.html`).
+- **Conséquences / limites** : le GRUB amont documente une tentative par slot activé. La configuration de la même ESP pour BIOS et UEFI, le partitionnement Debian Installer et le rollback devront être prouvés en QEMU avant de livrer l’ISO. La box physique reste inchangée.
