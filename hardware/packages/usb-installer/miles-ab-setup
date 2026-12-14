@@ -145,6 +145,22 @@ systemctl enable rauc.service
 systemctl start rauc.service || log "ATTENTION : démarrage rauc.service en échec"
 rauc status mark-good rootfs.0 || rauc status mark-good booted || log "ATTENTION : marquage RAUC initial différé"
 
+# Contrôleur de mise à jour A/B : socket local, téléchargement signé, slot
+# inactif, redémarrage confirmé par un administrateur.
+install -d -m 0755 /etc/miles-ab-update
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-ab-update.json \
+    /etc/miles-ab-update/config.json
+install -o root -g root -m 0755 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-ab-controller \
+    /usr/local/libexec/miles-ab-controller
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-ab-controller.service \
+    /etc/systemd/system/miles-ab-controller.service
+systemctl daemon-reload
+systemctl enable miles-ab-controller.service
+systemctl start miles-ab-controller.service || log "ATTENTION : démarrage du contrôleur A/B en échec"
+
 # Seed B from A once. A partially completed earlier run is resumable only when
 # its marker exists; unknown non-empty contents are refused.
 umount /mnt/miles-slot-b 2>/dev/null || true
