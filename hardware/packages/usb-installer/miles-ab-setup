@@ -1,0 +1,190 @@
+#!/bin/bash
+# Bootstrap A/B lancé au premier démarrage. Il ne repartitionne pas le disque:
+# l'installateur Debian crée déjà les slots et les données persistantes.
+set -euo pipefail
+
+DATA=/var/lib/miles-data
+MARK="$DATA/system/miles-ab-configured"
+EFI=/boot/efi
+MOUNT_B=/mnt/miles-root-b
+GRUB_DIR="$EFI/EFI/MILES/grub"
+GRUBENV="$GRUB_DIR/grubenv"
+
+log() { logger -t miles-ab-setup -- "$*"; }
+fail() { log "ERREUR: $*"; exit 1; }
+
+if [[ -f "$MARK" ]]; then
+    log "A/B déjà initialisé"
+    exit 0
+fi
+
+ROOT_DEV="$(findmnt -nro SOURCE /)"
+[[ -b "$ROOT_DEV" ]] || fail "racine active non identifiée"
+ROOT_NUM="$(lsblk -nro PARTN "$ROOT_DEV" | head -n1)"
+[[ "$ROOT_NUM" == "4" ]] || fail "partition racine inattendue (attendu GPT p4)"
+PKNAME="$(lsblk -nro PKNAME "$ROOT_DEV" | head -n1)"
+[[ -n "$PKNAME" ]] || fail "disque parent introuvable"
+DISK="/dev/$PKNAME"
+ROOT_B="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 5 {print $1; exit}')"
+DATA_DEV="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 6 {print $1; exit}')"
+EFI_DEV="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 1 {print $1; exit}')"
+[[ -b "$ROOT_B" && -b "$DATA_DEV" && -b "$EFI_DEV" ]] || fail "partitions A/B/données/EFI incomplètes"
+[[ "$(blkid -s TYPE -o value "$ROOT_DEV")" == "ext4" ]] || fail "slot A n'est pas ext4"
+[[ "$(blkid -s TYPE -o value "$ROOT_B")" == "ext4" ]] || fail "slot B n'est pas ext4"
+[[ "$(blkid -s TYPE -o value "$DATA_DEV")" == "ext4" ]] || fail "partition de données n'est pas ext4"
+[[ "$(blkid -s TYPE -o value "$EFI_DEV")" == "vfat" ]] || fail "ESP n'est pas FAT"
+mountpoint -q "$DATA" || fail "partition persistante non montée"
+mountpoint -q "$EFI" || fail "ESP non montée"
+command -v sgdisk >/dev/null || fail "sgdisk absent"
+command -v grub-install >/dev/null || fail "grub-install absent"
+command -v rauc >/dev/null || fail "RAUC absent"
+# Debian 13 nomme les noyaux avec leur version ; GRUB et le clonage utilisent
+# des noms stables.
+if [[ ! -e /boot/vmlinuz ]]; then
+    kernel="$(ls -1 /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n1 || true)"
+    [[ -n "$kernel" ]] || fail "aucun noyau trouvé dans /boot"
+    ln -s "$(basename "$kernel")" /boot/vmlinuz
+fi
+if [[ ! -e /boot/initrd.img ]]; then
+    initrd="$(ls -1 /boot/initrd.img-* 2>/dev/null | sort -V | tail -n1 || true)"
+    [[ -n "$initrd" ]] || fail "aucun initrd trouvé dans /boot"
+    ln -s "$(basename "$initrd")" /boot/initrd.img
+fi
+[[ -s /boot/vmlinuz && -s /boot/initrd.img ]] || fail "noyau/initramfs de slot A absents"
+[[ -s /opt/Milescorp/hardware/packages/updates/rauc-cert.pem ]] || fail "certificat public RAUC absent"
+
+# Étiquettes GPT stables: elles ne changent pas lorsque RAUC remplace un
+# système ext4 complet et évitent de supposer un nom /dev/sdX.
+sgdisk \
+    --change-name=1:MILES_EFI \
+    --change-name=4:MILES_ROOT_A \
+    --change-name=5:MILES_ROOT_B \
+    --change-name=6:MILES_DATA \
+    "$DISK" >/dev/null
+partprobe "$DISK" 2>/dev/null || true
+udevadm settle
+
+# Images RAUC génériques: / est monté avec root=PARTLABEL par GRUB; les
+# systèmes A/B partagent uniquement les données utilisateur et l'ESP.
+FSTAB_TMP="$(mktemp /etc/fstab.miles.XXXXXX)"
+awk '
+    $0 ~ /^[[:space:]]*#/ || NF < 2 { print; next }
+    $2 == "/" { next }
+    $2 == "/boot/efi" { print "PARTLABEL=MILES_EFI /boot/efi vfat defaults 0 1"; next }
+    $2 == "/var/lib/miles-data" { print "PARTLABEL=MILES_DATA /var/lib/miles-data ext4 defaults,noatime 0 2"; next }
+    $2 == "/mnt/miles-slot-b" { next }
+    { print }
+' /etc/fstab > "$FSTAB_TMP"
+grep -q ' /boot/efi ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_EFI /boot/efi vfat defaults 0 1' >> "$FSTAB_TMP"
+grep -q ' /var/lib/miles-data ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_DATA /var/lib/miles-data ext4 defaults,noatime 0 2' >> "$FSTAB_TMP"
+install -o root -g root -m 0644 "$FSTAB_TMP" /etc/fstab
+rm -f "$FSTAB_TMP"
+
+# Conserver les chemins persistants de l'application et du tunnel.
+install -d -o root -g root -m 0755 "$DATA/system" "$DATA/rauc"
+install -d -o miles -g miles -m 0750 "$DATA/miles" "$DATA/miles/data" "$DATA/miles/ssh"
+install -d -o root -g miles-tunnel -m 0750 "$DATA/miles-tunnel"
+if [[ -d /opt/Milescorp/data && ! -L /opt/Milescorp/data ]]; then
+    rsync -aHAX --numeric-ids /opt/Milescorp/data/ "$DATA/miles/data/"
+fi
+if [[ -f /opt/Milescorp/.env && ! -L /opt/Milescorp/.env && ! -e "$DATA/miles/.env" ]]; then
+    install -o miles -g miles -m 0600 /opt/Milescorp/.env "$DATA/miles/.env"
+fi
+if [[ -d /home/miles/.ssh && ! -L /home/miles/.ssh ]]; then
+    rsync -aHAX --numeric-ids /home/miles/.ssh/ "$DATA/miles/ssh/"
+fi
+if [[ -d /etc/miles-tunnel && ! -L /etc/miles-tunnel ]]; then
+    rsync -aHAX --numeric-ids /etc/miles-tunnel/ "$DATA/miles-tunnel/"
+fi
+chown -R miles:miles "$DATA/miles"
+chmod 0600 "$DATA/miles/.env" 2>/dev/null || true
+chmod 0700 "$DATA/miles/ssh"
+if [[ ! -L /opt/Milescorp/data ]]; then
+    rm -rf /opt/Milescorp/data
+    ln -s "$DATA/miles/data" /opt/Milescorp/data
+fi
+if [[ ! -L /opt/Milescorp/.env ]]; then
+    rm -f /opt/Milescorp/.env
+    ln -s "$DATA/miles/.env" /opt/Milescorp/.env
+fi
+if [[ ! -L /home/miles/.ssh ]]; then
+    rm -rf /home/miles/.ssh
+    ln -s "$DATA/miles/ssh" /home/miles/.ssh
+    chown -h miles:miles /home/miles/.ssh
+fi
+if [[ ! -L /etc/miles-tunnel ]]; then
+    rm -rf /etc/miles-tunnel
+    ln -s "$DATA/miles-tunnel" /etc/miles-tunnel
+fi
+
+install -d -m 0755 /etc/rauc
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/updates/rauc-cert.pem /etc/rauc/keyring.pem
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-rauc-system.conf \
+    /etc/rauc/system.conf
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-system-version \
+    /etc/miles-system-version
+install -o root -g root -m 0755 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-ab-health \
+    /usr/local/libexec/miles-ab-health
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-ab-health.service \
+    /etc/systemd/system/miles-ab-health.service
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-rauc.service \
+    /etc/systemd/system/rauc.service
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-rauc-dbus.conf \
+    /usr/share/dbus-1/system.d/de.pengutronix.rauc.conf
+systemctl reload dbus.service 2>/dev/null || systemctl restart dbus.service 2>/dev/null || true
+systemctl daemon-reload
+systemctl enable miles-ab-health.service
+systemctl enable rauc.service
+systemctl start rauc.service || log "ATTENTION : démarrage rauc.service en échec"
+rauc status mark-good rootfs.0 || rauc status mark-good booted || log "ATTENTION : marquage RAUC initial différé"
+
+# Seed B from A once. A partially completed earlier run is resumable only when
+# its marker exists; unknown non-empty contents are refused.
+umount /mnt/miles-slot-b 2>/dev/null || true
+install -d -m 0755 "$MOUNT_B"
+mount "$ROOT_B" "$MOUNT_B"
+if [[ -f "$MOUNT_B/.miles-ab-seeded" ]]; then
+    log "slot B déjà cloné"
+else
+    if find "$MOUNT_B" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit | grep -q .; then
+        umount "$MOUNT_B"
+        fail "slot B non vide; copie refusée"
+    fi
+    rsync -aHAXx --numeric-ids --delete \
+        --exclude=/proc/*** --exclude=/sys/*** --exclude=/dev/*** \
+        --exclude=/run/*** --exclude=/tmp/*** --exclude=/mnt/*** \
+        --exclude=/media/*** --exclude=/boot/efi/*** \
+        / "$MOUNT_B/"
+    touch "$MOUNT_B/.miles-ab-seeded"
+fi
+sync
+umount "$MOUNT_B"
+
+# Both firmware modes use one config/environment on the shared ESP. BIOS
+# GRUB is installed in the GPT BIOS boot partition; UEFI has a removable
+# fallback loader as well as the normal MILES directory.
+install -d -m 0755 "$GRUB_DIR"
+grub-install --target=i386-pc --boot-directory="$EFI/EFI/MILES" --recheck "$DISK"
+if [[ -f /usr/lib/grub/x86_64-efi/modinfo.sh ]]; then
+    grub-install --target=x86_64-efi --efi-directory="$EFI" \
+        --boot-directory="$EFI/EFI/MILES" --bootloader-id=MILES \
+        --no-nvram --removable --recheck
+else
+    log "modules GRUB EFI absents (système BIOS) : installation UEFI ignorée"
+fi
+install -m 0644 /opt/Milescorp/hardware/packages/usb-installer/miles-ab-grub.cfg \
+    "$GRUB_DIR/grub.cfg"
+grub-script-check "$GRUB_DIR/grub.cfg"
+grub-editenv "$GRUBENV" create
+grub-editenv "$GRUBENV" set ORDER="A B" A_OK=1 A_TRY=0 B_OK=1 B_TRY=0
+
+date -Is > "$MARK"
+chmod 0600 "$MARK"
+log "initialisation A/B terminée"
