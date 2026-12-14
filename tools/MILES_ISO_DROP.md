@@ -33,8 +33,7 @@ collègue.
 python -m pip install -r tools/requirements-iso-drop.txt
 ```
 
-3. Créer un dépôt GitHub **privé** (par exemple `Miles-corp/miles-iso-private`)
-   et y inviter ton collègue.
+3. Le dépôt privé **`Miles-corp/miles-iso-private`** est déjà créé avec la release `isos` ; y inviter ton collègue (Settings → Collaborators).
 4. Sur github.com → Settings → Developer settings → Fine-grained tokens :
    créer un jeton limité à ce dépôt privé avec **Contents: Read and write**.
 5. Lancer `python tools/miles_iso_drop.py` (ou le raccourci bureau
