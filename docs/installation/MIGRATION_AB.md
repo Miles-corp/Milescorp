@@ -98,6 +98,20 @@ Attendu : labels `MILES_EFI`, `MILES_ROOT_A`, `MILES_ROOT_B`, `MILES_DATA` ;
 services actifs ; `rauc status` indique le slot démarré comme sain ; GRUB et
 `grubenv` présents sur l'ESP.
 
+### Cas UEFI
+
+L'installation écrit aussi un chargeur amovible `\EFI\BOOT\BOOTX64.EFI`. Sur une
+machine UEFI qui possède déjà une entrée « debian » dans le firmware, sélectionner
+explicitement le chargeur MILES (menu de démarrage) ou créer une entrée dédiée :
+
+```bash
+sudo efibootmgr -c -d /dev/nvme0n1 -p 1 -L MILES -l '\EFI\MILES\grubx64.efi'
+sudo efibootmgr -v
+```
+
+La box M75q actuelle démarre en BIOS legacy : le code GRUB est réinstallé dans la
+partition BIOS-GRUB et cette étape UEFI ne la concerne pas.
+
 ## 7. Restauration des données
 
 Après installation, restaurer uniquement les fichiers listés en section 3 vers
