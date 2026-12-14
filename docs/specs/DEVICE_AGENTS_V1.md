@@ -1,9 +1,9 @@
 # Spécification V1 — agents d’appareils MILES
 
-- **État :** proposition à valider par l’utilisateur ; aucun agent d’appareil n’est encore implémenté.
+- **État :** périmètre V1 validé ; aucun agent d’appareil n’est encore implémenté.
 - **Auteur :** Agent A
 - **Date :** 2026-12-13
-- **Décisions utilisateur recueillies :** Android + Windows ; Android 16 minimum, Windows 11 minimum ; accès distant via le tunnel HTTPS ; permissions accordées par catégorie ; voix push-to-talk, fournisseur cloud autorisé après consentement.
+- **Décisions utilisateur recueillies :** Android + Windows ; Android 16 minimum, Windows 11 minimum ; accès distant via le tunnel HTTPS ; permissions accordées par catégorie ; voix push-to-talk, fournisseur cloud autorisé après consentement ; local Ollama/Qwen3 d’abord, cloud MILES optionnel pour les demandes complexes.
 
 ## 1. Objectif
 
@@ -21,6 +21,8 @@ L’agent Android ouvre l’application Bing si elle est installée ; sinon, il 
 | Windows | Windows 11 | Agent de zone de notification dans la session de l’utilisateur | Privilèges de l’utilisateur courant ; aucune élévation UAC permanente |
 
 Le PWA existant reste l’interface de contrôle. **Un PWA seul ne peut pas lancer une autre application sur un téléphone ni recevoir de façon fiable des commandes en arrière-plan** : l’agent natif est nécessaire.
+
+Le routeur IA utilise Ollama/Qwen3 localement pour les demandes simples et la préparation d’actions ; les demandes complexes peuvent utiliser MILES Cloud si le compte a un abonnement actif et si l’utilisateur a accepté le transfert du prompt. Le catalogue cible est extensible : Grok/xAI, Gemini, GPT/OpenAI, Claude/Anthropic et endpoints compatibles OpenAI après validation. Leur disponibilité effective dépend du registre d’adaptateurs et du plan (`docs/specs/AI_PROVIDER_ROUTING_V1.md`).
 
 ## 3. Parcours utilisateur
 
@@ -49,7 +51,8 @@ Chaque autorisation est **par compte, par appareil et par catégorie**, accordé
 - Aucun shell, PowerShell, ADB, clavier/souris virtuels, injection de frappe, exécution de code, élévation de privilèges, désactivation de protection ou contrôle générique d’écran.
 - L’IA ne choisit pas elle-même une permission et ne peut pas modifier la liste d’applications autorisées. Elle ne produit qu’un objet d’action structuré que le serveur valide.
 - Le navigateur/PWA n’accède jamais directement aux identifiants Basic Auth, clés de fournisseur, secrets ngrok ou jetons d’appareil.
-- Les clés IA restent sur la box ; le modèle distant reçoit le texte de la demande selon le fournisseur configuré, pas les secrets de la box.
+- En mode local/BYOK, les clés restent sur la box et le modèle distant reçoit le texte de la demande. En mode MILES Cloud géré, les clés fournisseurs de l’entreprise restent dans la passerelle ; les prompts choisis quittent la box après consentement.
+- L’ouverture de `/setup` via le tunnel reste interdite : Basic Auth ne protège pas de l’inspection du corps au terminateur TLS. Une saisie distante BYOK ne sera possible qu’après protocole E2E avec clé publique de box authentifiée hors bande, protection anti-rejeu et audit XSS ; détails dans `AI_PROVIDER_ROUTING_V1.md`.
 - Le tunnel HTTPS ngrok actuel ajoute Basic Auth ; la box exige ensuite son code de porte et le compte local. L’agent reçoit un jeton **propre à l’appareil**, révocable, stocké dans Android Keystore ou Windows DPAPI.
 - Le canal agent doit avoir un scope distinct et minimal : il ne réutilise ni cookie administrateur ni session de navigateur. Les requêtes signées/jetons sont limités à `next`, `ack`, présence et résultat d’action.
 - Journal d’audit sur la box : compte, appareil, catégorie, action normalisée, heure, résultat. Pas de mot de passe, clé, audio brut ou jeton dans le journal.
@@ -100,11 +103,12 @@ Pas de déploiement sur la box de production ni d’OTA avant tests de sécurit�
 - Les actions fonctionnent en Wi-Fi local et via le tunnel HTTPS depuis un réseau extérieur ; tunnel arrêté = message hors ligne sans basculement vers une cible inconnue.
 - Tests automatiques de validation/auth/rejeu/révocation et essais Android/Windows réels avant mise en production.
 
-## 10. À valider avant code
+## 10. Décisions confirmées et limites à garder
 
-1. Premier cas d’usage : app Bing si installée, sinon ouvrir `https://www.bing.com` dans le navigateur par défaut.
-2. La permission de catégorie, accordée explicitement au jumelage, peut-elle autoriser les seules actions de cette catégorie sans confirmation à chaque demande ? Les actions hors catégorie restent toujours refusées.
-3. Les commandes à l’appareil verrouillé restent en attente jusqu’au déverrouillage manuel, sans lancement caché.
-4. Android 16+ et Windows 11+ sont les planchers assumés ; les appareils plus anciens ne sont pas inclus au prototype.
-5. Pour la voix cloud, l’utilisateur choisira le fournisseur et verra un consentement distinct ; aucun audio n’est envoyé avant activation.
+1. Premier cas d’usage : ouvrir l’application Bing si installée, sinon `https://www.bing.com` dans le navigateur par défaut.
+2. Les catégories URL, apps autorisées et notifications sont accordées par appareil ; l’utilisateur peut les révoquer. Aucune action hors catégorie n’est acceptée.
+3. Android 16+ et Windows 11+ sont les planchers assumés ; agents natifs Android et Windows sont dans le périmètre.
+4. Les commandes ne contournent jamais le verrouillage : l’utilisateur déverrouille manuellement l’appareil.
+5. Voix push-to-talk ; un fournisseur cloud vocal ne reçoit pas d’audio avant activation et consentement explicites.
+6. Qwen3/Ollama est le premier routeur local ; MILES Cloud est optionnel pour le complexe. Les coûts, tiers et données transmises sont décrits dans `AI_PROVIDER_ROUTING_V1.md`.
 
