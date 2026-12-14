@@ -138,6 +138,10 @@ install -o root -g root -m 0644 \
 install -o root -g root -m 0644 \
     /opt/Milescorp/hardware/packages/usb-installer/miles-rauc-dbus.conf \
     /usr/share/dbus-1/system.d/de.pengutronix.rauc.conf
+# grubenv doit exister avant tout appel RAUC au backend GRUB.
+install -d -m 0755 "$GRUB_DIR"
+grub-editenv "$GRUBENV" create
+grub-editenv "$GRUBENV" set ORDER="A B" A_OK=1 A_TRY=0 B_OK=1 B_TRY=0
 systemctl reload dbus.service 2>/dev/null || systemctl restart dbus.service 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable miles-ab-health.service
@@ -170,8 +174,10 @@ if [[ -f "$MOUNT_B/.miles-ab-seeded" ]]; then
     log "slot B déjà cloné"
 else
     if find "$MOUNT_B" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit | grep -q .; then
+        log "contenu partiel détecté sur le slot B inactif : reformatage"
         umount "$MOUNT_B"
-        fail "slot B non vide; copie refusée"
+        mkfs.ext4 -F -q "$ROOT_B"
+        mount "$ROOT_B" "$MOUNT_B"
     fi
     rsync -aHAXx --numeric-ids --delete \
         --exclude=/proc/*** --exclude=/sys/*** --exclude=/dev/*** \
@@ -198,8 +204,6 @@ fi
 install -m 0644 /opt/Milescorp/hardware/packages/usb-installer/miles-ab-grub.cfg \
     "$GRUB_DIR/grub.cfg"
 grub-script-check "$GRUB_DIR/grub.cfg"
-grub-editenv "$GRUBENV" create
-grub-editenv "$GRUBENV" set ORDER="A B" A_OK=1 A_TRY=0 B_OK=1 B_TRY=0
 
 date -Is > "$MARK"
 chmod 0600 "$MARK"
