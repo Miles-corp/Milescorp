@@ -39,6 +39,7 @@ from typing import Any, Callable, Optional
 APP_NAME = "MilesIsoDrop"
 APP_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / APP_NAME
 CONFIG_PATH = APP_DIR / "config.json"
+DEFAULT_REPO = "Miles-corp/miles-iso-private"
 API = "https://api.github.com"
 UPLOADS = "uploads.github.com"
 RELEASE_TAG = "isos"
@@ -500,7 +501,7 @@ class IsoDropApp:
         settings = ttk.LabelFrame(main, text="Dépôt GitHub privé (partagé avec ton collègue)", padding=8)
         settings.pack(fill="x")
         ttk.Label(settings, text="Dépôt").grid(row=0, column=0, sticky="w")
-        self.repo_var = tk.StringVar(value=str(self.config.get("repo") or ""))
+        self.repo_var = tk.StringVar(value=str(self.config.get("repo") or DEFAULT_REPO))
         ttk.Entry(settings, textvariable=self.repo_var, width=36).grid(row=0, column=1, sticky="ew", padx=6)
         ttk.Label(settings, text="Jeton GitHub").grid(row=1, column=0, sticky="w", pady=4)
         self.token_var = tk.StringVar()
@@ -563,7 +564,7 @@ class IsoDropApp:
         self.send_button.configure(state="normal" if result.get("ok") else "disabled")
 
     def save_settings(self) -> None:
-        repo = self.repo_var.get().strip()
+        repo = self.repo_var.get().strip() or DEFAULT_REPO
         token = self.token_var.get().strip()
         config = dict(self.config)
         config["repo"] = repo
@@ -592,7 +593,7 @@ class IsoDropApp:
     def send(self) -> None:
         if not self.current or not self.current.get("ok"):
             return
-        repo = self.repo_var.get().strip()
+        repo = self.repo_var.get().strip() or DEFAULT_REPO
         token = self._token()
         if not repo or not token:
             self._show("Renseigne le dépôt privé et le jeton GitHub puis enregistre les réglages.")
