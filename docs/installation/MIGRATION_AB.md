@@ -1,0 +1,133 @@
+# Migration A/B d'une box MILES — procédure manuelle
+
+- **Auteur :** Agent A
+- **Date :** 2026-12-14
+- **Décisions :** `DEC-043`, `DEC-044`
+- **Spécification :** `docs/specs/SYSTEM_OTA_AB_V1.md`
+- **Statut :** procédure préparatoire. L'ISO candidate n'est **pas** encore
+  validée par une installation complète en VM. Aucune migration physique ne
+  doit être lancée avant cette validation.
+
+## 1. Pourquoi une intervention manuelle
+
+L'installation actuelle de la box possède une seule partition racine. Elle ne
+peut pas recevoir deux slots A/B par une simple mise à jour logicielle. Le
+premier passage A/B est donc une **réinstallation** depuis une ISO compatible,
+lancée localement au clavier (ou via un écran/console matérielle).
+
+Le tunnel HTTPS du Companion ne donne accès ni au firmware, ni au menu de
+démarrage, ni à l'installateur. **Aucune commande à distance ne peut réaliser
+cette migration.**
+
+## 2. Prérequis avant tout effacement
+
+1. Une sauvegarde **hors de la box**, chiffrée si elle contient des secrets
+   (`.env`, bases Companion, configuration de tunnel, clés SSH).
+2. Une vérification de cette sauvegarde : empreinte SHA-256 notée, et un test
+   de restauration sur une cible jetable.
+3. Une clé USB d'installation réécrite en mode DD et vérifiée par le contrôle
+   d'intégrité de l'ISO.
+4. Un accès physique à la box et la confirmation explicite de l'utilisateur
+   juste avant l'effacement.
+
+Sans ces quatre points, s'arrêter.
+
+## 3. Contenu à préserver
+
+| Donnée | Emplacement actuel |
+|---|---|
+| Comptes et sessions Companion | `/opt/Milescorp/data/companion.db` |
+| Identité et appairage | `/opt/Milescorp/data/box_identity.json` |
+| Configuration MILES | `/opt/Milescorp/.env` |
+| Clés SSH de la box | `/home/miles/.ssh` |
+| Configuration du tunnel | `/etc/miles-tunnel` |
+| Modèle Ollama, si conservé | volume Ollama de la box |
+
+Le modèle Ollama peut être retéléchargé plutôt que sauvegardé : c'est un
+arbitrage de temps et de taille, pas une donnée unique.
+
+## 4. Sauvegarde et vérification
+
+Sur la box, en tant que `miles`, sans afficher de secret :
+
+```bash
+sudo tar -C / -czf /tmp/miles-backup.tar.gz \
+  opt/Milescorp/data \
+  opt/Milescorp/.env \
+  home/miles/.ssh \
+  etc/miles-tunnel
+sudo chmod 600 /tmp/miles-backup.tar.gz
+sha256sum /tmp/miles-backup.tar.gz
+```
+
+Transférer l'archive hors de la box par un canal chiffré, puis chiffrer le
+fichier au repos (par exemple avec `age` ou `gpg`). Ne jamais la déposer dans
+le dépôt Git, un espace public ou un journal de CI.
+
+Test de restauration : extraire l'archive dans un répertoire temporaire sur une
+machine de test et vérifier la présence et la lisibilité des fichiers attendus,
+sans démarrer de service avec ces secrets.
+
+## 5. Installation
+
+1. Écrire l'ISO validée sur la clé USB (mode DD).
+2. Démarrer la box sur la clé (F12/F9/F8 selon le firmware) en BIOS ou UEFI.
+3. L'installateur partitionne automatiquement :
+   - ESP partagée,
+   - zone BIOS-GRUB,
+   - swap,
+   - deux racines ext4 de 28 Go (A et B),
+   - partition de données persistante.
+4. Ne rien toucher. Au premier démarrage, `miles-provision` initialise les
+   labels GPT, clone A vers B, installe GRUB (BIOS et UEFI) et active RAUC.
+5. Après redémarrage, vérifier (voir section 6).
+
+## 6. Contrôles après installation
+
+```bash
+lsblk -o NAME,PARTN,PARTLABEL,FSTYPE,MOUNTPOINTS
+findmnt /var/lib/miles-data
+cat /etc/fstab
+systemctl is-active miles miles-companion miles-ab-health
+systemctl --failed
+rauc status
+ls /boot/efi/EFI/MILES/grub/
+```
+
+Attendu : labels `MILES_EFI`, `MILES_ROOT_A`, `MILES_ROOT_B`, `MILES_DATA` ;
+services actifs ; `rauc status` indique le slot démarré comme sain ; GRUB et
+`grubenv` présents sur l'ESP.
+
+## 7. Restauration des données
+
+Après installation, restaurer uniquement les fichiers listés en section 3 vers
+la partition persistante, avec leurs permissions d'origine :
+
+- `companion.db` et `box_identity.json` dans `.../miles/data/`,
+- `.env` en `0600` appartenant à `miles`,
+- `.ssh` en `0700`,
+- configuration de tunnel avec son groupe d'origine.
+
+Ne pas restaurer d'anciens binaires : l'installation fournit déjà MILES.
+
+## 8. Si un démarrage échoue
+
+- Le slot précédent reste sélectionnable dans le menu GRUB.
+- `rauc status mark-bad` désactive le slot fautif ; `mark-active other`
+  rebascule sur l'autre slot.
+- Un échec avant l'initialisation de systemd nécessite une intervention
+  physique ou un nouveau démarrage sur la clé USB.
+
+## 9. Limites connues
+
+- Une seule tentative est configurée par activation de slot (comportement GRUB
+  de RAUC) ; un plantage franc nécessite parfois deux redémarrages.
+- Le chargeur d'amorçage n'est pas mis à jour par les bundles système.
+- L'OTA système signée n'est pas encore terminée : seules les fondations
+  (RAUC, GRUB A/B, slots, données persistantes) sont en place.
+
+## 10. Plan de reprise
+
+Conserver l'ISO validée et le SHA-256, la sauvegarde chiffrée et sa procédure de
+restauration. En cas de panne matérielle pendant la migration, la box peut être
+réinstallée depuis l'ISO puis restaurée depuis la sauvegarde.
