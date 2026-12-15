@@ -122,17 +122,32 @@ def booted_slot() -> str:
     return match.group(1) if match else "?"
 
 
+ALLOW_LOOPBACK = False
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "10.0.2.2"}
+
+
 def config() -> dict[str, str]:
+    global ALLOW_LOOPBACK
     data = read_json(CONFIG_PATH, {})
     url = str(data.get("manifest_url") or "")
+    ALLOW_LOOPBACK = bool(data.get("allow_loopback", False))
     check_url(url)
     if data.get("compatible") not in (None, COMPATIBLE):
         raise BadRequest("compatibilité de mise à jour invalide")
-    return {"manifest_url": url}
+    return {"manifest_url": url, "allow_loopback": ALLOW_LOOPBACK}
 
 
-def check_url(url: str) -> None:
+def check_url(url: str, allow_loopback: Any = None) -> None:
     parsed = urllib.parse.urlsplit(url)
+    permit_loop = ALLOW_LOOPBACK if allow_loopback is None else bool(allow_loopback)
+    if (
+        permit_loop
+        and parsed.scheme == "http"
+        and parsed.hostname in LOOPBACK_HOSTS
+        and not parsed.username
+        and not parsed.password
+    ):
+        return
     if (
         parsed.scheme != "https"
         or parsed.hostname not in ALLOWED_HOSTS

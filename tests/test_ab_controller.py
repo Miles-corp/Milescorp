@@ -74,5 +74,25 @@ class ManifestTest(unittest.TestCase):
             self.assertEqual(controller.installed_version(), "0.0.0")
 
 
+    def test_http_loopback_refuse_par_defaut(self) -> None:
+        controller.ALLOW_LOOPBACK = False
+        with self.assertRaises(controller.BadRequest):
+            controller.check_url("http://127.0.0.1:8089/bundle.raucb")
+
+    def test_http_loopback_accepte_en_mode_essai(self) -> None:
+        controller.ALLOW_LOOPBACK = True
+        try:
+            controller.check_url("http://127.0.0.1:8089/bundle.raucb")
+        finally:
+            controller.ALLOW_LOOPBACK = False
+
+    def test_loopback_ne_blanchit_pas_un_hote_externe(self) -> None:
+        controller.ALLOW_LOOPBACK = True
+        try:
+            with self.assertRaises(controller.BadRequest):
+                controller.check_url("http://example.com/bundle.raucb")
+        finally:
+            controller.ALLOW_LOOPBACK = False
+
 if __name__ == "__main__":
     unittest.main()
