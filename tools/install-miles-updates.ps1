@@ -1,0 +1,55 @@
+# Installe le raccourci bureau « Miles Updates » sur ce PC Windows.
+# Fonctionne dans le depot (tools\install-miles-updates.ps1) ou dans le paquet
+# autonome (fichiers cote a cote, avec « Installer Miles Updates.cmd »).
+$ErrorActionPreference = 'Stop'
+$here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$script = $null
+$icon = $null
+foreach ($candidate in @(
+    (Join-Path $here 'miles_updates_console.py'),
+    (Join-Path $here 'tools\miles_updates_console.py')
+)) {
+    if (Test-Path $candidate) { $script = (Resolve-Path $candidate).Path; break }
+}
+if (-not $script) { throw "Application introuvable (miles_updates_console.py)." }
+foreach ($candidate in @(
+    (Join-Path $here 'miles-iso-drop.ico'),
+    (Join-Path $here 'tools\miles-iso-drop.ico')
+)) {
+    if (Test-Path $candidate) { $icon = (Resolve-Path $candidate).Path; break }
+}
+
+$python = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
+if (-not $python) {
+    $candidates = @(
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python313\python.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\Python\Python311\python.exe')
+    ) + @(Get-ChildItem 'C:\Python3*\python.exe' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+    $python = $candidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+}
+if (-not $python) {
+    throw "Python 3.12 est requis. Installez-le depuis python.org (option « Add python.exe to PATH », Tkinter inclus), puis relancez ce programme."
+}
+$pyw = Join-Path (Split-Path -Parent $python) 'pythonw.exe'
+if (-not (Test-Path $pyw)) {
+    $pyw = $python
+}
+
+& $python -c "import tkinter, ctypes, json, urllib.request" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    throw "Cette installation de Python ne contient pas Tkinter. Reinstallez Python depuis python.org (Tkinter est inclus par defaut)."
+}
+
+$desktop = [Environment]::GetFolderPath('Desktop')
+$lnk = Join-Path $desktop 'Miles Updates.lnk'
+$ws = New-Object -ComObject WScript.Shell
+$sc = $ws.CreateShortcut($lnk)
+$sc.TargetPath = $pyw
+$sc.Arguments = '"' + $script + '"'
+$sc.WorkingDirectory = (Split-Path -Parent $script)
+if ($icon) { $sc.IconLocation = $icon }
+$sc.Description = 'Miles Updates - publier et approuver les mises a jour signees'
+$sc.Save()
+Write-Host "Raccourci cree : $lnk"
+Write-Host "Lancez « Miles Updates » sur le Bureau, collez votre jeton GitHub fine-grained puis Enregistrer."

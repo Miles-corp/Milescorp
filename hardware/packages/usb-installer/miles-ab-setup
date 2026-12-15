@@ -161,9 +161,16 @@ install -o root -g root -m 0755 \
 install -o root -g root -m 0644 \
     /opt/Milescorp/hardware/packages/usb-installer/miles-ab-controller.service \
     /etc/systemd/system/miles-ab-controller.service
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-ab-auto.service \
+    /etc/systemd/system/miles-ab-auto.service
+install -o root -g root -m 0644 \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-ab-auto.timer \
+    /etc/systemd/system/miles-ab-auto.timer
 systemctl daemon-reload
 systemctl enable miles-ab-controller.service
 systemctl start miles-ab-controller.service || log "ATTENTION : démarrage du contrôleur A/B en échec"
+systemctl enable --now miles-ab-auto.timer || log "ATTENTION : timer de mise à jour automatique en échec"
 
 # Seed B from A once. A partially completed earlier run is resumable only when
 # its marker exists; unknown non-empty contents are refused.

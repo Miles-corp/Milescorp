@@ -1,0 +1,48 @@
+MILES UPDATES 1.0 - a installer sur le PC de chaque fondateur
+==============================================================
+
+Miles Updates sert a envoyer un bundle de mise a jour signe dans le depot
+prive, puis a le faire approuver (ou refuser) par l'AUTRE fondateur avant
+publication du manifeste signe.
+
+1. PREREQUIS SUR CE PC
+   - Windows 11.
+   - Python 3.12 (ou plus recent) installe depuis https://www.python.org/downloads/
+     en cochant « Add python.exe to PATH ». Tkinter est inclus par defaut.
+   - Un compte GitHub ajoute comme collaborateur (invitation a accepter) sur :
+       https://github.com/Miles-corp/Milescorp            (role Write)
+       https://github.com/Miles-corp/miles-iso-private    (role Write)
+     Les invitations se trouvent dans la boite mail ou sur :
+       https://github.com/Miles-corp/Milescorp/invitations
+       https://github.com/Miles-corp/miles-iso-private/invitations
+
+2. INSTALLER
+   Double-cliquez sur « Installer Miles Updates.cmd » (ou clic droit sur
+   install-miles-updates.ps1 > Executer avec PowerShell).
+   Le raccourci « Miles Updates » apparait sur le Bureau.
+
+3. CREER SON JETON GITHUB (fine-grained)
+   https://github.com/settings/personal-access-tokens/new
+   - Repository access : uniquement
+       Miles-corp/Milescorp
+       Miles-corp/miles-iso-private
+   - Permissions :
+       Contents : Read and write
+       Actions  : Read and write
+       Metadata : Read-only (automatique)
+   - Copier le jeton (il ne sera plus affiche).
+
+4. UTILISER
+   Ouvrir « Miles Updates » sur le Bureau, coller le jeton dans le champ
+   « Jeton GitHub » puis cliquer « Enregistrer ».
+   Le jeton est chiffre localement par Windows (DPAPI) et n'est jamais affiche.
+
+   - Pour PROPOSER une mise a jour : choisir le bundle signe
+     (miles-ab-X.Y.Z.raucb), saisir des notes, cliquer
+     « Envoyer le bundle puis demander publication ».
+   - Pour APPROUVER ou REFUSER : la demande apparait dans
+     « Publications en attente d'approbation ». Selectionner la ligne puis
+     cliquer « Approuver » ou « Refuser ». Un e-mail GitHub peut aussi arriver.
+     Une fois approuvee, GitHub Actions signe et publie le manifeste.
+
+Aucune cle privee ni aucun jeton n'est contenu dans ce paquet.

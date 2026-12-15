@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import datetime
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -50,14 +51,26 @@ STATE_PATH = os.path.join(STATE_DIR, "state.json")
 LOCK_PATH = os.path.join(STATE_DIR, "update.lock")
 PUBLIC_KEY = "/etc/miles-update/update.pub"
 VERSION_FILE = "/etc/miles-system-version"
+DEFAULT_TOKEN_FILE = "/etc/miles-ab-update/github.token"
 COMPATIBLE = "miles-x86_64-ab-v1"
 MAX_MESSAGE = 4096
 MAX_MANIFEST = 64 * 1024
 MAX_BUNDLE = 3 * 1024 * 1024 * 1024
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+ASSET_RE = re.compile(r"^[A-Za-z0-9_.+-]+$")
+REPO_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$")
+
+
+def valid_repo(value: str) -> bool:
+    if not REPO_RE.fullmatch(value):
+        return False
+    owner, name = value.split("/", 1)
+    return ".." not in (owner, name) and not owner.endswith(".") and not name.endswith(".") and not name.endswith(".git")
+TAG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 ALLOWED_HOSTS = {
     "github.com",
+    "api.github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
 }
@@ -126,7 +139,7 @@ ALLOW_LOOPBACK = False
 LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "10.0.2.2"}
 
 
-def config() -> dict[str, str]:
+def config() -> dict[str, Any]:
     global ALLOW_LOOPBACK
     data = read_json(CONFIG_PATH, {})
     url = str(data.get("manifest_url") or "")
@@ -134,7 +147,16 @@ def config() -> dict[str, str]:
     check_url(url)
     if data.get("compatible") not in (None, COMPATIBLE):
         raise BadRequest("compatibilité de mise à jour invalide")
-    return {"manifest_url": url, "allow_loopback": ALLOW_LOOPBACK}
+    hour = str(data.get("auto_reboot_hour") or "03:00")
+    if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", hour):
+        hour = "03:00"
+    return {
+        "manifest_url": url,
+        "allow_loopback": ALLOW_LOOPBACK,
+        "auto_update": bool(data.get("auto_update", False)),
+        "auto_reboot_hour": hour,
+        "github_token_file": str(data.get("github_token_file") or DEFAULT_TOKEN_FILE),
+    }
 
 
 def check_url(url: str, allow_loopback: Any = None) -> None:
@@ -162,7 +184,13 @@ def check_url(url: str, allow_loopback: Any = None) -> None:
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         check_url(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        new_request = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_request is not None:
+            old_host = urllib.parse.urlsplit(req.full_url).hostname
+            new_host = urllib.parse.urlsplit(newurl).hostname
+            if old_host != new_host:
+                new_request.remove_header("Authorization")
+        return new_request
 
 
 OPENER = urllib.request.build_opener(SafeRedirect())
@@ -256,15 +284,24 @@ def validate_manifest(data: Any, installed: str) -> dict[str, Any]:
         raise BadRequest("empreinte invalide")
     if type(size) is not int or size <= 0 or size > MAX_BUNDLE:
         raise BadRequest("taille invalide")
-    check_url(url)
-    return {
+    result: dict[str, Any] = {
         "version": version,
         "sha256": digest,
         "size": size,
-        "bundle_url": url,
         "notes": str(data.get("notes") or "")[:2000],
         "created_at": str(data.get("created_at") or "")[:64],
     }
+    repo = str(data.get("bundle_repo") or "")
+    tag = str(data.get("bundle_tag") or "bundles")
+    asset = str(data.get("bundle_asset") or "")
+    if repo or asset:
+        if not valid_repo(repo) or not TAG_RE.fullmatch(tag) or not ASSET_RE.fullmatch(asset):
+            raise BadRequest("source privée du bundle invalide")
+        result.update({"source": "github", "bundle_repo": repo, "bundle_tag": tag, "bundle_asset": asset})
+    else:
+        check_url(url)
+        result.update({"source": "url", "bundle_url": url})
+    return result
 
 
 def fetch_manifest() -> dict[str, Any]:
@@ -306,6 +343,65 @@ def rauc_info(path: str) -> tuple[str, str]:
     return compatible.group(1).strip(), version.group(1).strip()
 
 
+def read_github_token(path: str) -> str:
+    try:
+        value = Path(path).read_text(encoding="ascii").strip()
+    except OSError:
+        return ""
+    return value if value and "\n" not in value and " " not in value else ""
+
+
+def resolve_bundle_request(manifest: dict[str, Any]) -> urllib.request.Request:
+    if manifest.get("source") == "github":
+        token = read_github_token(config()["github_token_file"])
+        if not token:
+            raise CommandFailed("jeton GitHub de la box absent pour le dépôt privé")
+        api_url = (
+            "https://api.github.com/repos/%s/releases/tags/%s"
+            % (manifest["bundle_repo"], manifest["bundle_tag"])
+        )
+        check_url(api_url)
+        api_request = urllib.request.Request(
+            api_url,
+            headers={
+                "User-Agent": "MILES-AB/1",
+                "Accept": "application/vnd.github+json",
+                "Authorization": "Bearer " + token,
+            },
+        )
+        try:
+            with OPENER.open(api_request, timeout=30) as response:
+                check_url(response.geturl())
+                data = json.loads(response.read(1024 * 1024).decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            raise CommandFailed("lecture de la release privée impossible") from exc
+        assets = data.get("assets") if isinstance(data, dict) else None
+        if not isinstance(assets, list):
+            raise CommandFailed("release privée illisible")
+        target = next(
+            (item for item in assets if isinstance(item, dict) and item.get("name") == manifest["bundle_asset"]),
+            None,
+        )
+        if target is None:
+            raise BadRequest("bundle absent du dépôt privé")
+        if int(target.get("size") or -1) != manifest["size"]:
+            raise BadRequest("taille du bundle privé incohérente")
+        asset_url = str(target.get("url") or "")
+        check_url(asset_url)
+        return urllib.request.Request(
+            asset_url,
+            headers={
+                "User-Agent": "MILES-AB/1",
+                "Accept": "application/octet-stream",
+                "Authorization": "Bearer " + token,
+            },
+        )
+    return urllib.request.Request(
+        manifest["bundle_url"],
+        headers={"User-Agent": "MILES-AB/1", "Accept": "application/octet-stream"},
+    )
+
+
 def download_bundle(manifest: dict[str, Any]) -> dict[str, Any]:
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
     destination = bundle_path(manifest["version"])
@@ -320,10 +416,7 @@ def download_bundle(manifest: dict[str, Any]) -> dict[str, Any]:
     size = 0
     try:
         os.fchmod(descriptor, 0o600)
-        request = urllib.request.Request(
-            manifest["bundle_url"],
-            headers={"User-Agent": "MILES-AB/1", "Accept": "application/octet-stream"},
-        )
+        request = resolve_bundle_request(manifest)
         with os.fdopen(descriptor, "wb") as output, OPENER.open(request, timeout=120) as response:
             check_url(response.geturl())
             while True:
@@ -469,6 +562,120 @@ def schedule_reboot() -> dict[str, Any]:
     return public_state(state)
 
 
+def schedule_at(hour_text: str) -> None:
+    hour, minute = (int(part) for part in hour_text.split(":", 1))
+    current = datetime.datetime.now()
+    target = current.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if target <= current + datetime.timedelta(minutes=1):
+        target += datetime.timedelta(days=1)
+    when = target.strftime("%Y-%m-%d %H:%M:%S")
+    try:
+        result = subprocess.run(
+            [
+                "/usr/bin/systemd-run",
+                "--unit=miles-ab-auto-reboot",
+                "--on-calendar=" + when,
+                "/usr/bin/systemctl",
+                "reboot",
+            ],
+            capture_output=True,
+            timeout=15,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CommandFailed("planification du redémarrage impossible") from exc
+    if result.returncode != 0:
+        raise CommandFailed("planification du redémarrage refusée")
+
+
+def reboot_timer_active() -> bool:
+    try:
+        result = subprocess.run(
+            ["/usr/bin/systemctl", "is-active", "--quiet", "miles-ab-auto-reboot.timer"],
+            timeout=10,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def auto_once() -> int:
+    try:
+        cfg = config()
+    except BadRequest as exc:
+        log("configuration: " + str(exc))
+        return 1
+    if not cfg.get("auto_update"):
+        log("mise à jour automatique désactivée")
+        return 0
+    try:
+        with Lock():
+            state = read_state()
+            pending = state.get("pending")
+            if isinstance(pending, dict):
+                if str(pending.get("version") or "") == installed_version():
+                    state["pending"] = None
+                    state["downloaded"] = None
+                    state["last_result"] = {
+                        "action": "auto",
+                        "version": installed_version(),
+                        "outcome": "updated",
+                    }
+                    write_state(state)
+                elif reboot_timer_active():
+                    log("mise à jour déjà installée en attente du redémarrage planifié")
+                    return 0
+                else:
+                    schedule_at(cfg["auto_reboot_hour"])
+                    log("redémarrage du créneau planifié reprogrammé à " + cfg["auto_reboot_hour"])
+                    return 0
+            try:
+                manifest = fetch_manifest()
+            except BadRequest as exc:
+                if "plus récente" in str(exc):
+                    log("système à jour")
+                    return 0
+                raise
+            state["available"] = {
+                key: manifest[key] for key in ("version", "sha256", "size", "notes", "created_at")
+            }
+            state["checked_at"] = now()
+            write_state(state)
+            log("téléchargement de la version " + manifest["version"])
+            download_bundle(manifest)
+            state["downloaded"] = {
+                "version": manifest["version"],
+                "path": bundle_path(manifest["version"]),
+            }
+            write_state(state)
+            apply()
+            try:
+                schedule_at(cfg["auto_reboot_hour"])
+            except CommandFailed:
+                state = read_state()
+                state["last_result"] = {
+                    "action": "auto",
+                    "version": manifest["version"],
+                    "outcome": "reboot_schedule_failed",
+                }
+                write_state(state)
+                raise
+            state = read_state()
+            state["last_result"] = {
+                "action": "auto",
+                "version": manifest["version"],
+                "outcome": "installed_reboot_planned",
+                "at": cfg["auto_reboot_hour"],
+            }
+            write_state(state)
+            log("version %s installée ; redémarrage planifié à %s" % (manifest["version"], cfg["auto_reboot_hour"]))
+            return 0
+    except (BadRequest, CommandFailed) as exc:
+        log("auto: " + str(exc)[:200])
+        return 1
+
+
 class Lock:
     def __enter__(self) -> "Lock":
         os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
@@ -575,6 +782,8 @@ def serve(miles_uid: int, update_gid: int) -> int:
 
 
 def main() -> int:
+    if "--auto-once" in sys.argv:
+        return auto_once()
     try:
         miles_uid = pwd.getpwnam("miles").pw_uid
         update_gid = grp.getgrnam("miles-update").gr_gid

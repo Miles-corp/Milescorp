@@ -94,5 +94,186 @@ class ManifestTest(unittest.TestCase):
         finally:
             controller.ALLOW_LOOPBACK = False
 
+    def test_manifeste_source_privee_accepte(self) -> None:
+        data = dict(GOOD)
+        data.pop("bundle_url")
+        data.update(
+            bundle_repo="Miles-corp/miles-iso-private",
+            bundle_tag="bundles",
+            bundle_asset="miles-ab-1.2.0.raucb",
+        )
+        result = controller.validate_manifest(data, "1.1.0")
+        self.assertEqual(result["source"], "github")
+        self.assertEqual(result["bundle_repo"], "Miles-corp/miles-iso-private")
+
+    def test_manifeste_source_privee_invalide_refusee(self) -> None:
+        data = dict(GOOD)
+        data.pop("bundle_url")
+        data.update(bundle_repo="../public", bundle_asset="x.raucb")
+        with self.assertRaises(controller.BadRequest):
+            controller.validate_manifest(data, "1.1.0")
+
+    def test_config_auto_et_heure_redemarrage(self) -> None:
+        fake = {
+            "manifest_url": "https://github.com/Miles-corp/Milescorp/releases/download/updates/ab-latest.json",
+            "compatible": "miles-x86_64-ab-v1",
+            "auto_update": True,
+            "auto_reboot_hour": "03:00",
+        }
+        with mock.patch.object(controller, "read_json", return_value=fake):
+            cfg = controller.config()
+        self.assertTrue(cfg["auto_update"])
+        self.assertEqual(cfg["auto_reboot_hour"], "03:00")
+        self.assertEqual(cfg["github_token_file"], controller.DEFAULT_TOKEN_FILE)
+
+    def test_config_heure_invalide_retombe_sur_defaut(self) -> None:
+        fake = {
+            "manifest_url": "https://github.com/Miles-corp/Milescorp/releases/download/updates/ab-latest.json",
+            "auto_reboot_hour": "25:99",
+        }
+        with mock.patch.object(controller, "read_json", return_value=fake):
+            cfg = controller.config()
+        self.assertEqual(cfg["auto_reboot_hour"], "03:00")
+
+    def test_valid_repo_refuse_traversee_et_suffixe_git(self) -> None:
+        self.assertTrue(controller.valid_repo("Miles-corp/miles-iso-private"))
+        for bad in ("../public", "a/..", "a/b.git", "a/b/", "a", ".a/b", "a/.b", "a/b c"):
+            self.assertFalse(controller.valid_repo(bad), bad)
+
+
+class DummyLock:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+
+class AutoTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cfg = {
+            "manifest_url": "https://github.com/Miles-corp/Milescorp/releases/download/updates/ab-latest.json",
+            "allow_loopback": False,
+            "auto_update": True,
+            "auto_reboot_hour": "03:00",
+            "github_token_file": controller.DEFAULT_TOKEN_FILE,
+        }
+        self.manifest = {
+            "version": "1.2.0",
+            "sha256": "a" * 64,
+            "size": 1024,
+            "notes": "test",
+            "created_at": "2026-12-15",
+            "source": "github",
+            "bundle_repo": "Miles-corp/miles-iso-private",
+            "bundle_tag": "bundles",
+            "bundle_asset": "miles-ab-1.2.0.raucb",
+        }
+
+    def test_auto_desactive(self) -> None:
+        cfg = dict(self.cfg, auto_update=False)
+        with mock.patch.object(controller, "config", return_value=cfg), mock.patch.object(
+            controller, "fetch_manifest", side_effect=AssertionError("ne doit pas verifier")
+        ):
+            self.assertEqual(controller.auto_once(), 0)
+
+    def test_auto_pending_deja_installe_efface_pending(self) -> None:
+        store = {
+            "pending": {"version": "1.2.0", "slot": "B"},
+            "downloaded": {"version": "1.2.0", "path": "/x"},
+        }
+        with mock.patch.object(controller, "config", return_value=self.cfg), mock.patch.object(
+            controller, "Lock", DummyLock
+        ), mock.patch.object(controller, "read_state", side_effect=lambda: dict(store)), mock.patch.object(
+            controller, "write_state", side_effect=lambda s: store.update(s)
+        ), mock.patch.object(controller, "installed_version", return_value="1.2.0"), mock.patch.object(
+            controller, "fetch_manifest", side_effect=controller.BadRequest("aucune version plus récente")
+        ):
+            self.assertEqual(controller.auto_once(), 0)
+        self.assertIsNone(store["pending"])
+        self.assertIsNone(store["downloaded"])
+        self.assertEqual(store["last_result"]["outcome"], "updated")
+
+    def test_auto_pending_sans_timer_replanifie(self) -> None:
+        store = {"pending": {"version": "1.2.0", "slot": "B"}}
+        with mock.patch.object(controller, "config", return_value=self.cfg), mock.patch.object(
+            controller, "Lock", DummyLock
+        ), mock.patch.object(controller, "read_state", side_effect=lambda: dict(store)), mock.patch.object(
+            controller, "installed_version", return_value="1.1.0"
+        ), mock.patch.object(controller, "reboot_timer_active", return_value=False), mock.patch.object(
+            controller, "schedule_at"
+        ) as schedule:
+            self.assertEqual(controller.auto_once(), 0)
+        schedule.assert_called_once_with("03:00")
+
+    def test_auto_pending_timer_actif_attend(self) -> None:
+        store = {"pending": {"version": "1.2.0", "slot": "B"}}
+        with mock.patch.object(controller, "config", return_value=self.cfg), mock.patch.object(
+            controller, "Lock", DummyLock
+        ), mock.patch.object(controller, "read_state", side_effect=lambda: dict(store)), mock.patch.object(
+            controller, "installed_version", return_value="1.1.0"
+        ), mock.patch.object(controller, "reboot_timer_active", return_value=True), mock.patch.object(
+            controller, "schedule_at", side_effect=AssertionError("ne doit pas replanifier")
+        ):
+            self.assertEqual(controller.auto_once(), 0)
+
+    def test_auto_flux_complet_installe_et_planifie(self) -> None:
+        store: dict = {}
+
+        def read_state() -> dict:
+            return dict(store)
+
+        def write_state(state: dict) -> None:
+            store.clear()
+            store.update(state)
+
+        def fake_apply() -> None:
+            current = dict(store)
+            current["pending"] = {"version": "1.2.0", "slot": "B"}
+            write_state(current)
+
+        with mock.patch.object(controller, "config", return_value=self.cfg), mock.patch.object(
+            controller, "Lock", DummyLock
+        ), mock.patch.object(controller, "read_state", side_effect=read_state), mock.patch.object(
+            controller, "write_state", side_effect=write_state
+        ), mock.patch.object(controller, "fetch_manifest", return_value=self.manifest), mock.patch.object(
+            controller, "download_bundle"
+        ) as download, mock.patch.object(controller, "apply", side_effect=fake_apply), mock.patch.object(
+            controller, "schedule_at"
+        ) as schedule:
+            self.assertEqual(controller.auto_once(), 0)
+        download.assert_called_once_with(self.manifest)
+        schedule.assert_called_once_with("03:00")
+        self.assertEqual(store["pending"]["version"], "1.2.0")
+        self.assertEqual(store["last_result"]["outcome"], "installed_reboot_planned")
+
+    def test_auto_echec_planification_laisse_pending_pour_reessai(self) -> None:
+        store: dict = {}
+
+        def read_state() -> dict:
+            return dict(store)
+
+        def write_state(state: dict) -> None:
+            store.clear()
+            store.update(state)
+
+        def fake_apply() -> None:
+            current = dict(store)
+            current["pending"] = {"version": "1.2.0", "slot": "B"}
+            write_state(current)
+
+        with mock.patch.object(controller, "config", return_value=self.cfg), mock.patch.object(
+            controller, "Lock", DummyLock
+        ), mock.patch.object(controller, "read_state", side_effect=read_state), mock.patch.object(
+            controller, "write_state", side_effect=write_state
+        ), mock.patch.object(controller, "fetch_manifest", return_value=self.manifest), mock.patch.object(
+            controller, "download_bundle"
+        ), mock.patch.object(controller, "apply", side_effect=fake_apply), mock.patch.object(
+            controller, "schedule_at", side_effect=controller.CommandFailed("refus")
+        ):
+            self.assertEqual(controller.auto_once(), 1)
+        self.assertEqual(store["pending"]["version"], "1.2.0")
+        self.assertEqual(store["last_result"]["outcome"], "reboot_schedule_failed")
+
 if __name__ == "__main__":
     unittest.main()

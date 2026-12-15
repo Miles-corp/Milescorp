@@ -1,0 +1,127 @@
+name: Publier une mise a jour A/B signee
+
+# Declenche par l'application Miles Updates apres depot du bundle RAUC signe
+# dans le depot prive Miles-corp/miles-iso-private (release `bundles`).
+# L'environnement protege `ota-production` exige l'approbation d'un second
+# fondateur (prevent_self_review) : sans elle, le manifeste signe n'est pas
+# publie et aucune box ne peut installer la mise a jour.
+#
+# Le bundle n'est pas copie dans ce depot public (stockage prive authentifie) :
+# le manifeste signe publie indique le depot, le tag et le nom de l'asset prives.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version systeme X.Y.Z"
+        required: true
+        type: string
+      asset_name:
+        description: "Nom de l'asset dans la release privee `bundles`"
+        required: true
+        type: string
+      sha256:
+        description: "SHA-256 du bundle RAUC"
+        required: true
+        type: string
+      size:
+        description: "Taille en octets du bundle"
+        required: true
+        type: string
+      notes:
+        description: "Notes affichees a l'administrateur"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ab-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: ota-production
+    timeout-minutes: 10
+    steps:
+      - name: Recuperer le depot
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Valider les entrees
+        env:
+          VERSION: ${{ inputs.version }}
+          ASSET: ${{ inputs.asset_name }}
+          SHA: ${{ inputs.sha256 }}
+          SIZE: ${{ inputs.size }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::Version invalide"; exit 1; }
+          printf '%s' "$ASSET" | grep -Eq '^[A-Za-z0-9_.+-]+$' || { echo "::error::Nom d'asset invalide"; exit 1; }
+          printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::SHA-256 invalide"; exit 1; }
+          printf '%s' "$SIZE" | grep -Eq '^[1-9][0-9]*$' || { echo "::error::Taille invalide"; exit 1; }
+          if [ "$ASSET" != "miles-ab-$VERSION.raucb" ]; then
+            echo "::error::L'asset doit s'appeler miles-ab-$VERSION.raucb"
+            exit 1
+          fi
+
+      - name: Construire et signer le manifeste A/B
+        env:
+          VERSION: ${{ inputs.version }}
+          ASSET: ${{ inputs.asset_name }}
+          SHA: ${{ inputs.sha256 }}
+          SIZE: ${{ inputs.size }}
+          NOTES: ${{ inputs.notes }}
+          MILES_UPDATE_SIGNING_KEY: ${{ secrets.MILES_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MILES_UPDATE_SIGNING_KEY:-}" ]; then
+            echo "::error::Secret MILES_UPDATE_SIGNING_KEY absent."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/update-signing-key.pem"
+          printf '%s\n' "$MILES_UPDATE_SIGNING_KEY" > "$key"
+          mkdir -p releases/updates
+          python3 - "$key" <<'PY'
+          import json, os, sys
+          from datetime import datetime, timezone
+          manifest = {
+              "kind": "system-ab",
+              "compatible": "miles-x86_64-ab-v1",
+              "version": os.environ["VERSION"],
+              "created_at": datetime.now(timezone.utc).isoformat(),
+              "sha256": os.environ["SHA"],
+              "size": int(os.environ["SIZE"]),
+              "bundle_repo": "Miles-corp/miles-iso-private",
+              "bundle_tag": "bundles",
+              "bundle_asset": os.environ["ASSET"],
+              "notes": os.environ.get("NOTES", "")[:2000],
+          }
+          path = "releases/updates/ab-latest.json"
+          with open(path, "w", encoding="utf-8") as fh:
+              json.dump(manifest, fh, ensure_ascii=False, indent=2)
+              fh.write("\n")
+          PY
+          openssl dgst -sha256 -sign "$key" -out releases/updates/ab-latest.json.sig releases/updates/ab-latest.json
+          openssl dgst -sha256 -verify hardware/packages/updates/update.pub \
+            -signature releases/updates/ab-latest.json.sig releases/updates/ab-latest.json
+          rm -f "$key"
+          cat releases/updates/ab-latest.json
+
+      - name: Publier le manifeste signe sur la release updates
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 scripts/publish_update.py --manifest ab-latest.json \
+            --asset ab-latest.json --asset ab-latest.json.sig
+          {
+            echo "### Mise a jour A/B ${{ inputs.version }} signee"
+            echo "- Bundle prive : Miles-corp/miles-iso-private (tag bundles), asset \`${{ inputs.asset_name }}\`"
+            echo "- Manifeste public : https://github.com/Miles-corp/Milescorp/releases/download/updates/ab-latest.json"
+          } >> "$GITHUB_STEP_SUMMARY"
