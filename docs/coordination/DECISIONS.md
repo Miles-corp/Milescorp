@@ -594,3 +594,17 @@ tion et les règles de collaboration.
   5. **Production/essai** : `allow_loopback` reste interdit par défaut ; URLs HTTPS limitées aux hôtes GitHub autorisés ; chemins de dépôt/tag/asset validés (pas de traversée).
 - **Alternatives écartées** : stockage des bundles dans le dépôt public (fuite du payload système), clé de signature sur les PC ou les box, approbation par mot de passe partagé/TOTP (abandonnée avec `DEC-041`), redémarrage immédiat non planifié.
 - **Conséquences / limites** : `iopjkl` doit accepter ses invitations GitHub dans les deux dépôts avant de pouvoir être ajouté comme reviewer de `ota-production` (l'API l'a ignoré tant que l'invitation reste en attente) et de créer un jeton fine-grained ; le jeton de lecture des box doit encore être créé et installé sur chaque box ; le circuit complet (workflow + mode auto) n'est pas encore testé en réel ni en VM avec cette version du contrôleur ; les mises à jour de modèles IA restent un canal séparé.
+
+## DEC-047 - Identité visuelle MILES : logo détouré et bibliothèque d'interface desktop
+
+- **Date** : 2026-12-15
+- **Décidé par** : Agent A, à la demande utilisateur (recadrage précis des bords arrondis du logo, interface plus moderne et animée)
+- **Contexte** : l'icône fournie aux deux fondateurs était un carré opaque avec coins sombres, et les deux outils Tkinter (`Miles Updates`, `Miles ISO Drop`) utilisaient les widgets `ttk` par défaut. L'utilisateur a demandé un logo correctement détouré et une interface moderne et animée, en gardant la même logique fonctionnelle.
+- **Décisions** :
+  1. **Logo** : la source opaque reste conservée dans `tools/assets/miles-logo-source.png`. `tools/build_miles_icons.py` recadre la tuile arrondie (boîte 236×236 centrée sur la tuile), applique un masque alpha arrondi anti-aliasé (rayon 54/236, suréchantillonnage ×4), place la tuile 240×240 centrée avec 8 px de marge transparente sur un canevas 256×256, puis exporte `tools/miles-iso-drop.ico` et `tools/assets/miles-logo.ico` (16→256) ainsi que les PNG 24→256. Pillow sert uniquement à la génération, jamais à l'exécution.
+  2. **Interface partagée** : `tools/miles_ui.py` (Tkinter stdlib uniquement) fournit le thème sombre néon, les cartes arrondies, boutons et champs avec transitions, barre de progression lissée, en-tête animé, navigation latérale avec badge, toasts glissants, journal et la coque `MilesShell`. Les couleurs reprennent le bleu/cyan du logo ; les animations utilisent des courbes ease-out cubiques/quintiques courtes.
+  3. **Threads** : les traitements réseau et calculs s'exécutent en arrière-plan et ne touchent jamais Tk directement ; ils publient des callbacks dans une file consommée sur le fil principal (`MilesShell.post`).
+  4. **Applications** : `Miles Updates` (vues Publier / Approbations / Réglages / Journal) et `Miles ISO Drop` (Envoyer une ISO / Réglages / Journal) partagent cette coque. Les raccourcis Bureau utilisent `tools/assets/miles-logo.ico`. Le paquet `Miles Updates a donner` inclut `miles_ui.py` et `assets\\`.
+- **Alternatives écartées** : conserver le logo carré opaque ; dépendre de CustomTkinter/PySide (dépendances externes non nécessaires) ; interface web locale (moins simple à distribuer qu'un script Tkinter).
+- **Conséquences / limites** : les animations restent en Canvas Tkinter (pas de flou natif ni d'alpha par widget) ; le rendu est vérifié par captures et tests de fumée sur ce poste Windows, sans test visuel automatisé multi-DPI. Le test de la fenêtre réelle confirme la barre de titre sombre (attribut DWM 20 = 1).
+

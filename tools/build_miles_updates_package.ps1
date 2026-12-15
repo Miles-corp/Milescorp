@@ -15,10 +15,17 @@ if (Test-Path $dest) {
 }
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
 Set-Content -Path (Join-Path $dest '.miles-updates-package') -Value 'Miles Updates package' -Encoding ascii
-foreach ($name in @('miles_updates_console.py', 'install-miles-updates.ps1', 'miles-iso-drop.ico')) {
+foreach ($name in @('miles_updates_console.py', 'miles_ui.py', 'install-miles-updates.ps1')) {
     Copy-Item -LiteralPath (Join-Path $here $name) -Destination (Join-Path $dest $name)
 }
 Copy-Item -Path (Join-Path $here 'miles-updates-package\*') -Destination $dest -Force
+$assets = Join-Path $dest 'assets'
+New-Item -ItemType Directory -Path $assets -Force | Out-Null
+foreach ($name in @('miles-logo.ico', 'miles-logo-256.png', 'miles-logo-128.png', 'miles-logo-64.png', 'miles-logo-48.png', 'miles-logo-32.png', 'miles-logo-24.png')) {
+    $sourceAsset = Join-Path $here "assets\$name"
+    if (-not (Test-Path -LiteralPath $sourceAsset)) { throw "Asset manquant : $sourceAsset (lancer tools/build_miles_icons.py)" }
+    Copy-Item -LiteralPath $sourceAsset -Destination (Join-Path $assets $name)
+}
 Write-Host "Paquet cree : $dest"
 if ($Zip) {
     $zipPath = $dest.TrimEnd('\') + '.zip'

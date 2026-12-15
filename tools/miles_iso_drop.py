@@ -46,6 +46,33 @@ RELEASE_TAG = "isos"
 VERSION_RE = re.compile(r'^\s*VERSION\s*=\s*"([^"]+)"', re.M)
 USER_AGENT = "miles-iso-drop/1.0"
 
+_TOOLS_DIR = Path(__file__).resolve().parent
+if str(_TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TOOLS_DIR))
+
+from miles_ui import (  # noqa: E402
+    ACCENT,
+    BG,
+    BG_CARD,
+    BG_FIELD,
+    BORDER,
+    DANGER,
+    SUCCESS,
+    TEXT,
+    TEXT_DIM,
+    TEXT_MUTED,
+    WARNING,
+    DropZone,
+    MilesShell,
+    NeonButton,
+    NeonEntry,
+    NeonProgress,
+    RoundedCard,
+    autowrap,
+    make_chip,
+    mix,
+)
+
 
 # --------------------------------------------------------------------------
 # Chiffrement local (DPAPI Windows)
@@ -448,76 +475,319 @@ def _human(size: int) -> str:
 class IsoDropApp:
     def __init__(self, root: Any) -> None:
         import tkinter as tk
-        from tkinter import ttk
 
         self.tk = tk
-        self.ttk = ttk
         self.current: Optional[dict[str, Any]] = None
         self.config = load_config()
         self.root = root
-        self.root.title("Miles ISO Drop")
-        self.root.geometry("760x600")
-        self.root.minsize(700, 560)
-        self._build()
+        self.repo_var = tk.StringVar(value=str(self.config.get("repo") or DEFAULT_REPO))
+        self.token_var = tk.StringVar()
 
-    def _build(self) -> None:
-        tk, ttk = self.tk, self.ttk
-        style = ttk.Style()
-        try:
-            style.theme_use("clam")
-        except tk.TclError:
-            pass
-        main = ttk.Frame(self.root, padding=16)
-        main.pack(fill="both", expand=True)
-
-        self.drop = tk.Label(
-            main,
-            text="Glissez une ISO MILES ici\nou cliquez pour choisir un fichier",
-            font=("Segoe UI", 13),
-            relief="groove",
-            borderwidth=2,
-            padx=16,
-            pady=34,
-            cursor="hand2",
+        self.shell = MilesShell(
+            root,
+            window_title="Miles ISO Drop — envoi privé des ISO MILES",
+            app_name="MILES",
+            tagline="ISO Drop",
+            width=1140,
+            height=760,
+            min_width=1020,
+            min_height=700,
         )
-        self.drop.pack(fill="x")
-        self.drop.bind("<Button-1>", lambda _e: self.browse())
+        self.theme = self.shell.theme
+        self._build_shell_views()
+        self._apply_connection_status()
+        self.shell.show_view("send", animate=False)
+
+    # -- Vues ---------------------------------------------------------------
+
+    def _build_shell_views(self) -> None:
+        shell = self.shell
+        shell.add_view(
+            "send",
+            "Envoyer une ISO",
+            "iso",
+            "Envoyer une ISO",
+            "Vérifiez une image MILES puis déposez-la dans le dépôt privé partagé.",
+            self._build_send_view,
+        )
+        shell.add_view(
+            "settings",
+            "Réglages",
+            "settings",
+            "Réglages",
+            "Dépôt GitHub privé et jeton d’envoi chiffré localement.",
+            self._build_settings_view,
+        )
+        shell.add_view(
+            "journal",
+            "Journal",
+            "log",
+            "Journal",
+            "Historique des actions de cette session.",
+            shell.build_log_view,
+        )
+
+    def _build_send_view(self, frame: Any) -> None:
+        tk = self.tk
+        theme = self.theme
+        outer = tk.Frame(frame, bg=BG)
+        outer.pack(fill="both", expand=True, padx=24, pady=(18, 22))
+        outer.grid_columnconfigure(0, weight=5, uniform="send")
+        outer.grid_columnconfigure(1, weight=3, uniform="send")
+
+        left = RoundedCard(outer, pad=22, radius=18, fill=BG_CARD, outline=BORDER)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 16))
+        body = left.body
+        body.grid_columnconfigure(0, weight=1)
+
+        head = tk.Frame(body, bg=BG_CARD)
+        head.grid(row=0, column=0, sticky="ew")
+        head.grid_columnconfigure(0, weight=1)
+        tk.Label(
+            head, text="Image ISO MILES", bg=BG_CARD, fg=TEXT, font=theme.font("card")
+        ).grid(row=0, column=0, sticky="w")
+        tk.Label(
+            head,
+            text="Fichier .iso MILES avec preseed, payload et installation A/B",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=theme.font("small"),
+        ).grid(row=1, column=0, sticky="w", pady=(2, 0))
+        make_chip(head, theme, "Dépôt privé", fg=ACCENT).grid(row=0, column=1, sticky="e")
+
+        self.dropzone = DropZone(
+            body,
+            theme,
+            title="Glissez une ISO MILES ici",
+            subtitle="ou cliquez pour choisir un fichier .iso",
+            command=self.browse,
+            glyph="iso",
+            height=148,
+        )
+        self.dropzone.grid(row=1, column=0, sticky="ew", pady=(16, 12))
+        self._register_dropzone(self.dropzone)
+
+        self.result_box = tk.Frame(body, bg=BG_CARD)
+        self.result_box.grid(row=2, column=0, sticky="ew")
+        self._render_placeholder("Aucun fichier sélectionné", "Les contrôles s’affichent dès qu’une ISO est choisie.")
+
+        self.send_button = NeonButton(
+            body,
+            theme,
+            "Envoyer l’ISO au dépôt privé  →",
+            self.send,
+            kind="primary",
+            height=46,
+        )
+        self.send_button.grid(row=3, column=0, sticky="ew", pady=(16, 0))
+        self.send_button.set_enabled(False)
+
+        self.progress = NeonProgress(body, height=10, bg=BG_CARD)
+        self.progress.grid(row=4, column=0, sticky="ew", pady=(16, 0))
+
+        status_row = tk.Frame(body, bg=BG_CARD)
+        status_row.grid(row=5, column=0, sticky="ew", pady=(8, 0))
+        self.send_status = tk.Label(
+            status_row,
+            text="En attente d’une image ISO.",
+            bg=BG_CARD,
+            fg=TEXT_DIM,
+            font=theme.font("small"),
+            anchor="w",
+            justify="left",
+        )
+        self.send_status.pack(side="left", fill="x", expand=True)
+        autowrap(self.send_status)
+
+        right_col = tk.Frame(outer, bg=BG)
+        right_col.grid(row=0, column=1, sticky="new")
+        checks_card = RoundedCard(right_col, pad=20, radius=18, fill=BG_CARD, outline=BORDER)
+        checks_card.pack(fill="x")
+        cbody = checks_card.body
+        tk.Label(
+            cbody, text="Contrôles effectués", bg=BG_CARD, fg=TEXT, font=theme.font("card")
+        ).pack(anchor="w")
+        tk.Label(
+            cbody,
+            text="Chaque ISO est analysée avant tout envoi.",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=theme.font("small"),
+        ).pack(anchor="w", pady=(2, 12))
+        for title, desc in (
+            ("Preseed d’installation", "Présence du fichier preseed.cfg MILES."),
+            ("Payload MILES", "Archive source complète et miles.py présent."),
+            ("Version détectée", "Lecture de app/version.py dans la payload."),
+            ("Installation A/B", "Scripts et preseed compatibles slots A/B."),
+            ("Signature RAUC", "Certificat public RAUC embarqué."),
+        ):
+            self._check_info_row(cbody, title, desc)
+
+        note = RoundedCard(right_col, pad=14, radius=14, fill="#0a1424", outline="#15263f")
+        note.pack(fill="x", pady=(14, 0))
+        tk.Label(
+            note.body, text="Stockage privé uniquement", bg="#0a1424", fg=ACCENT, font=theme.font("small_bold")
+        ).pack(anchor="w")
+        note_text = tk.Label(
+            note.body,
+            text=(
+                "L’ISO contient l’identité et le hash administrateur de la box. "
+                "Tout dépôt non privé est refusé avant l’envoi."
+            ),
+            bg="#0a1424",
+            fg=TEXT_DIM,
+            font=theme.font("small"),
+        )
+        note_text.pack(anchor="w", fill="x", pady=(4, 0))
+        autowrap(note_text)
+
+    def _build_settings_view(self, frame: Any) -> None:
+        tk = self.tk
+        theme = self.theme
+        outer = tk.Frame(frame, bg=BG)
+        outer.pack(fill="both", expand=True, padx=24, pady=(18, 22))
+        outer.grid_columnconfigure(0, weight=1, uniform="settings")
+        outer.grid_columnconfigure(1, weight=1, uniform="settings")
+
+        form_card = RoundedCard(outer, pad=22, radius=18, fill=BG_CARD, outline=BORDER)
+        form_card.grid(row=0, column=0, sticky="new", padx=(0, 16))
+        body = form_card.body
+        tk.Label(body, text="Dépôt privé & jeton", bg=BG_CARD, fg=TEXT, font=theme.font("card")).pack(anchor="w")
+        settings_desc = tk.Label(
+            body,
+            text="Le dépôt doit rester privé. Le jeton est chiffré localement par DPAPI Windows.",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=theme.font("small"),
+        )
+        settings_desc.pack(anchor="w", fill="x", pady=(4, 14))
+        autowrap(settings_desc)
+        tk.Label(body, text="Dépôt (owner/nom)", bg=BG_CARD, fg=TEXT_DIM, font=theme.font("small_bold")).pack(anchor="w", pady=(0, 6))
+        self.repo_entry = NeonEntry(body, theme, self.repo_var, width=38)
+        self.repo_entry.pack(fill="x")
+        tk.Label(body, text="Jeton GitHub", bg=BG_CARD, fg=TEXT_DIM, font=theme.font("small_bold")).pack(anchor="w", pady=(12, 6))
+        self.token_entry = NeonEntry(body, theme, self.token_var, show="•", width=38)
+        self.token_entry.pack(fill="x")
+        tk.Label(
+            body,
+            text="Laisser vide pour conserver le jeton déjà enregistré.",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=theme.font("tiny"),
+        ).pack(anchor="w", pady=(6, 0))
+        NeonButton(
+            body,
+            theme,
+            "Enregistrer les réglages",
+            self.save_settings,
+            kind="primary",
+            height=42,
+            width=206,
+            font_role="button_small",
+        ).pack(anchor="w", pady=(16, 0))
+        self.settings_feedback = tk.Label(
+            body,
+            text="",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=theme.font("small"),
+            anchor="w",
+            justify="left",
+        )
+        self.settings_feedback.pack(anchor="w", fill="x", pady=(8, 0))
+        autowrap(self.settings_feedback)
+
+        info_card = RoundedCard(outer, pad=22, radius=18, fill=BG_CARD, outline=BORDER)
+        info_card.grid(row=0, column=1, sticky="new")
+        ibody = info_card.body
+        tk.Label(ibody, text="Stockage privé & sécurité", bg=BG_CARD, fg=TEXT, font=theme.font("card")).pack(anchor="w")
+        tk.Label(
+            ibody,
+            text="Les images MILES ne doivent jamais être publiées ouvertement.",
+            bg=BG_CARD,
+            fg=TEXT_MUTED,
+            font=theme.font("small"),
+        ).pack(anchor="w", pady=(4, 14))
+        self._info_row(ibody, "Dépôt privé", "Miles-corp/miles-iso-private · release isos")
+        self._info_row(ibody, "Contrôle avant envoi", "Refus explicite si le dépôt n’est pas privé")
+        self._info_row(ibody, "Jeton local", "Chiffré DPAPI Windows, jamais affiché ni journalisé")
+        self._info_row(ibody, "Clé de signature", "Aucune clé privée OTA n’est stockée dans cet outil")
+
+    def _info_row(self, parent: Any, title: str, description: str) -> None:
+        tk = self.tk
+        theme = self.theme
+        row = tk.Frame(parent, bg="#0a1424", highlightthickness=1, highlightbackground="#162a46")
+        row.pack(fill="x", pady=4)
+        inner = tk.Frame(row, bg="#0a1424")
+        inner.pack(fill="x", padx=12, pady=9)
+        tk.Label(inner, text=title, bg="#0a1424", fg=TEXT, font=theme.font("small_bold")).pack(anchor="w")
+        desc_label = tk.Label(inner, text=description, bg="#0a1424", fg=TEXT_MUTED, font=theme.font("tiny"))
+        desc_label.pack(anchor="w", fill="x", pady=(2, 0))
+        autowrap(desc_label)
+
+    def _check_info_row(self, parent: Any, title: str, description: str) -> None:
+        tk = self.tk
+        theme = self.theme
+        row = tk.Frame(parent, bg=BG_CARD)
+        row.pack(fill="x", pady=5)
+        dot = tk.Canvas(row, width=20, height=20, bg=BG_CARD, highlightthickness=0, bd=0)
+        dot.pack(side="left", anchor="n")
+        dot.create_oval(4, 4, 16, 16, fill="#0e2a40", outline="#245174", width=1)
+        dot.create_oval(8.5, 8.5, 11.5, 11.5, fill=ACCENT, outline="")
+        text_box = tk.Frame(row, bg=BG_CARD)
+        text_box.pack(side="left", padx=(8, 0), fill="x", expand=True)
+        tk.Label(text_box, text=title, bg=BG_CARD, fg=TEXT, font=theme.font("small_bold"), anchor="w").pack(fill="x")
+        check_desc = tk.Label(
+            text_box, text=description, bg=BG_CARD, fg=TEXT_MUTED, font=theme.font("tiny"), anchor="w",
+            justify="left",
+        )
+        check_desc.pack(fill="x", pady=(1, 0))
+        autowrap(check_desc, minimum=120)
+
+    def _register_dropzone(self, zone: Any) -> None:
         try:
             from tkinterdnd2 import DND_FILES
 
-            self.drop.drop_target_register(DND_FILES)
-            self.drop.dnd_bind("<<Drop>>", self._on_drop)
+            zone.drop_target_register(DND_FILES)
+            zone.dnd_bind("<<Drop>>", self._on_drop)
+            zone.dnd_bind("<<DropEnter>>", lambda _e: zone.set_drag(True))
+            zone.dnd_bind("<<DropLeave>>", lambda _e: zone.set_drag(False))
         except Exception:  # noqa: BLE001
             pass
 
-        self.info = tk.Text(main, height=12, wrap="word", font=("Consolas", 9))
-        self.info.pack(fill="both", expand=True, pady=(12, 8))
+    # -- État / réglages ----------------------------------------------------
 
-        self.progress = ttk.Progressbar(main, mode="determinate")
-        self.progress.pack(fill="x")
+    def _apply_connection_status(self) -> None:
+        token = self._token()
+        repo = self.repo_var.get().strip() or DEFAULT_REPO
+        if token:
+            self.shell.set_status("Connecté", repo.split("/")[-1], "ok")
+        else:
+            self.shell.set_status("Jeton requis", "Ouvrir Réglages", "warn")
+        if hasattr(self, "settings_feedback"):
+            if self.config.get("token_enc"):
+                self.settings_feedback.configure(text="Jeton enregistré localement (DPAPI).", fg=SUCCESS)
+            else:
+                self.settings_feedback.configure(text="Aucun jeton enregistré.", fg=TEXT_MUTED)
 
-        ttk.Separator(main).pack(fill="x", pady=10)
+    def _render_placeholder(self, title: str, subtitle: str) -> None:
+        tk = self.tk
+        theme = self.theme
+        for child in self.result_box.winfo_children():
+            child.destroy()
+        box = tk.Frame(self.result_box, bg="#0a1424", highlightthickness=1, highlightbackground="#162a46")
+        box.pack(fill="x")
+        inner = tk.Frame(box, bg="#0a1424")
+        inner.pack(fill="x", padx=14, pady=14)
+        tk.Label(inner, text=title, bg="#0a1424", fg=TEXT_DIM, font=theme.font("body_bold"), anchor="w").pack(fill="x")
+        tk.Label(inner, text=subtitle, bg="#0a1424", fg=TEXT_MUTED, font=theme.font("small"), anchor="w").pack(fill="x", pady=(2, 0))
 
-        settings = ttk.LabelFrame(main, text="Dépôt GitHub privé (partagé avec ton collègue)", padding=8)
-        settings.pack(fill="x")
-        ttk.Label(settings, text="Dépôt").grid(row=0, column=0, sticky="w")
-        self.repo_var = tk.StringVar(value=str(self.config.get("repo") or DEFAULT_REPO))
-        ttk.Entry(settings, textvariable=self.repo_var, width=36).grid(row=0, column=1, sticky="ew", padx=6)
-        ttk.Label(settings, text="Jeton GitHub").grid(row=1, column=0, sticky="w", pady=4)
-        self.token_var = tk.StringVar()
-        ttk.Entry(settings, textvariable=self.token_var, show="•", width=36).grid(row=1, column=1, sticky="ew", padx=6)
-        ttk.Label(settings, text="(laisser vide pour conserver le jeton enregistré)").grid(row=2, column=1, sticky="w", padx=6)
-        settings.columnconfigure(1, weight=1)
-
-        buttons = ttk.Frame(main)
-        buttons.pack(fill="x", pady=(10, 0))
-        ttk.Button(buttons, text="Enregistrer les réglages", command=self.save_settings).pack(side="left")
-        self.send_button = ttk.Button(buttons, text="Envoyer l'ISO au dépôt privé", command=self.send, state="disabled")
-        self.send_button.pack(side="right")
+    # -- Analyse ISO --------------------------------------------------------
 
     def _on_drop(self, event: Any) -> None:
         raw = str(event.data)
         paths = self.root.tk.splitlist(raw)
+        self.dropzone.set_drag(False)
         if paths:
             self.check(Path(paths[0]))
 
@@ -528,42 +798,140 @@ class IsoDropApp:
         if chosen:
             self.check(Path(chosen))
 
-    def _show(self, text: str) -> None:
-        self.info.delete("1.0", "end")
-        self.info.insert("1.0", text)
-
     def check(self, path: Path) -> None:
         self.current = None
-        self.send_button.configure(state="disabled")
-        self._show(f"Analyse de {path.name}...")
-        self.progress.configure(value=0, maximum=100)
+        self.send_button.set_enabled(False)
+        self.progress.reset()
+        self.dropzone.set_file(path.name, "Analyse de l’ISO en cours…", ok=True)
+        self.send_status.configure(text=f"Analyse de {path.name}…", fg=ACCENT)
+        self._render_placeholder("Analyse en cours", "Lecture de la structure ISO et calcul de l’empreinte…")
+        self.shell.log(f"Analyse de l’ISO {path.name}…", "info")
 
         def worker() -> None:
             try:
                 result = inspect_iso(path)
-            except OSError as exc:
-                result = {"ok": False, "name": path.name, "errors": ["lecture impossible"], "sha256": ""}
-            self.root.after(0, lambda: self._checked(result))
+            except OSError:
+                result = {"ok": False, "name": path.name, "size": 0, "errors": ["lecture impossible"], "sha256": "", "checks": {}}
+            self.shell.post( lambda r=result: self._checked(r))
 
         threading.Thread(target=worker, daemon=True).start()
 
     def _checked(self, result: dict[str, Any]) -> None:
         self.current = result
-        lines = [
-            f"Fichier : {result.get('name')}",
-            f"Taille  : {_human(int(result.get('size') or 0))}",
-            f"SHA-256 : {result.get('sha256')}",
-            f"Version MILES : {result.get('version') or 'inconnue'}",
-            f"Installation A/B : {'oui' if result.get('ab_install') else 'non'}",
-            f"Contrôles : {result.get('checks')}",
-            "",
-            "RÉSULTAT : " + ("OK — ISO complète" if result.get("ok") else "REFUSÉE"),
-        ]
-        lines.extend("  - " + err for err in result.get("errors", []))
-        self._show("\n".join(lines))
-        self.send_button.configure(state="normal" if result.get("ok") else "disabled")
+        ok = bool(result.get("ok"))
+        size = int(result.get("size") or 0)
+        version = result.get("version") or "inconnue"
+        name = str(result.get("name") or "ISO")
+        if ok:
+            self.dropzone.set_file(name, f"{_human(size)} · version {version} · contrôles OK", ok=True)
+            self.send_status.configure(text="Vérifications terminées. Prête à envoyer.", fg=SUCCESS)
+            self.shell.log(f"ISO vérifiée : {name} (version {version}).", "success")
+            self.shell.toast("ISO vérifiée", f"Version {version} · prête à envoyer.", "success")
+        else:
+            self.dropzone.set_file(name, "Contrôles refusés — voir le détail ci-dessous", ok=False)
+            self.send_status.configure(text="ISO refusée : corrigez le fichier avant l’envoi.", fg=DANGER)
+            first_error = (result.get("errors") or ["contrôles refusés"])[0]
+            self.shell.log(f"ISO refusée : {name} — {first_error}.", "error")
+            self.shell.toast("ISO refusée", str(first_error), "error")
+        self._render_result(result)
+        self.send_button.set_enabled(ok)
 
-    def save_settings(self) -> None:
+    def _render_result(self, result: dict[str, Any]) -> None:
+        tk = self.tk
+        theme = self.theme
+        for child in self.result_box.winfo_children():
+            child.destroy()
+        ok = bool(result.get("ok"))
+        accent = SUCCESS if ok else DANGER
+        box = tk.Frame(self.result_box, bg="#0a1424", highlightthickness=1, highlightbackground=mix("#0a1424", accent, 0.45))
+        box.pack(fill="x")
+        inner = tk.Frame(box, bg="#0a1424")
+        inner.pack(fill="x", padx=14, pady=12)
+        head = tk.Frame(inner, bg="#0a1424")
+        head.pack(fill="x")
+        icon = tk.Canvas(head, width=34, height=34, bg="#0a1424", highlightthickness=0, bd=0)
+        icon.pack(side="left", anchor="n")
+        icon.create_oval(2, 2, 32, 32, fill=mix("#0a1424", accent, 0.18), outline=accent, width=1.5)
+        if ok:
+            icon.create_line(10, 18, 15, 23, 24, 11, fill=accent, width=2.5, capstyle="round")
+        else:
+            icon.create_line(11, 11, 23, 23, fill=accent, width=2.5, capstyle="round")
+            icon.create_line(23, 11, 11, 23, fill=accent, width=2.5, capstyle="round")
+        titles = tk.Frame(head, bg="#0a1424")
+        titles.pack(side="left", padx=(10, 0), fill="x", expand=True)
+        tk.Label(
+            titles,
+            text="ISO complète — prête à envoyer" if ok else "ISO refusée",
+            bg="#0a1424",
+            fg=SUCCESS if ok else DANGER,
+            font=theme.font("body_bold"),
+            anchor="w",
+        ).pack(anchor="w")
+        tk.Label(
+            titles,
+            text=f"{result.get('name')} · {_human(int(result.get('size') or 0))}",
+            bg="#0a1424",
+            fg=TEXT_DIM,
+            font=theme.font("small"),
+            anchor="w",
+        ).pack(anchor="w", pady=(1, 0))
+
+        chips = tk.Frame(inner, bg="#0a1424")
+        chips.pack(fill="x", pady=(10, 0))
+        version = result.get("version") or "inconnue"
+        make_chip(chips, theme, f"Version {version}", fg=ACCENT).pack(side="left", padx=(0, 6))
+        checks = result.get("checks") if isinstance(result.get("checks"), dict) else {}
+        ab_ok = bool(result.get("ab_install")) and bool(checks.get("ab_preseed", result.get("ab_install")))
+        if result.get("ab_install") or checks.get("ab_preseed"):
+            make_chip(chips, theme, "A/B prêt" if ab_ok else "A/B partiel", fg=SUCCESS if ab_ok else WARNING).pack(side="left", padx=(0, 6))
+        if checks.get("rauc"):
+            make_chip(chips, theme, "RAUC", fg=SUCCESS).pack(side="left", padx=(0, 6))
+        if checks.get("preseed"):
+            make_chip(chips, theme, "Preseed", fg=SUCCESS).pack(side="left", padx=(0, 6))
+        if checks.get("payload"):
+            make_chip(chips, theme, "Payload", fg=SUCCESS).pack(side="left", padx=(0, 6))
+
+        sha = str(result.get("sha256") or "")
+        if sha:
+            tk.Label(
+                inner, text="SHA-256", bg="#0a1424", fg=TEXT_MUTED, font=theme.font("tiny_bold"), anchor="w"
+            ).pack(anchor="w", pady=(10, 3))
+            sha_entry = tk.Entry(
+                inner,
+                bg=BG_FIELD,
+                fg=TEXT_DIM,
+                readonlybackground=BG_FIELD,
+                relief="flat",
+                bd=0,
+                highlightthickness=1,
+                highlightbackground="#172b47",
+                highlightcolor="#244569",
+                font=theme.font("mono_small"),
+            )
+            sha_entry.insert(0, sha)
+            sha_entry.configure(state="readonly")
+            sha_entry.pack(fill="x")
+
+        errors = result.get("errors") or []
+        if errors:
+            tk.Label(
+                inner, text="Points à corriger", bg="#0a1424", fg=DANGER, font=theme.font("tiny_bold"), anchor="w"
+            ).pack(anchor="w", pady=(10, 2))
+            for error in errors[:6]:
+                tk.Label(
+                    inner,
+                    text="• " + str(error),
+                    bg="#0a1424",
+                    fg="#ffb7c2",
+                    font=theme.font("small"),
+                    anchor="w",
+                    justify="left",
+                    wraplength=470,
+                ).pack(anchor="w")
+
+    # -- Réglages -----------------------------------------------------------
+
+    def save_settings(self) -> bool:
         repo = self.repo_var.get().strip() or DEFAULT_REPO
         token = self.token_var.get().strip()
         config = dict(self.config)
@@ -572,12 +940,17 @@ class IsoDropApp:
             try:
                 config["token_enc"] = protect_secret(token)
             except OSError:
-                self._show("Impossible de chiffrer le jeton (DPAPI indisponible).")
-                return
+                self.shell.log("Chiffrement du jeton impossible (DPAPI indisponible).", "error")
+                self.shell.toast("Jeton non enregistré", "DPAPI Windows est indisponible.", "error")
+                return False
         save_config(config)
         self.config = config
         self.token_var.set("")
-        self._show("Réglages enregistrés (jeton chiffré localement par DPAPI).")
+        self.repo_var.set(repo)
+        self.shell.log(f"Réglages enregistrés (dépôt {repo}, jeton chiffré localement).", "success")
+        self.shell.toast("Réglages enregistrés", "Dépôt privé et jeton mis à jour.", "success")
+        self._apply_connection_status()
+        return True
 
     def _token(self) -> str:
         if self.token_var.get().strip():
@@ -590,42 +963,81 @@ class IsoDropApp:
         except (OSError, ValueError):
             return ""
 
+    # -- Envoi --------------------------------------------------------------
+
     def send(self) -> None:
         if not self.current or not self.current.get("ok"):
+            self.shell.log("Aucune ISO valide sélectionnée.", "warn")
+            self.shell.toast("Aucune ISO valide", "Choisissez d’abord une ISO vérifiée.", "warn")
             return
         repo = self.repo_var.get().strip() or DEFAULT_REPO
         token = self._token()
         if not repo or not token:
-            self._show("Renseigne le dépôt privé et le jeton GitHub puis enregistre les réglages.")
+            self.shell.log("Renseigne le dépôt privé et le jeton GitHub puis enregistre les réglages.", "warn")
+            self.shell.toast("Réglages requis", "Renseignez le dépôt privé et le jeton GitHub.", "warn")
+            self.shell.show_view("settings")
             return
-        self.save_settings()
-        self.send_button.configure(state="disabled")
+        if not self.save_settings():
+            return
+        self.send_button.set_enabled(False)
+        self.progress.reset()
+        self.send_status.configure(text="Préparation de l’envoi…", fg=ACCENT)
         iso_path = Path(self.current["path"])
         sha = str(self.current["sha256"])
 
         def progress(kind: str, done: int, total: int) -> None:
             percent = int(done * 100 / max(1, total))
-            label = "ISO" if kind == "iso" else "empreinte"
-            self.root.after(0, lambda: (self.progress.configure(value=percent), self._show(f"Envoi {label} : {percent}%")))
+            label = "Envoi ISO" if kind == "iso" else "Empreinte"
+            mapped = percent if kind == "iso" else min(percent, 100)
+            self.shell.post( lambda m=mapped, lab=label, pct=percent: self._on_send_progress(lab, pct, m))
 
         def worker() -> None:
             try:
                 outcome = publish_iso(iso_path, sha, repo, token, progress)
-                message = (
-                    "ISO envoyée dans le dépôt privé.\n"
-                    f"Dépôt : {outcome['repo']}\nRelease : {outcome['tag']}\n"
-                    f"Fichier : {outcome['asset']}\nSHA-256 : {outcome['sha256']}"
-                )
+                self.shell.post( lambda o=outcome: self._send_done(o))
             except (RuntimeError, OSError, ValueError) as exc:
                 message = "Envoi refusé ou impossible : " + str(exc)[:200]
-            self.root.after(0, lambda: self._show(message))
-            self.root.after(0, lambda: self.send_button.configure(state="normal"))
+                self.shell.post( lambda m=message: self._send_failed(m))
+            finally:
+                self.shell.post( lambda: self.send_button.set_enabled(bool(self.current and self.current.get("ok"))))
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _on_send_progress(self, label: str, percent: int, mapped: int) -> None:
+        self.progress.set(mapped)
+        self.send_status.configure(text=f"{label} : {percent} %", fg=ACCENT)
+
+    def _send_done(self, outcome: dict[str, Any]) -> None:
+        self.progress.set(100)
+        message = (
+            "ISO envoyée dans le dépôt privé — "
+            f"{outcome['repo']} · release {outcome['tag']} · {outcome['asset']}"
+        )
+        self.send_status.configure(text=message, fg=SUCCESS)
+        if self.current:
+            size = int(self.current.get("size") or 0)
+            version = self.current.get("version") or "inconnue"
+            self.dropzone.set_file(
+                str(self.current.get("name") or "ISO"),
+                f"{_human(size)} · version {version} · envoyée dans {outcome['repo']}",
+                ok=True,
+            )
+        self.shell.log(
+            f"ISO envoyée : {outcome['asset']} → {outcome['repo']} (release {outcome['tag']}).", "success"
+        )
+        self.shell.toast(
+            "ISO envoyée",
+            f"{outcome['asset']} · {outcome['repo']} · release {outcome['tag']}",
+            "success",
+        )
+
+    def _send_failed(self, message: str) -> None:
+        self.send_status.configure(text=message, fg=DANGER)
+        self.shell.log(message, "error")
+        self.shell.toast("Envoi impossible", message, "error")
+
     def run(self) -> None:
         self.root.mainloop()
-
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Miles ISO Drop")

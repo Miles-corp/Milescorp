@@ -3,6 +3,20 @@
 Application Windows (Tkinter) pour envoyer un bundle de mise à jour A/B signé et
 faire approuver sa publication par l'autre fondateur.
 
+> **Miles Updates** (cette app) sert aux **mises à jour**. **Miles ISO Drop**
+> sert uniquement à envoyer les **images ISO** d'installation.
+
+## Interface
+
+Thème sombre néon MILES (`tools/miles_ui.py`) partagé avec Miles ISO Drop :
+barre latérale rétractable visuellement (Publier / Approbations / Réglages /
+Journal), en-tête animé, cartes arrondies, boutons et champs animés, frise
+d'étapes pulsée, zone de dépôt, notifications glissantes et badge animé sur
+les approbations en attente.
+
+L'icône est générée par `tools/build_miles_icons.py` (recadrage précis de la
+tuile arrondie, coins transparents, ICO 16→256 + PNG dans `tools/assets/`).
+
 ## Infrastructure GitHub (déjà en place)
 
 - **Stockage privé** : `Miles-corp/miles-iso-private`, release `bundles` — les
@@ -21,12 +35,13 @@ faire approuver sa publication par l'autre fondateur.
 ## Parcours
 
 1. Le fondateur A construit un bundle RAUC signé `miles-ab-X.Y.Z.raucb`.
-2. Dans **Miles Updates**, il choisit le fichier (la version est détectée),
-   saisit quelques notes, clique **Envoyer le bundle puis demander publication**.
-   L'app calcule le SHA-256, envoie le bundle dans la release privée `bundles`
-   et déclenche le workflow.
+2. Dans **Miles Updates**, onglet **Publier**, il dépose ou choisit le fichier
+   (la version est détectée), saisit quelques notes, clique
+   **Envoyer le bundle →**. L'app calcule le SHA-256, envoie le bundle dans la
+   release privée `bundles` et déclenche le workflow.
 3. Le fondateur B reçoit le mail GitHub et/ou voit la demande dans l'onglet
-   **Publications en attente**. Il clique **Approuver** ou **Refuser**.
+   **Approbations** (badge animé + notification). Il sélectionne la ligne puis
+   clique **Approuver** ou **Refuser**.
 4. Après approbation, Actions signe et publie le manifeste. Le job peut aussi
    être approuvé directement dans GitHub (Actions → run → Review deployments).
 5. Les box (contrôleur A/B, `auto_update: true`) vérifient toutes les 6 h,
@@ -43,8 +58,8 @@ Créer un jeton **fine-grained** (https://github.com/settings/personal-access-to
 - Permissions : `Contents: Read and write` (dépôt privé), `Actions: Read and
   write` (dépôt public), `Metadata: Read-only` (automatique).
 
-Le coller dans l'app puis **Enregistrer** : il est chiffré par DPAPI Windows,
-jamais affiché ni journalisé.
+Le coller dans l'onglet **Réglages** de l'app puis **Enregistrer le jeton** : il
+est chiffré par DPAPI Windows, jamais affiché ni journalisé.
 
 ## Jeton de lecture des box
 
@@ -77,9 +92,11 @@ powershell -ExecutionPolicy Bypass -File tools/build_miles_updates_package.ps1 -
 ```
 
 Crée par défaut `Bureau\Miles Updates a donner\` et `Bureau\Miles Updates a donner.zip`
-avec l'application, l'installateur, l'icône et `LISEZ-MOI.txt`. Le collègue
-double-clique sur `Installer Miles Updates.cmd` après avoir accepté les
-invitations GitHub et installé Python 3.12.
+avec l'application, `miles_ui.py`, l'installateur, le dossier `assets\` (logo
+détouré et icône), `LISEZ-MOI.txt` et `Installer Miles Updates.cmd`. Le
+collègue garde tous les fichiers ensemble, puis double-clique sur
+`Installer Miles Updates.cmd` après avoir accepté les invitations GitHub et
+installé Python 3.12.
 
 **Prérequis côté collègue** : accepter les invitations Write sur
 `Miles-corp/Milescorp` et `Miles-corp/miles-iso-private`. Sans cela il ne peut

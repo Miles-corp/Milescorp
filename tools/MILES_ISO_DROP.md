@@ -13,6 +13,15 @@ collègue.
 4. Envoie l'ISO et son empreinte `.sha256` dans la release `isos` d'un dépôt
    GitHub **privé**.
 
+L'interface utilise le thème sombre néon MILES (`tools/miles_ui.py`) : zone de
+dépôt animée, résultat sous forme de pastilles de contrôles, barre de
+progression lissée, notifications glissantes et vues Envoyer / Réglages /
+Journal.
+
+L'icône est générée depuis `tools/assets/miles-logo-source.png` par
+`tools/build_miles_icons.py` (détourage arrondi précis, coins transparents,
+export ICO multi-tailles + PNG pour l'interface).
+
 ## Sécurité
 
 - L'ISO contient l'identité d'appairage et le hash administrateur de la box :
@@ -43,12 +52,13 @@ python -m pip install -r tools/requirements-iso-drop.txt
 ## Utilisation
 
 1. Glisser l'ISO sur la zone (ou cliquer pour choisir le fichier).
-2. Lire le verdict : **OK — ISO complète** (SHA-256, version, A/B).
+2. Lire le verdict : **ISO complète — prête à envoyer** (SHA-256, version, A/B).
 3. Cliquer **Envoyer l'ISO au dépôt privé**. Ton collègue la retrouve dans
    l'onglet Releases du dépôt privé (tag `isos`).
 
 Le raccourci existant sur ce PC pointe vers `tools/miles_iso_drop.py` avec
-l'icône `tools/miles-iso-drop.ico`.
+l'icône `tools/assets/miles-logo.ico` (ou `tools/miles-iso-drop.ico`, même
+logo détouré).
 
 ## Tests
 

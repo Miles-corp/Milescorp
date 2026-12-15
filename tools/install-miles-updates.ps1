@@ -13,7 +13,9 @@ foreach ($candidate in @(
 }
 if (-not $script) { throw "Application introuvable (miles_updates_console.py)." }
 foreach ($candidate in @(
+    (Join-Path $here 'assets\miles-logo.ico'),
     (Join-Path $here 'miles-iso-drop.ico'),
+    (Join-Path $here 'tools\assets\miles-logo.ico'),
     (Join-Path $here 'tools\miles-iso-drop.ico')
 )) {
     if (Test-Path $candidate) { $icon = (Resolve-Path $candidate).Path; break }
