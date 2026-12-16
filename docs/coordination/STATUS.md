@@ -569,3 +569,11 @@ Aucun blocage à ce jour.
 - **Correctif** : `miles-ab-setup` installe chaque cible GRUB uniquement si ses modules existent (`i386-pc` et/ou `x86_64-efi`) et échoue si aucune cible n'est disponible ; syntaxe vérifiée (`bash -n`). Non revalidé en QEMU pour l'instant.
 - **Box déjà flashée ab7** : commandes SSH fournies à l'utilisateur pour confirmer via `journalctl -t miles-ab-setup` ; réparation immédiate possible en installant `grub-pc-bin` puis en relançant `miles-provision.service`, ou via le script corrigé. L'ISO devra être reconstruite pour intégrer le correctif.
 - **Animation v2 finale** : `tools/webui/media/miles-intro.mp4` réencodée (1920x1080 60 i/s, H.264+AAC, 10,0 s, 3 201 395 o), dernière image vérifiée (logo centré 221,5/121,5, cible 221,78/123,04).
+
+
+## ISO ab8 (correctif UEFI + nouvelle application) - 2026-12-16 (Agent A)
+
+- **Construction WSL** : `releases/miles-debian13-autoinstall-20261216-ab8.iso`, **872 742 912 octets**, SHA-256 `dae33cd2a3aad1129a11b5e5b818b4a720272cdc1249e252b1600d247d0fdfca` ; hash dans `releases/SHA256-miles-debian13-autoinstall-20261216-ab8.txt`.
+- **Contrôles** : payload extraite de l'ISO vérifiée : `miles-ab-setup` avec correctif GRUB conditionnel (`GRUB_TARGETS`, `bash -n` OK), `rauc-cert.pem` présent, webui mise à jour ; ISO hybride régénérée, md5sum.txt et menus vérifiés par le script de build.
+- **Mise en ligne** : ISO + `.iso.sha256` déposées dans la release privée `Miles-corp/miles-iso-private`, tag `isos` (envoi parallèle en 113,4 s, état `uploaded`). L'ancienne ab7 reste disponible.
+- **Reste** : validation d'installation QEMU UEFI complète (ou confirmation directe sur la box physique après flash ab8) ; le correctif live SSH sur ab7 reste possible (voir commandes de la section précédente).
