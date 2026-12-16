@@ -537,3 +537,11 @@ Aucun blocage à ce jour.
 
 
 
+
+## Application unique Miles Updates v3 (ISO + bundle, glisser-déposer) - 2026-12-16 (Agent A)
+
+- **Demande utilisateur** : revoir les fonctions du logiciel — pouvoir glisser la nouvelle ISO pour lancer la demande d’approbation à son collègue ; version identique pour les deux fondateurs.
+- **Application unifiée** : `Miles Updates` (paquet unique `Bureau\Miles Updates a donner\` / `.zip`, 325 115 octets) accepte dans **Publier** une **ISO `.iso` ou un bundle `.raucb`** ; un seul paquet identique pour `DripMind` et `IopjklAd` (jeton local DPAPI uniquement). `miles_iso_drop.py` reste en outil autonome hérité.
+- **Glisser-déposer** : `_register_drop_handler` (pywebview DOM `drop`/`dragover`) récupère le chemin complet `pywebviewFullPath` et appelle l’API locale ; vérifié en réel (WebView2, `_dnd_state['num_listeners'] = 1`, chargement sans erreur) ; clic sur la zone conservé ; retour visuel `.dragging`. Captures Playwright : écran initial, ISO sélectionnée avec pastilles + SHA, envoi, approbations avec badges `ISO`/`Bundle OTA`.
+- **Workflow ISO** : `.github/workflows/publish-iso.yml` (environnement `ota-production`, `prevent_self_review`, inputs version/asset_name/sha256/size/notes) signe `iso-latest.json` et le publie sur la release `updates` après approbation ; `request_iso_publication` validé ; `pending_approvals()` liste les deux workflows et déduplique.
+- **Tests** : 57 OK (`test_miles_web_apps` 10, `test_miles_updates` 8, `test_miles_ui` 8, `test_miles_iso_drop` 7, `test_ab_controller` 24) ; paquet reconstruit avec les nouveaux fichiers ; pont pywebview réel paquet OK. **Reste** : glisser une vraie ISO dans l’app et faire approuver `IopjklAd` pour tester le workflow réel.

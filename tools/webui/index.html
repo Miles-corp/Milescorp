@@ -92,26 +92,33 @@
                 <article class="card card-publish">
                   <div class="card-head">
                     <div>
-                      <h2>Bundle RAUC signé</h2>
-                      <p class="muted">Fichier .raucb — uniquement pour proposer une mise à jour.</p>
+                      <h2>ISO MILES ou bundle OTA</h2>
+                      <p class="muted">Fichier .iso ou .raucb — vérifié puis envoyé pour approbation.</p>
                     </div>
                     <span class="chip cyan">Stockage privé</span>
                   </div>
 
                   <button id="bundle-drop" class="dropzone" type="button">
                     <span class="drop-icon" id="bundle-drop-icon"><svg class="icon"><use href="#i-upload"/></svg></span>
-                    <span class="drop-title" id="bundle-drop-title">Sélectionnez le fichier .raucb</span>
-                    <span class="drop-sub" id="bundle-drop-sub">Cliquez pour parcourir vos fichiers (pas un dossier)</span>
+                    <span class="drop-title" id="bundle-drop-title">Déposez une ISO ou un bundle .raucb ici</span>
+                    <span class="drop-sub" id="bundle-drop-sub">ou cliquez pour choisir un fichier (pas un dossier)</span>
                   </button>
+
+                  <div id="bundle-result" class="result-area">
+                    <div class="placeholder-box">
+                      <strong>Aucun fichier sélectionné</strong>
+                      <span>Glissez une ISO (.iso) ou un bundle miles-ab-X.Y.Z.raucb, ou cliquez sur la zone.</span>
+                    </div>
+                  </div>
 
                   <div class="form-row version-row">
                     <label class="field field-version">
                       <span>Version</span>
                       <div class="input-wrap">
-                        <input id="bundle-version" type="text" inputmode="decimal" placeholder="1.0.1" autocomplete="off" spellcheck="false">
+                        <input id="bundle-version" type="text" inputmode="decimal" placeholder="1.1.1" autocomplete="off" spellcheck="false">
                       </div>
                     </label>
-                    <div class="hint mono version-hint">miles-ab-X.Y.Z.raucb</div>
+                    <div class="hint mono version-hint" id="bundle-version-hint">miles-ab-X.Y.Z.raucb</div>
                   </div>
 
                   <label class="field field-notes">
@@ -121,8 +128,8 @@
                     </div>
                   </label>
 
-                  <button id="publish-btn" class="btn btn-primary btn-block btn-lg" type="button">
-                    <span class="btn-label">Envoyer le bundle</span>
+                  <button id="publish-btn" class="btn btn-primary btn-block btn-lg" type="button" disabled>
+                    <span class="btn-label">Envoyer et demander l’approbation</span>
                     <svg class="icon"><use href="#i-arrow"/></svg>
                   </button>
 
@@ -162,7 +169,7 @@
                   </article>
                   <article class="card card-note">
                     <h3 class="accent">Sécurité</h3>
-                    <p>Le bundle n’est jamais publié. Seul le manifeste signé l’est, après approbation.</p>
+                    <p>Le fichier n’est jamais publié. Seul le manifeste signé l’est, après approbation de l’autre fondateur.</p>
                   </article>
                 </aside>
               </div>
@@ -218,7 +225,7 @@
                 </article>
                 <article class="card">
                   <h2>Dépôts &amp; permissions</h2>
-                  <p class="muted">Le jeton doit couvrir les deux dépôts suivants.</p>
+                  <p class="muted">Le jeton doit couvrir les deux dépôts suivants (ISO et bundles OTA).</p>
                   <div class="info-row">
                     <code>Miles-corp/Milescorp</code>
                     <span>Actions : lire et écrire · Contents : lire</span>

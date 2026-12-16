@@ -1,26 +1,26 @@
-MILES UPDATES 3.0 - a installer sur le PC de chaque fondateur
-==============================================================
+MILES UPDATES 3.0 - application unique pour les deux fondateurs
+===============================================================
 
-Miles Updates sert a envoyer un bundle de mise a jour signe dans le depot
-prive, puis a le faire approuver (ou refuser) par l'AUTRE fondateur avant
-publication du manifeste signe. L'interface est moderne (fenetre pywebview /
-WebView2, animations fluides).
+Miles Updates est l'application identique a installer sur le PC des deux
+fondateurs. Elle remplace « Miles ISO Drop » et « Miles Updates » separes :
 
-A NE PAS CONFONDRE avec « Miles ISO Drop », qui sert uniquement a envoyer
-les images ISO d'installation. Pour les mises a jour, c'est bien
-« Miles Updates » (celui-ci).
+- glisser-deposer (ou cliquer) une ISO MILES (.iso) OU un bundle OTA (.raucb) ;
+- l'application verifie le fichier, l'envoie dans le depot prive et lance une
+  demande d'approbation a l'AUTRE fondateur (onglet Approbations) ;
+- apres approbation, GitHub Actions signe et publie le manifeste correspondant.
+
+Aucune difference entre les deux PC : seul le jeton GitHub personnel est
+configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
 
 1. PREREQUIS SUR CE PC
-   - Windows 11 (WebView2 est deja inclus ; sinon l'interface Tkinter de
-     secours est utilisee).
+   - Windows 11 (WebView2 inclus ; sinon repli Tkinter de secours).
    - Python 3.12 (ou plus recent) installe depuis https://www.python.org/downloads/
      en cochant « Add python.exe to PATH ». Tkinter est inclus par defaut.
    - Un compte GitHub ajoute comme collaborateur (invitation a accepter) sur :
        https://github.com/Miles-corp/Milescorp            (role Write)
        https://github.com/Miles-corp/miles-iso-private    (role Write)
-     Les invitations se trouvent dans la boite mail ou sur :
-       https://github.com/Miles-corp/Milescorp/invitations
-       https://github.com/Miles-corp/miles-iso-private/invitations
+     Invitations : https://github.com/Miles-corp/Milescorp/invitations
+                   https://github.com/Miles-corp/miles-iso-private/invitations
 
 2. INSTALLER
    Garder tous les fichiers ensemble (dossiers « assets » et « webui »
@@ -31,6 +31,7 @@ les images ISO d'installation. Pour les mises a jour, c'est bien
 
 3. CREER SON JETON GITHUB (fine-grained)
    https://github.com/settings/personal-access-tokens/new
+   - Resource owner : Miles-corp
    - Repository access : uniquement
        Miles-corp/Milescorp
        Miles-corp/miles-iso-private
@@ -42,19 +43,17 @@ les images ISO d'installation. Pour les mises a jour, c'est bien
 
 4. UTILISER
    Ouvrir « Miles Updates » sur le Bureau. Au premier lancement, l'onglet
-   « Reglages » s'ouvre : coller le jeton dans le champ « Nouveau jeton » puis
-   cliquer « Enregistrer le jeton ». Le jeton est chiffre localement par
-   Windows (DPAPI) et n'est jamais affiche.
+   « Reglages » s'ouvre : coller le jeton dans « Nouveau jeton » puis
+   « Enregistrer le jeton ».
 
-   - Pour APPROUVER ou REFUSER (cas le plus courant) : aucun bundle RAUC n'est
-     necessaire. Aller dans l'onglet « Approbations », selectionner la demande
-     en attente puis cliquer « Approuver » ou « Refuser ». Un e-mail GitHub
-     peut aussi arriver. Une fois approuvee, GitHub Actions signe et publie le
-     manifeste.
-   - Pour PROPOSER une mise a jour : onglet « Publier », deposer ou choisir un
-     FICHIER (pas un dossier) nomme miles-ab-X.Y.Z.raucb, saisir des notes,
-     puis cliquer « Envoyer le bundle -> ». Ce fichier .raucb est construit
-     par le fondateur qui propose la mise a jour ; il ne sert pas a installer
-     l'ISO et n'est pas demande pour approuver.
+   - PROPOSER UNE MISE A JOUR : onglet « Publier », glisser-deposer (ou
+     cliquer pour choisir) une ISO (.iso) ou un bundle (.raucb). L'ISO est
+     analysee (preseed, payload, version, A/B, RAUC, SHA-256) ; le bundle est
+     verifie par son nom miles-ab-X.Y.Z.raucb. Cliquer sur le bouton
+     « Envoyer ... et demander l'approbation ».
+   - APPROUVER ou REFUSER : onglet « Approbations », selectionner la demande
+     (badge ISO ou Bundle OTA) puis « Approuver » ou « Refuser ». Un e-mail
+     GitHub peut aussi arriver. Sans approbation de l'autre fondateur, rien
+     n'est signe ni publie.
 
 Aucune cle privee ni aucun jeton n'est contenu dans ce paquet.

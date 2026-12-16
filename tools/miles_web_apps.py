@@ -105,7 +105,9 @@ class UpdatesWebApi(_WebApiBase):
         self._refresh_inflight = False
         self._publishing = False
         self._deciding = False
-        self._bundle_path: Optional[Path] = None
+        self._checking = False
+        self._check_seq = 0
+        self._selection: Optional[dict[str, Any]] = None
 
     # -- Jeton / configuration ---------------------------------------------
 
@@ -126,8 +128,8 @@ class UpdatesWebApi(_WebApiBase):
             welcome = {
                 "title": "Bienvenue dans Miles Updates",
                 "message": (
-                    "Enregistrez votre jeton dans Réglages. Pour approuver une demande, "
-                    "aucun bundle RAUC n’est nécessaire."
+                    "Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un "
+                    "bundle .raucb pour lancer une demande d’approbation."
                 ),
             }
         return {
@@ -139,7 +141,7 @@ class UpdatesWebApi(_WebApiBase):
             "private_repo": updates_mod.PRIVATE_REPO,
             "initial_view": "publish" if has_token else "settings",
             "welcome": welcome,
-            "version": "2.0",
+            "version": "3.0",
         }
 
     def save_token(self, token: Any) -> dict[str, Any]:
@@ -150,7 +152,11 @@ class UpdatesWebApi(_WebApiBase):
             except OSError:
                 self._log("Chiffrement du jeton impossible (DPAPI indisponible).", "error")
                 self._toast("error", "Jeton non enregistré", "DPAPI Windows est indisponible.")
-                return {"ok": False, "has_token": bool(self._token()), "token_saved": bool(self._config.get("token_enc"))}
+                return {
+                    "ok": False,
+                    "has_token": bool(self._token()),
+                    "token_saved": bool(self._config.get("token_enc")),
+                }
             self._config["token_enc"] = encrypted
             self._config.setdefault("public_repo", updates_mod.PUBLIC_REPO)
             self._config.setdefault("private_repo", updates_mod.PRIVATE_REPO)
@@ -171,66 +177,232 @@ class UpdatesWebApi(_WebApiBase):
         self._toast("warn", "Jeton requis", "Un jeton GitHub fine-grained est nécessaire.")
         return {"ok": True, "saved": False, "has_token": False, "token_saved": False}
 
-    # -- Sélection du bundle -----------------------------------------------
+    # -- Sélection unifiée : bundle .raucb OU ISO .iso ---------------------
 
-    def _select_bundle_path(self, path: Path) -> dict[str, Any]:
+    def _clear_selection(self) -> None:
+        self._selection = None
+
+    def _accept_file_path(self, path: Path) -> dict[str, Any]:
         if path.is_dir():
-            message = "Un dossier n’est pas accepté : choisissez le fichier .raucb."
+            message = "Un dossier n’est pas accepté : déposez une ISO (.iso) ou un bundle miles-ab-X.Y.Z.raucb."
             self._log(message, "warn")
             self._toast("warn", "Dossier refusé", message)
             self._emit(
-                "bundle_selected",
+                "file_selected",
+                kind="unknown",
                 valid=False,
                 name=path.name,
                 version="",
                 subtitle=message,
+                result={"ok": False, "name": path.name, "errors": [message]},
             )
             return {"ok": False}
+        suffix = path.suffix.lower()
+        if suffix == ".iso":
+            return self._start_iso_check(path)
+        if suffix == ".raucb":
+            return self._select_bundle_path(path)
+        if not path.is_file():
+            message = "Fichier introuvable : choisissez une ISO (.iso) ou un bundle .raucb existant."
+        else:
+            message = "Fichier non pris en charge : choisissez une ISO (.iso) ou un bundle miles-ab-X.Y.Z.raucb."
+        self._clear_selection()
+        self._log(message, "warn")
+        self._toast("warn", "Fichier refusé", message)
+        self._emit(
+            "file_selected",
+            kind="unknown",
+            valid=False,
+            name=path.name,
+            version="",
+            subtitle=message,
+            result={"ok": False, "name": path.name, "errors": [message]},
+        )
+        return {"ok": False}
+
+    def _select_bundle_path(self, path: Path) -> dict[str, Any]:
         match = updates_mod.BUNDLE_RE.match(path.name)
         if match and path.is_file():
             version = match.group(1)
             try:
-                size_text = _human_size(path.stat().st_size)
+                size = path.stat().st_size
+                size_text = _human_size(size)
             except OSError:
+                size = 0
                 size_text = "taille inconnue"
-            self._bundle_path = path
+            self._selection = {
+                "kind": "bundle",
+                "path": str(path),
+                "name": path.name,
+                "version": version,
+                "size": size,
+                "size_text": size_text,
+                "sha256": "",
+            }
             subtitle = f"{size_text} · version {version} détectée"
+            result = {
+                "ok": True,
+                "name": path.name,
+                "size_text": size_text,
+                "version_text": version,
+                "sha256": "",
+                "checks": {},
+                "errors": [],
+                "ab_install": False,
+            }
             self._emit(
-                "bundle_selected",
+                "file_selected",
+                kind="bundle",
                 valid=True,
                 name=path.name,
                 version=version,
                 subtitle=subtitle,
+                result=result,
             )
             return {"ok": True}
         if not path.is_file():
             message = "Fichier introuvable : choisissez un fichier .raucb existant."
         else:
             message = "Nom attendu : miles-ab-X.Y.Z.raucb"
-        self._bundle_path = None
+        self._clear_selection()
         self._emit(
-            "bundle_selected",
+            "file_selected",
+            kind="bundle",
             valid=False,
             name=path.name,
             version="",
             subtitle=message,
+            result={"ok": False, "name": path.name, "errors": [message]},
         )
         if path.is_file():
             self._log("Nom de bundle invalide : il doit s’appeler miles-ab-X.Y.Z.raucb.", "warn")
-            self._toast("warn", "Nom de fichier invalide", "Le bundle doit s’appeler miles-ab-X.Y.Z.raucb.")
+            self._toast(
+                "warn",
+                "Nom de fichier invalide",
+                "Le bundle doit s’appeler miles-ab-X.Y.Z.raucb.",
+            )
         else:
             self._log(message, "warn")
             self._toast("warn", "Fichier introuvable", message)
         return {"ok": False}
 
-    def choose_bundle(self) -> dict[str, Any]:
+    def _start_iso_check(self, path: Path) -> dict[str, Any]:
+        if not path.is_file():
+            message = "Fichier introuvable : choisissez une image .iso existante."
+            self._clear_selection()
+            self._log(message, "warn")
+            self._toast("warn", "Fichier introuvable", message)
+            self._emit(
+                "file_selected",
+                kind="iso",
+                valid=False,
+                name=path.name,
+                version="",
+                subtitle=message,
+                result={"ok": False, "name": path.name, "errors": [message]},
+            )
+            return {"ok": False}
+        self._clear_selection()
+        self._check_seq += 1
+        seq = self._check_seq
+        self._checking = True
+        self._emit("file_checking", kind="iso", name=path.name)
+        self._log(f"Analyse de l’ISO {path.name}…", "info")
+
+        def worker() -> None:
+            try:
+                result = iso_mod.inspect_iso(path)
+            except OSError:
+                result = {
+                    "ok": False,
+                    "name": path.name,
+                    "size": 0,
+                    "errors": ["lecture impossible"],
+                    "sha256": "",
+                    "checks": {},
+                }
+            if seq != self._check_seq:
+                return
+            self._checking = False
+            ok = bool(result.get("ok"))
+            size = int(result.get("size") or 0)
+            version = result.get("version") or "inconnue"
+            name = str(result.get("name") or "ISO")
+            checks = result.get("checks") if isinstance(result.get("checks"), dict) else {}
+            errors = [str(err) for err in (result.get("errors") or [])][:6]
+            formatted: dict[str, Any] = {
+                "ok": ok,
+                "name": name,
+                "path": str(result.get("path") or path),
+                "size": size,
+                "size_text": _human_size(size),
+                "sha256": str(result.get("sha256") or ""),
+                "version": result.get("version"),
+                "version_text": version,
+                "ab_install": bool(result.get("ab_install")),
+                "checks": checks,
+                "errors": errors,
+            }
+            subtitle = (
+                f"{formatted['size_text']} · version {version} · contrôles OK"
+                if ok
+                else "Contrôles refusés — voir le détail ci-dessous"
+            )
+            if ok:
+                self._selection = {
+                    "kind": "iso",
+                    "path": str(path),
+                    "name": name,
+                    "version": version,
+                    "size": size,
+                    "size_text": formatted["size_text"],
+                    "sha256": formatted["sha256"],
+                }
+                self._emit(
+                    "file_selected",
+                    kind="iso",
+                    valid=True,
+                    name=name,
+                    version=version,
+                    subtitle=subtitle,
+                    result=formatted,
+                )
+                self._log(f"ISO vérifiée : {name} (version {version}).", "success")
+                self._toast(
+                    "success",
+                    "ISO vérifiée",
+                    f"Version {version} · prête à être envoyée pour approbation.",
+                )
+            else:
+                first_error = errors[0] if errors else "contrôles refusés"
+                self._emit(
+                    "file_selected",
+                    kind="iso",
+                    valid=False,
+                    name=name,
+                    version=version if updates_mod.SEMVER_RE.match(str(version)) else "",
+                    subtitle=subtitle,
+                    result=formatted,
+                )
+                self._log(f"ISO refusée : {name} — {first_error}.", "error")
+                self._toast("error", "ISO refusée", first_error)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "started": True}
+
+    def choose_file(self) -> dict[str, Any]:
         if self._window is None:
             return {"ok": False}
         try:
             files = self._window.create_file_dialog(
                 10,
                 allow_multiple=False,
-                file_types=("Bundle RAUC MILES (*.raucb)", "Tous les fichiers (*.*)"),
+                file_types=(
+                    "Fichiers MILES (*.iso;*.raucb)",
+                    "Images ISO MILES (*.iso)",
+                    "Bundles RAUC MILES (*.raucb)",
+                    "Tous les fichiers (*.*)",
+                ),
             )
         except Exception:  # noqa: BLE001
             self._log("Sélection de fichier impossible.", "error")
@@ -238,9 +410,15 @@ class UpdatesWebApi(_WebApiBase):
             return {"ok": False}
         if not files:
             return {"cancelled": True}
-        return self._select_bundle_path(Path(files[0]))
+        return self._accept_file_path(Path(files[0]))
 
-    # -- Publication --------------------------------------------------------
+    def choose_bundle(self) -> dict[str, Any]:
+        return self.choose_file()
+
+    def _handle_dropped_path(self, path_text: str) -> dict[str, Any]:
+        return self._accept_file_path(Path(path_text))
+
+    # -- Publication / demande d'approbation --------------------------------
 
     def publish(self, version: Any, notes: Any) -> dict[str, Any]:
         token = self._token()
@@ -251,36 +429,70 @@ class UpdatesWebApi(_WebApiBase):
         if self._publishing:
             self._log("Une publication est déjà en cours.", "warn")
             return {"ok": False}
-        version_text = str(version or "").strip()
-        notes_text = str(notes or "").strip()
-        path = self._bundle_path
-        match = updates_mod.BUNDLE_RE.match(path.name) if path is not None else None
-        if (
-            path is None
-            or not path.is_file()
-            or not match
-            or not updates_mod.SEMVER_RE.match(version_text)
-            or match.group(1) != version_text
-        ):
-            self._log(
-                "Bundle ou version invalide : le fichier doit s’appeler miles-ab-X.Y.Z.raucb.",
-                "warn",
-            )
-            self._toast(
-                "warn",
-                "Bundle invalide",
-                "Choisissez un fichier miles-ab-X.Y.Z.raucb et vérifiez la version.",
-            )
+        selection = self._selection
+        path = Path(str(selection.get("path") or "")) if selection else None
+        if selection is None or path is None or not path.is_file():
+            message = "Aucun fichier valide sélectionné : déposez une ISO (.iso) ou un bundle miles-ab-X.Y.Z.raucb."
+            self._log(message, "warn")
+            self._toast("warn", "Fichier requis", message)
             self._emit(
                 "publish_progress",
                 value=0,
                 percent=None,
-                status={
-                    "text": "Bundle ou version invalide : miles-ab-X.Y.Z.raucb est attendu.",
-                    "tone": "danger",
-                },
+                status={"text": message, "tone": "danger"},
             )
             return {"ok": False}
+        notes_text = str(notes or "").strip()
+        kind = str(selection.get("kind") or "")
+        version_input = str(version or "").strip()
+        if kind == "bundle":
+            match = updates_mod.BUNDLE_RE.match(path.name)
+            version_text = version_input or str(selection.get("version") or "")
+            if (
+                not match
+                or not updates_mod.SEMVER_RE.match(version_text)
+                or match.group(1) != version_text
+            ):
+                self._log(
+                    "Bundle ou version invalide : le fichier doit s’appeler miles-ab-X.Y.Z.raucb.",
+                    "warn",
+                )
+                self._toast(
+                    "warn",
+                    "Bundle invalide",
+                    "Choisissez un fichier miles-ab-X.Y.Z.raucb et vérifiez la version.",
+                )
+                self._emit(
+                    "publish_progress",
+                    value=0,
+                    percent=None,
+                    status={
+                        "text": "Bundle ou version invalide : miles-ab-X.Y.Z.raucb est attendu.",
+                        "tone": "danger",
+                    },
+                )
+                return {"ok": False}
+            self._start_bundle_publication(path, version_text, notes_text, token)
+            return {"ok": True}
+        if kind == "iso":
+            version_text = str(selection.get("version") or "")
+            if not updates_mod.SEMVER_RE.match(version_text):
+                message = "Version système de l’ISO introuvable : publication impossible."
+                self._log(message, "warn")
+                self._toast("warn", "Version ISO invalide", message)
+                self._emit(
+                    "publish_progress",
+                    value=0,
+                    percent=None,
+                    status={"text": message, "tone": "danger"},
+                )
+                return {"ok": False}
+            self._start_iso_publication(path, version_text, notes_text, token)
+            return {"ok": True}
+        self._log("Type de fichier non pris en charge.", "warn")
+        return {"ok": False}
+
+    def _start_bundle_publication(self, path: Path, version_text: str, notes_text: str, token: str) -> None:
         self._publishing = True
         self._emit("publish_busy", busy=True)
         self._emit("timeline", states=["active", "idle", "idle", "idle"])
@@ -353,7 +565,7 @@ class UpdatesWebApi(_WebApiBase):
                 self._toast(
                     "success",
                     "Demande envoyée",
-                    f"Version {version_text} — l’autre fondateur doit maintenant approuver.",
+                    f"Bundle {version_text} — l’autre fondateur doit maintenant approuver.",
                 )
                 threading.Timer(0.7, self.refresh_pending).start()
             except Exception as exc:  # noqa: BLE001
@@ -372,7 +584,83 @@ class UpdatesWebApi(_WebApiBase):
                 self._emit("publish_busy", busy=False)
 
         threading.Thread(target=worker, daemon=True).start()
-        return {"ok": True}
+
+    def _start_iso_publication(self, path: Path, version_text: str, notes_text: str, token: str) -> None:
+        selection = self._selection or {}
+        sha = str(selection.get("sha256") or "")
+        size = int(selection.get("size") or 0)
+        repo = str(self._config.get("repo") or iso_mod.DEFAULT_REPO)
+        self._publishing = True
+        self._emit("publish_busy", busy=True)
+        self._emit("timeline", states=["active", "idle", "idle", "idle"])
+        self._emit(
+            "publish_progress",
+            value=0,
+            percent=0,
+            status={"text": "Envoi de l’ISO dans le dépôt privé…", "tone": "accent"},
+        )
+
+        def worker() -> None:
+            try:
+                def progress(kind: str, done: int, total: int) -> None:
+                    percent = int(done * 100 / max(1, total))
+                    mapped = int(percent * 0.88)
+                    label = "Envoi ISO" if kind == "iso" else "Empreinte"
+                    self._emit(
+                        "publish_progress",
+                        value=mapped,
+                        percent=percent,
+                        status={"text": f"{label} : {percent} %", "tone": "accent"},
+                    )
+
+                iso_mod.publish_iso(path, sha, repo, token, progress)
+                self._emit("timeline", states=["done", "active", "idle", "idle"])
+                self._emit(
+                    "publish_progress",
+                    value=92,
+                    percent=92,
+                    status={"text": "Demande d’approbation en cours…", "tone": "accent"},
+                )
+                updates_mod.request_iso_publication(
+                    token, version_text, path.name, sha, max(size, path.stat().st_size), notes_text
+                )
+                self._emit("timeline", states=["done", "active", "idle", "idle"])
+                self._emit(
+                    "publish_progress",
+                    value=100,
+                    percent=100,
+                    status={
+                        "text": "Demande envoyée — en attente de l’approbation de l’autre fondateur.",
+                        "tone": "success",
+                    },
+                )
+                self._log(
+                    f"ISO {version_text} ({path.name}) envoyée dans le dépôt privé ; demande de "
+                    "publication en attente d’approbation (environnement ota-production).",
+                    "success",
+                )
+                self._toast(
+                    "success",
+                    "Demande envoyée",
+                    f"ISO {version_text} — l’autre fondateur doit maintenant approuver.",
+                )
+                threading.Timer(0.7, self.refresh_pending).start()
+            except Exception as exc:  # noqa: BLE001
+                message = str(exc)[:300]
+                self._emit("timeline", states=["error", "idle", "idle", "idle"])
+                self._emit(
+                    "publish_progress",
+                    value=0,
+                    percent=None,
+                    status={"text": "Échec : " + message, "tone": "danger"},
+                )
+                self._log("Échec : " + message, "error")
+                self._toast("error", "Envoi impossible", message)
+            finally:
+                self._publishing = False
+                self._emit("publish_busy", busy=False)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     # -- Approbations -------------------------------------------------------
 
@@ -415,12 +703,15 @@ class UpdatesWebApi(_WebApiBase):
             self._known_runs = current
             formatted: list[dict[str, Any]] = []
             for item in items:
+                workflow = str(item.get("workflow") or updates_mod.WORKFLOW_FILE)
                 formatted.append(
                     {
                         "run_id": int(item["run_id"]),
                         "environment_id": int(item["environment_id"]),
                         "environment": str(item.get("environment") or "ota-production"),
                         "title": str(item.get("title") or f"Exécution {item['run_id']}")[:160],
+                        "workflow": workflow,
+                        "kind": "iso" if workflow == updates_mod.ISO_WORKFLOW_FILE else "bundle",
                         "created_at": str(item.get("created_at") or ""),
                         "created_text": self._format_date(str(item.get("created_at") or "")),
                     }
@@ -437,7 +728,7 @@ class UpdatesWebApi(_WebApiBase):
                 self._toast(
                     "approval",
                     "Approbation en attente",
-                    f"{len(formatted)} publication(s) attendent votre décision.",
+                    f"{len(formatted)} demande(s) attendent votre décision.",
                 )
             elif new_ids:
                 newest = next((f for f in formatted if f["run_id"] in new_ids), formatted[0])
@@ -447,7 +738,7 @@ class UpdatesWebApi(_WebApiBase):
                 )
                 self._toast(
                     "approval",
-                    "Nouvelle mise à jour à approuver",
+                    "Nouvelle demande à approuver",
                     f"Exécution #{newest['run_id']} — {newest['environment']} en attente.",
                 )
 
@@ -466,7 +757,7 @@ class UpdatesWebApi(_WebApiBase):
             rid = -1
         item = next((item for item in self._pending if int(item["run_id"]) == rid), None)
         if item is None:
-            self._log("Sélectionne une publication en attente.", "warn")
+            self._log("Sélectionne une demande en attente.", "warn")
             return {"ok": False}
         if self._deciding:
             return {"ok": False}
@@ -493,10 +784,10 @@ class UpdatesWebApi(_WebApiBase):
                 self._emit("decision_done", run_id=rid, approve=decision, ok=False)
             else:
                 label = "approuvée" if decision else "refusée"
-                self._log(f"Publication {label} (exécution {rid}).", "success")
+                self._log(f"Demande {label} (exécution {rid}).", "success")
                 self._toast(
                     "success" if decision else "info",
-                    "Publication " + label,
+                    "Demande " + label,
                     (
                         f"Exécution #{rid} — le manifeste sera signé après traitement."
                         if decision
@@ -758,6 +1049,38 @@ def _human_size(size: int) -> str:
     return f"{size} o"
 
 
+def _register_drop_handler(window: Any, api: _WebApiBase) -> None:
+    """Transmet à l'API le chemin complet des fichiers glissés-déposés."""
+
+    def _on_loaded() -> None:
+        try:
+            from webview.dom import DOMEventHandler
+
+            def _on_drop(event: Any) -> None:
+                try:
+                    data = event.get("dataTransfer") if isinstance(event, dict) else None
+                    files = (data or {}).get("files") or []
+                    for item in files:
+                        if not isinstance(item, dict):
+                            continue
+                        full_path = item.get("pywebviewFullPath") or item.get("path")
+                        if full_path and hasattr(api, "_handle_dropped_path"):
+                            api._handle_dropped_path(str(full_path))
+                            break
+                except Exception:  # noqa: BLE001
+                    pass
+
+            window.dom.document.events.dragover += DOMEventHandler(lambda _e: None, prevent_default=True)
+            window.dom.document.events.drop += DOMEventHandler(_on_drop, prevent_default=True)
+        except Exception:  # noqa: BLE001
+            pass
+
+    try:
+        window.events.loaded += _on_loaded
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int = 790) -> bool:
     import webview
 
@@ -780,6 +1103,7 @@ def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int 
     if window is None:
         raise RuntimeError("fenêtre pywebview indisponible")
     api._attach(window)
+    _register_drop_handler(window, api)
     webview.start(debug=bool(os.environ.get("MILES_WEBVIEW_DEBUG")))
     return True
 

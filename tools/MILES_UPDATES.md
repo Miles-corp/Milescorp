@@ -3,8 +3,11 @@
 Application Windows (Tkinter) pour envoyer un bundle de mise à jour A/B signé et
 faire approuver sa publication par l'autre fondateur.
 
-> **Miles Updates** (cette app) sert aux **mises à jour**. **Miles ISO Drop**
-> sert uniquement à envoyer les **images ISO** d'installation.
+> **Application unique et identique pour les deux fondateurs** : **Miles Updates**
+> gère désormais **les ISO MILES (.iso) ET les bundles OTA (.raucb)**. Le même
+> paquet `Miles Updates a donner` est installé sur les deux PC ; seul le jeton
+> GitHub personnel (DPAPI) diffère localement. L’ancien outil séparé
+> « Miles ISO Drop » est intégré (son script reste disponible pour compatibilité).
 
 ## Interface
 
@@ -41,26 +44,36 @@ tuile arrondie, coins transparents, ICO 16→256 + PNG dans `tools/assets/`).
 ## Parcours
 
 Au premier lancement sans jeton enregistré, l'app s'ouvre sur **Réglages**.
-Un bundle RAUC signé n'est demandé que pour **proposer** une mise à jour :
-pour **approuver** une demande, aucun bundle n'est nécessaire (onglet
-**Approbations**). Le bundle est un **fichier** `miles-ab-X.Y.Z.raucb` (jamais
-un dossier) ; il n'est pas lié à l'installation de l'ISO.
+Pour **approuver** une demande, aucun fichier n’est nécessaire (onglet
+**Approbations**). Sur l’écran **Publier**, le glisser-déposer accepte :
 
-1. Le fondateur A construit un bundle RAUC signé `miles-ab-X.Y.Z.raucb`.
-2. Dans **Miles Updates**, onglet **Publier**, il dépose ou choisit le fichier
-   (la version est détectée), saisit quelques notes, clique
-   **Envoyer le bundle →**. L'app calcule le SHA-256, envoie le bundle dans la
-   release privée `bundles` et déclenche le workflow.
-3. Le fondateur B reçoit le mail GitHub et/ou voit la demande dans l'onglet
-   **Approbations** (badge animé + notification). Il sélectionne la ligne puis
-   clique **Approuver** ou **Refuser**.
-4. Après approbation, Actions signe et publie le manifeste. Le job peut aussi
-   être approuvé directement dans GitHub (Actions → run → Review deployments).
-5. Les box (contrôleur A/B, `auto_update: true`) vérifient toutes les 6 h,
-   téléchargent le bundle depuis le dépôt privé avec leur jeton en lecture
-   seule (`/etc/miles-ab-update/github.token`, 0600 root), l'installent sur le
-   slot inactif et planifient le redémarrage à l'heure configurée
-   (`auto_reboot_hour`, 03:00 par défaut). Le rollback santé reste actif.
+- une **ISO MILES** (`.iso`) : analyse preseed/payload/version/A/B/RAUC +
+  SHA-256, envoi dans la release privée `isos`, puis demande d’approbation via
+  `.github/workflows/publish-iso.yml` (manifeste signé `iso-latest.json`) ;
+- un **bundle OTA** (`miles-ab-X.Y.Z.raucb`) : SHA-256, envoi dans la release
+  privée `bundles`, puis demande d’approbation via
+  `.github/workflows/publish-ab-update.yml` (manifeste signé `ab-latest.json`).
+
+Le glisser-déposer utilise le pont DOM natif de pywebview/WebView2
+(`_register_drop_handler`) ; le clic sur la zone ouvre la boîte de dialogue.
+
+1. Le fondateur A prépare son fichier (ISO ou bundle `.raucb`), le glisse dans
+   **Miles Updates → Publier**, vérifie les contrôles affichés, saisit des
+   notes puis clique sur le bouton d’envoi.
+2. L’app envoie le fichier dans le dépôt privé et déclenche le workflow
+   correspondant (`publish-iso.yml` ou `publish-ab-update.yml`).
+3. Le fondateur B reçoit l’e-mail GitHub et/ou voit la demande dans l’onglet
+   **Approbations** (badge `ISO` ou `Bundle OTA`, notification). Il sélectionne
+   la demande puis **Approuver** ou **Refuser**.
+4. Après approbation, Actions signe et publie le manifeste correspondant
+   (`iso-latest.json` ou `ab-latest.json`) sur la release publique `updates`.
+5. Pour un bundle `.raucb`, les box (contrôleur A/B, `auto_update: true`)
+   vérifient toutes les 6 h, téléchargent le bundle depuis le dépôt privé avec
+   leur jeton en lecture seule (`/etc/miles-ab-update/github.token`, 0600
+   root), l’installent sur le slot inactif et planifient le redémarrage à
+   l’heure configurée (`auto_reboot_hour`, 03:00 par défaut). Le rollback
+   santé reste actif. Une ISO validée reste téléchargeable dans la release
+   privée `isos` pour flash manuel.
 
 ## Jeton GitHub de chaque poste
 

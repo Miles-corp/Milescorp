@@ -403,12 +403,33 @@ svg.svg-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
   cursor: pointer;
   transition: border-color 200ms ease, background 220ms ease, transform 200ms var(--ease), box-shadow 220ms ease;
 }
-.dropzone:hover {
-  border-color: rgba(34, 211, 238, 0.6);
-  background: rgba(10, 29, 50, 0.78);
+.dropzone:hover,
+.dropzone.dragging {
+  border-color: rgba(34, 211, 238, 0.65);
+  background: rgba(10, 29, 50, 0.82);
   transform: translateY(-1px);
-  box-shadow: 0 18px 40px -26px rgba(34, 211, 238, 0.55);
+  box-shadow: 0 18px 40px -26px rgba(34, 211, 238, 0.62);
 }
+.dropzone.dragging {
+  border-style: solid;
+  box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.14), 0 22px 48px -24px rgba(34, 211, 238, 0.7);
+}
+.dropzone.dragging .drop-icon {
+  transform: translateY(-3px) scale(1.06);
+  border-color: var(--accent);
+  background: linear-gradient(145deg, rgba(34, 211, 238, 0.26), rgba(47, 125, 255, 0.12));
+}
+.card-publish .result-area { margin: 0 0 10px; }
+.card-publish .dropzone { padding: 14px 16px 13px; margin: 12px 0 10px; }
+.card-publish .drop-icon { width: 42px; height: 42px; margin-bottom: 4px; }
+.card-publish .placeholder-box { padding: 11px 13px; }
+.card-publish .result-box { padding: 11px 13px; }
+.card-publish .chip-row { margin-top: 8px; gap: 5px; }
+.card-publish .sha-block { margin-top: 8px; }
+.card-publish .field-notes { margin-top: 8px; }
+.card-publish .btn-lg { margin-top: 12px; height: 46px; }
+.card-publish .progress-wrap { margin-top: 12px; }
+input:disabled { opacity: 0.74; color: #c4d4ea; cursor: default; }
 .dropzone:active { transform: translateY(0) scale(0.996); }
 .dropzone:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dropzone.valid { border-style: solid; border-color: rgba(52, 211, 153, 0.5); background: rgba(8, 35, 34, 0.55); }

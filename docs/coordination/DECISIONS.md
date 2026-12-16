@@ -622,4 +622,19 @@ tion et les règles de collaboration.
 - **Alternatives écartées** : rester uniquement sur Tkinter ; PySide6/Qt Quick (dépendance plus lourde) ; Flet (non installé, runtime plus gros) ; Electron/Tauri (surdimensionné pour deux fondateurs).
 - **Conséquences / limites** : dépendance `pywebview` (Windows : pythonnet + WebView2) à installer sur le PC du collègue sinon repli Tkinter ; le glisser-déposer natif de fichiers n'est pas exposé par WebView2 (sélection via boîte de dialogue) ; rendu vérifié par Playwright/Chromium et pont pywebview réel sur ce poste.
 
+## DEC-049 - Application unique aux deux fondateurs : glisser-déposer ISO/.raucb et approbation ISO
+
+- **Date** : 2026-12-16
+- **Décidé par** : Agent A, à la demande utilisateur (revue des fonctions, glisser la nouvelle ISO pour lancer la demande d’approbation au collègue, version identique pour les deux)
+- **Contexte** : les deux outils séparés (Miles Updates pour `.raucb`, Miles ISO Drop pour `.iso`) et l’absence de glisser-déposer dans la v2 compliquaient l’usage. L’utilisateur veut une seule application identique pour les deux fondateurs où déposer une ISO suffit à lancer la demande d’approbation.
+- **Décisions** :
+  1. **Application unique** : `Miles Updates` (paquet `Miles Updates a donner` identique pour `DripMind` et `IopjklAd`, seul le jeton local DPAPI diffère) accepte désormais **ISO `.iso` ou bundle `.raucb`** dans l’onglet **Publier**.
+  2. **Glisser-déposer réel** : pywebview/WebView2 enregistre un gestionnaire DOM `drop`/`dragover` (`_register_drop_handler` dans `miles_web_apps.py`) qui récupère le chemin complet (`pywebviewFullPath`) et le transmet à l’API locale. Le clic sur la zone ouvre aussi la boîte de dialogue (filtres `.iso`/`.raucb`/tous). Retour visuel `.dragging`.
+  3. **ISO** : analyse `inspect_iso` (preseed, payload, version, A/B, RAUC, SHA-256), affichage des pastilles dans l’écran Publier, upload ISO + `.sha256` dans la release privée `isos`, puis déclenchement du workflow **`.github/workflows/publish-iso.yml`** (même environnement protégé `ota-production`, approbation de l’autre fondateur obligatoire) qui signe et publie `iso-latest.json` sur la release publique `updates`.
+  4. **Bundle `.raucb`** : flux existant inchangé (release privée `bundles`, workflow `publish-ab-update.yml`, mise à jour automatique A/B des box).
+  5. **Approbations unifiées** : `pending_approvals()` interroge les deux workflows et renvoie `workflow`/`kind`; l’onglet Approbations affiche un badge `ISO` ou `Bundle OTA` et la modale de confirmation adapte le texte. `miles_iso_drop.py` reste disponible comme outil autonome hérité.
+- **Alternatives écartées** : convertir automatiquement une ISO en bundle OTA sur le PC (impossible de façon fiable sans rootfs Debian installé) ; conserver deux paquets distincts pour les fondateurs ; refuser les ISO dans Miles Updates.
+- **Conséquences / limites** : le workflow `publish-iso.yml` doit être présent sur `main` avant la première demande (poussé avec ce lot) ; l’ISO validée est publiée en privé pour flash manuel, la mise à jour en ligne automatique des box reste portée par les bundles `.raucb` ; le repli Tkinter (si pywebview absent) ne gère que le bundle/historique.
+
+
 

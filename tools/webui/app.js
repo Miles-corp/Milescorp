@@ -34,7 +34,7 @@
     updates: {
       publish: {
         title: 'Publier une mise à jour',
-        subtitle: 'Proposez un bundle RAUC signé ; pour approuver, ouvrez Approbations (aucun bundle requis).',
+        subtitle: 'Déposez une ISO ou un bundle .raucb ; l’autre fondateur approuve avant diffusion.',
       },
       approvals: {
         title: 'Approbations',
@@ -90,6 +90,8 @@
     selectedRunId: null,
     decisionBusy: false,
     publishing: false,
+    fileKind: null,
+    selectedFileValid: false,
     polling: false,
     refreshTimer: null,
     refreshInFlight: false,
@@ -114,13 +116,14 @@
     let saved = params.get('token') !== '0';
     const now = () => new Date().toLocaleTimeString('fr-FR', { hour12: false });
     const push = (ev) => queue.push(ev);
-
     const samples = [
       {
         run_id: 2147483001,
         environment_id: 7,
         environment: 'ota-production',
-        title: 'Publier une mise a jour A/B signee',
+        workflow: 'publish-iso.yml',
+        kind: 'iso',
+        title: 'Demande de mise à jour ISO',
         created_at: '2026-12-16T09:42:10Z',
         created_text: '16/12/2026 10:42',
       },
@@ -128,13 +131,64 @@
         run_id: 2147482944,
         environment_id: 7,
         environment: 'ota-production',
-        title: 'Publier une mise a jour A/B signee',
+        workflow: 'publish-ab-update.yml',
+        kind: 'bundle',
+        title: 'Bundle OTA 1.1.1',
         created_at: '2026-12-15T09:12:00Z',
         created_text: '15/12/2026 10:12',
       },
     ];
     let firstRefresh = true;
-
+    let selectedKind = null;
+    const isoResult = {
+      ok: true,
+      name: 'miles-debian13-autoinstall-20261216-ab7.iso',
+      size: 872742912,
+      size_text: '832.3 Mio',
+      sha256: '58a3d715517f3332f5a95823975949f22bb2f089e77b10db82d92191fbc398b5',
+      version: '1.1.0',
+      version_text: '1.1.0',
+      ab_install: true,
+      checks: { preseed: true, payload: true, miles_py: true, ab_install: true, rauc: true, ab_preseed: true },
+      errors: [],
+    };
+    const bundleResult = {
+      ok: true,
+      name: 'miles-ab-1.1.1.raucb',
+      size_text: '893.9 Mio',
+      version_text: '1.1.1',
+      sha256: '',
+      checks: {},
+      errors: [],
+      ab_install: false,
+    };
+    async function selectPreviewFile(kind) {
+      selectedKind = kind;
+      if (kind === 'iso') {
+        push({ type: 'file_checking', kind: 'iso', name: isoResult.name });
+        await sleep(650);
+        push({
+          type: 'file_selected',
+          kind: 'iso',
+          valid: true,
+          name: isoResult.name,
+          version: isoResult.version_text,
+          subtitle: '832.3 Mio · version 1.1.0 · contrôles OK',
+          result: isoResult,
+        });
+      } else {
+        await sleep(120);
+        push({
+          type: 'file_selected',
+          kind: 'bundle',
+          valid: true,
+          name: bundleResult.name,
+          version: bundleResult.version_text,
+          subtitle: '893.9 Mio · version 1.1.1 détectée',
+          result: bundleResult,
+        });
+      }
+    }
     const api = {
       async bootstrap() {
         return {
@@ -151,9 +205,9 @@
                 message:
                   previewMode === 'iso'
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
-                    : 'Enregistrez votre jeton dans Réglages. Pour approuver une demande, aucun bundle RAUC n’est nécessaire.',
+                    : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '2.0',
+          version: '3.0',
         };
       },
       async poll() {
@@ -178,38 +232,45 @@
         push({ type: 'toast', kind: 'success', title: 'Réglages enregistrés', message: 'Dépôt privé et jeton mis à jour.' });
         return { ok: true, repo: repo || 'Miles-corp/miles-iso-private', has_token: saved, token_saved: saved };
       },
+      async choose_file() {
+        await selectPreviewFile(params.get('kind') || 'iso');
+        return { ok: true };
+      },
       async choose_bundle() {
-        await sleep(120);
-        push({
-          type: 'bundle_selected',
-          valid: true,
-          name: 'miles-ab-1.1.0.raucb',
-          version: '1.1.0',
-          subtitle: '842.6 Mio · version 1.1.0 détectée',
-        });
+        await selectPreviewFile('bundle');
         return { ok: true };
       },
       async publish(version, notes) {
+        const kind = selectedKind || params.get('kind') || 'bundle';
+        const isIso = kind === 'iso';
         push({ type: 'publish_busy', busy: true });
         push({ type: 'timeline', states: ['active', 'idle', 'idle', 'idle'] });
-        const steps = [
-          [8, 4, 'Calcul de l’empreinte SHA-256…', 'accent'],
-          [28, 35, 'Envoi du bundle dans le dépôt privé…', 'accent'],
-          [62, 64, 'Envoi du bundle dans le dépôt privé : 64 %', 'accent'],
-          [88, 88, 'Envoi du bundle dans le dépôt privé : 88 %', 'accent'],
-        ];
+        const steps = isIso
+          ? [
+              [20, 20, 'Envoi ISO : 20 %'],
+              [45, 45, 'Envoi ISO : 45 %'],
+              [70, 70, 'Envoi ISO : 70 %'],
+              [88, 88, 'Envoi ISO : 88 %'],
+            ]
+          : [
+              [8, 4, 'Calcul de l’empreinte SHA-256…'],
+              [28, 35, 'Envoi du bundle dans le dépôt privé…'],
+              [62, 64, 'Envoi du bundle dans le dépôt privé : 64 %'],
+              [88, 88, 'Envoi du bundle dans le dépôt privé : 88 %'],
+            ];
         (async () => {
-          for (const [value, pct, text, tone] of steps) {
-            push({ type: 'publish_progress', value, percent: pct, status: { text, tone } });
-            await sleep(420);
+          for (const [value, pct, text] of steps) {
+            push({ type: 'publish_progress', value, percent: pct, status: { text, tone: 'accent' } });
+            await sleep(380);
           }
           push({ type: 'timeline', states: ['done', 'idle', 'idle', 'idle'] });
-          push({ type: 'publish_progress', value: 92, percent: 92, status: { text: 'Demande de publication en cours…', tone: 'accent' } });
-          await sleep(380);
+          push({ type: 'publish_progress', value: 92, percent: 92, status: { text: 'Demande d’approbation en cours…', tone: 'accent' } });
+          await sleep(360);
           push({ type: 'timeline', states: ['done', 'active', 'idle', 'idle'] });
           push({ type: 'publish_progress', value: 100, percent: 100, status: { text: 'Demande envoyée — en attente de l’approbation de l’autre fondateur.', tone: 'success' } });
-          push({ type: 'log', level: 'success', message: 'Bundle ' + (version || '1.1.0') + ' envoyé ; demande de publication en attente d’approbation (environnement ota-production).', time: now() });
-          push({ type: 'toast', kind: 'success', title: 'Demande envoyée', message: 'Version ' + (version || '1.1.0') + ' — l’autre fondateur doit maintenant approuver.' });
+          const ver = isIso ? '1.1.0' : version || '1.1.1';
+          push({ type: 'log', level: 'success', message: (isIso ? 'ISO ' : 'Bundle ') + ver + ' envoyé ; demande de publication en attente d’approbation (environnement ota-production).', time: now() });
+          push({ type: 'toast', kind: 'success', title: 'Demande envoyée', message: (isIso ? 'ISO ' : 'Bundle ') + ver + ' — l’autre fondateur doit maintenant approuver.' });
           push({ type: 'publish_busy', busy: false });
         })();
         return { ok: true };
@@ -221,14 +282,7 @@
         }
         setTimeout(() => {
           const items = params.get('state') === 'empty' ? [] : samples;
-          push({
-            type: 'pending',
-            items,
-            count: items.length,
-            first: firstRefresh,
-            new_ids: [],
-            synced_at: now(),
-          });
+          push({ type: 'pending', items, count: items.length, first: firstRefresh, new_ids: [], synced_at: now() });
           firstRefresh = false;
         }, 240);
         return { ok: true };
@@ -239,8 +293,8 @@
           const label = approve ? 'approuvée' : 'refusée';
           push({ type: 'decision_busy', busy: false });
           push({ type: 'decision_done', run_id: runId, approve, ok: true });
-          push({ type: 'log', level: 'success', message: 'Publication ' + label + ' (exécution ' + runId + ').', time: now() });
-          push({ type: 'toast', kind: approve ? 'success' : 'info', title: 'Publication ' + label, message: 'Exécution #' + runId + (approve ? ' — le manifeste sera signé après traitement.' : ' — la demande a été refusée.') });
+          push({ type: 'log', level: 'success', message: 'Demande ' + label + ' (exécution ' + runId + ').', time: now() });
+          push({ type: 'toast', kind: approve ? 'success' : 'info', title: 'Demande ' + label, message: 'Exécution #' + runId + (approve ? ' — le manifeste sera signé après traitement.' : ' — la demande a été refusée.') });
           push({ type: 'pending', items: samples.filter((s) => s.run_id !== runId), count: Math.max(0, samples.length - 1), first: false, new_ids: [], synced_at: now() });
         }, 700);
         return { ok: true };
@@ -248,18 +302,7 @@
       async choose_iso() {
         push({ type: 'checking', name: 'miles-debian13-autoinstall-20261216-ab7.iso' });
         setTimeout(() => {
-          const result = {
-            ok: true,
-            name: 'miles-debian13-autoinstall-20261216-ab7.iso',
-            size: 891234567,
-            size_text: '850.0 Mio',
-            sha256: 'fb308541c0b24e2fc607b281ee0da6c08ca3dd3da0dbf7b999dc4960943ba9ae',
-            version: '1.2.0',
-            version_text: '1.2.0',
-            ab_install: true,
-            checks: { preseed: true, payload: true, miles_py: true, ab_install: true, rauc: true, ab_preseed: true },
-            errors: [],
-          };
+          const result = Object.assign({}, isoResult, { size: 891234567, size_text: '850.0 Mio', version: '1.2.0', version_text: '1.2.0' });
           push({ type: 'iso_result', result, subtitle: '850.0 Mio · version 1.2.0 · contrôles OK' });
           push({ type: 'log', level: 'success', message: 'ISO vérifiée : ' + result.name + ' (version 1.2.0).', time: now() });
           push({ type: 'toast', kind: 'success', title: 'ISO vérifiée', message: 'Version 1.2.0 · prête à envoyer.' });
@@ -274,12 +317,7 @@
             push({ type: 'iso_progress', value: pct, percent: pct, status: { text: 'Envoi ISO : ' + pct + ' %', tone: 'accent' } });
             await sleep(380);
           }
-          push({
-            type: 'iso_progress',
-            value: 100,
-            percent: 100,
-            status: { text: 'ISO envoyée dans le dépôt privé — Miles-corp/miles-iso-private · release isos · miles-debian13-autoinstall-20261216-ab7.iso', tone: 'success' },
-          });
+          push({ type: 'iso_progress', value: 100, percent: 100, status: { text: 'ISO envoyée dans le dépôt privé — Miles-corp/miles-iso-private · release isos · miles-debian13-autoinstall-20261216-ab7.iso', tone: 'success' } });
           push({ type: 'iso_sent', outcome: { repo: 'Miles-corp/miles-iso-private', tag: 'isos', asset: 'miles-debian13-autoinstall-20261216-ab7.iso' }, subtitle: '850.0 Mio · version 1.2.0 · envoyée dans Miles-corp/miles-iso-private' });
           push({ type: 'log', level: 'success', message: 'ISO envoyée : miles-debian13-autoinstall-20261216-ab7.iso → Miles-corp/miles-iso-private (release isos).', time: now() });
           push({ type: 'toast', kind: 'success', title: 'ISO envoyée', message: 'miles-debian13-autoinstall-20261216-ab7.iso · Miles-corp/miles-iso-private · release isos' });
@@ -555,41 +593,210 @@
     });
   }
 
+  const TIMELINE_TEXT = {
+    bundle: [
+      ['Dépôt privé', 'Le bundle signé reste dans le dépôt privé, jamais public.'],
+      ['Approbation', 'L’autre fondateur valide ou refuse depuis son écran.'],
+      ['Signature', 'Après accord, GitHub Actions signe le manifeste public.'],
+      ['Box MILES', 'Installation dans le slot inactif, redémarrage planifié.'],
+    ],
+    iso: [
+      ['Dépôt privé', 'L’ISO vérifiée reste dans le dépôt privé, jamais publique.'],
+      ['Approbation', 'L’autre fondateur valide la demande de mise à jour.'],
+      ['Signature', 'Après accord, GitHub Actions signe le manifeste ISO public.'],
+      ['Publication', 'L’ISO reste téléchargeable dans le dépôt privé.'],
+    ],
+  };
+
+  function updateTimelineKind(kind) {
+    const texts = TIMELINE_TEXT[kind === 'iso' ? 'iso' : 'bundle'];
+    $$('#publish-timeline li').forEach((li, index) => {
+      const strong = $('strong', li);
+      const para = $('p', li);
+      if (strong && texts[index]) strong.textContent = texts[index][0];
+      if (para && texts[index]) para.textContent = texts[index][1];
+    });
+  }
+
+  function publishDefaultLabel() {
+    if (state.fileKind === 'iso') return 'Envoyer l’ISO et demander l’approbation';
+    if (state.fileKind === 'bundle') return 'Envoyer le bundle';
+    return 'Envoyer et demander l’approbation';
+  }
+
   function setPublishBusy(busy) {
     state.publishing = !!busy;
     const btn = $('#publish-btn');
     if (btn) {
-      btn.disabled = !!busy;
+      btn.disabled = !!busy || !state.selectedFileValid;
       const label = $('.btn-label', btn);
-      if (label) label.textContent = busy ? 'Envoi en cours…' : 'Envoyer le bundle';
+      if (label) label.textContent = busy ? 'Envoi en cours…' : publishDefaultLabel();
     }
     const dz = $('#bundle-drop');
     if (dz) dz.classList.toggle('busy', !!busy);
   }
 
-  function applyBundleSelection(ev) {
+  function renderPublishPlaceholder(title, subtitle, tone = '') {
+    const area = $('#bundle-result');
+    if (!area) return;
+    area.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'placeholder-box';
+    const strong = document.createElement('strong');
+    strong.textContent = title;
+    const span = document.createElement('span');
+    span.textContent = subtitle;
+    if (tone === 'accent') strong.style.color = 'var(--accent-soft)';
+    box.append(strong, span);
+    area.append(box);
+  }
+
+  function renderPublishResult(ev) {
+    const area = $('#bundle-result');
+    if (!area) return;
+    area.innerHTML = '';
+    const valid = !!ev.valid;
+    const kind = ev.kind || 'bundle';
+    const result = ev.result || {};
+    const box = document.createElement('div');
+    box.className = `result-box ${valid ? 'ok' : 'bad'}`;
+
+    const head = document.createElement('div');
+    head.className = 'result-head';
+    const orb = document.createElement('div');
+    orb.className = 'result-orb';
+    orb.innerHTML = iconSvg(valid ? 'check' : 'x');
+    const headText = document.createElement('div');
+    headText.className = 'result-head-text';
+    const strong = document.createElement('strong');
+    if (valid) {
+      strong.textContent = kind === 'iso' ? 'ISO complète — prête à envoyer' : 'Bundle OTA prêt à être envoyé';
+    } else {
+      strong.textContent = kind === 'iso' ? 'ISO refusée' : 'Fichier refusé';
+    }
+    const span = document.createElement('span');
+    const fileName = result.name || ev.name || 'Fichier';
+    const sizeText = result.size_text || '';
+    span.textContent = sizeText ? `${fileName} · ${sizeText}` : fileName;
+    headText.append(strong, span);
+    head.append(orb, headText);
+    box.append(head);
+
+    if (valid) {
+      const chips = document.createElement('div');
+      chips.className = 'chip-row';
+      const version = result.version_text || result.version || ev.version || '—';
+      chips.append(makeChip(`Version ${version}`, 'cyan'));
+      if (kind === 'iso') {
+        const checks = result.checks && typeof result.checks === 'object' ? result.checks : {};
+        const abPreseed = checks.ab_preseed !== undefined ? !!checks.ab_preseed : !!result.ab_install;
+        if (result.ab_install || checks.ab_preseed) {
+          const abOk = !!result.ab_install && abPreseed;
+          chips.append(makeChip(abOk ? 'A/B prêt' : 'A/B partiel', abOk ? 'green' : 'gold'));
+        }
+        if (checks.rauc) chips.append(makeChip('RAUC', 'green'));
+        if (checks.preseed) chips.append(makeChip('Preseed', 'green'));
+        if (checks.payload) chips.append(makeChip('Payload', 'green'));
+      } else {
+        chips.append(makeChip('Bundle OTA', 'green'));
+      }
+      box.append(chips);
+      if (result.sha256) {
+        const shaBlock = document.createElement('div');
+        shaBlock.className = 'sha-block';
+        const label = document.createElement('span');
+        label.className = 'sha-label';
+        label.textContent = 'SHA-256';
+        const shaBox = document.createElement('div');
+        shaBox.className = 'sha-box';
+        shaBox.textContent = result.sha256;
+        shaBlock.append(label, shaBox);
+        box.append(shaBlock);
+      }
+    } else {
+      const errors = Array.isArray(result.errors) && result.errors.length ? result.errors : [ev.subtitle || 'Fichier refusé'];
+      const list = document.createElement('ul');
+      list.className = 'error-list';
+      for (const err of errors.slice(0, 6)) {
+        const li = document.createElement('li');
+        li.textContent = `• ${err}`;
+        list.append(li);
+      }
+      box.append(list);
+    }
+    area.append(box);
+  }
+
+  function applyFileChecking(ev) {
+    const dz = $('#bundle-drop');
+    const title = $('#bundle-drop-title');
+    const sub = $('#bundle-drop-sub');
+    state.fileKind = 'iso';
+    state.selectedFileValid = false;
+    if (dz) {
+      dz.classList.remove('valid', 'invalid');
+      dz.classList.add('busy');
+    }
+    if (title) title.textContent = ev.name || 'Analyse de l’ISO…';
+    if (sub) sub.textContent = 'Analyse de l’ISO en cours…';
+    const versionInput = $('#bundle-version');
+    if (versionInput) {
+      versionInput.value = '';
+      versionInput.disabled = true;
+    }
+    const hint = $('#bundle-version-hint');
+    if (hint) hint.textContent = 'Version lue dans l’ISO';
+    renderPublishPlaceholder('Analyse en cours', 'Lecture de la structure ISO et calcul de l’empreinte…', 'accent');
+    updateTimelineKind('iso');
+    applyProgress('publish', 0, null, { text: `Analyse de ${ev.name || 'l’ISO'}…`, tone: 'accent' }, 'accent');
+    setPublishBusy(false);
+  }
+
+  function applyFileSelection(ev) {
     const dz = $('#bundle-drop');
     const title = $('#bundle-drop-title');
     const sub = $('#bundle-drop-sub');
     if (!dz || !title || !sub) return;
+    const kind = ev.kind || 'bundle';
+    state.fileKind = kind;
+    state.selectedFileValid = !!ev.valid;
     dz.classList.remove('valid', 'invalid', 'busy');
-    if (ev.valid) {
-      dz.classList.add('valid');
-      title.textContent = ev.name || 'Bundle sélectionné';
-      sub.textContent = ev.subtitle || '';
-      if (ev.version) {
-        const input = $('#bundle-version');
-        if (input) input.value = ev.version;
+    dz.classList.add(ev.valid ? 'valid' : 'invalid');
+    title.textContent = ev.name || (ev.valid ? 'Fichier sélectionné' : 'Fichier refusé');
+    sub.textContent = ev.subtitle || '';
+    const versionInput = $('#bundle-version');
+    const hint = $('#bundle-version-hint');
+    if (kind === 'iso') {
+      if (versionInput) {
+        versionInput.value = ev.version || (ev.result && ev.result.version_text) || '';
+        versionInput.disabled = true;
+        versionInput.placeholder = 'détectée';
       }
-      applyProgress('publish', 0, null, { text: 'Prêt à envoyer.', tone: '' }, '');
-    } else {
-      dz.classList.add('invalid');
-      title.textContent = ev.name || 'Fichier refusé';
-      sub.textContent = ev.subtitle || 'Nom attendu : miles-ab-X.Y.Z.raucb';
-      const input = $('#bundle-version');
-      if (input) input.value = '';
-      setStatusText('#publish-status', ev.subtitle || 'Nom de fichier invalide : miles-ab-X.Y.Z.raucb est attendu.', 'danger');
+      if (hint) hint.textContent = 'Version lue dans l’ISO';
+    } else if (kind === 'bundle') {
+      if (versionInput) {
+        versionInput.disabled = false;
+        versionInput.placeholder = '1.1.1';
+        if (ev.valid) versionInput.value = ev.version || (ev.result && ev.result.version_text) || '';
+        else versionInput.value = '';
+      }
+      if (hint) hint.textContent = 'miles-ab-X.Y.Z.raucb';
+    } else if (versionInput) {
+      versionInput.value = '';
+      versionInput.disabled = true;
     }
+    renderPublishResult(ev);
+    updateTimelineKind(kind);
+    if (ev.valid) {
+      applyProgress('publish', 0, null, { text: 'Prêt à envoyer pour approbation.', tone: '' }, '');
+    } else {
+      applyProgress('publish', 0, null, { text: ev.subtitle || 'Fichier refusé.', tone: 'danger' }, 'danger');
+    }
+    setPublishBusy(state.publishing);
+  }
+
+  function applyBundleSelection(ev) {
+    applyFileSelection(Object.assign({ kind: 'bundle' }, ev));
   }
 
   function updateDecisionButtons() {
@@ -634,13 +841,17 @@
       const runId = document.createElement('span');
       runId.className = 'run-id';
       runId.textContent = `Exécution #${item.run_id}`;
+      const kind = item.kind || (item.workflow === 'publish-iso.yml' ? 'iso' : 'bundle');
+      const kindChip = document.createElement('span');
+      kindChip.className = `chip ${kind === 'iso' ? 'cyan' : 'green'}`;
+      kindChip.textContent = kind === 'iso' ? 'ISO' : 'Bundle OTA';
       const env = document.createElement('span');
       env.className = 'chip gold';
       env.textContent = item.environment || 'ota-production';
       const date = document.createElement('span');
       date.className = 'row-date';
       date.textContent = item.created_text || '';
-      top.append(runId, env, date);
+      top.append(runId, kindChip, env, date);
 
       const title = document.createElement('div');
       title.className = 'row-title';
@@ -980,6 +1191,12 @@
       case 'toast':
         showToast(ev.kind, ev.title, ev.message);
         break;
+      case 'file_checking':
+        applyFileChecking(ev);
+        break;
+      case 'file_selected':
+        applyFileSelection(ev);
+        break;
       case 'bundle_selected':
         applyBundleSelection(ev);
         break;
@@ -1154,7 +1371,8 @@
   async function onBundlePick() {
     if (state.publishing) return;
     try {
-      const res = await state.api.choose_bundle();
+      const chooser = state.api.choose_file || state.api.choose_bundle;
+      const res = await chooser.call(state.api);
       if (res && res.ok === false && res.error) {
         showToast('warn', 'Sélection impossible', res.error);
       }
@@ -1164,7 +1382,7 @@
   }
 
   async function onPublish() {
-    if (state.publishing) return;
+    if (state.publishing || !state.selectedFileValid) return;
     const versionInput = $('#bundle-version');
     const notesInput = $('#bundle-notes');
     const version = versionInput ? versionInput.value.trim() : '';
@@ -1190,13 +1408,15 @@
     if (state.decisionBusy) return;
     const item = state.pending.find((i) => i.run_id === state.selectedRunId);
     if (!item) return;
+    const isIso = (item.kind || (item.workflow === 'publish-iso.yml' ? 'iso' : 'bundle')) === 'iso';
     openModal({
-      title: approve ? 'Approuver cette publication ?' : 'Refuser cette publication ?',
+      title: approve ? 'Approuver cette demande ?' : 'Refuser cette demande ?',
       message: approve
-        ? 'Votre approbation autorise GitHub Actions à signer et publier le manifeste. Cette décision est définitive.'
+        ? `Votre approbation autorise GitHub Actions à signer et publier le manifeste ${isIso ? 'ISO' : 'de mise à jour A/B'}. Cette décision est définitive.`
         : 'La demande sera refusée et aucun manifeste ne sera publié.',
       details: [
         { text: `Exécution #${item.run_id}`, strong: true },
+        { text: isIso ? 'Type : mise à jour ISO' : 'Type : bundle OTA (mise à jour en ligne)' },
         { text: `Environnement ${item.environment || 'ota-production'}` },
         { text: item.title || '' },
         { text: item.created_text ? `Créée le ${item.created_text}` : '' },
@@ -1253,7 +1473,27 @@
 
     if (state.mode === 'updates') {
       const dz = $('#bundle-drop');
-      if (dz) dz.addEventListener('click', onBundlePick);
+      if (dz) {
+        dz.addEventListener('click', onBundlePick);
+        ['dragenter', 'dragover'].forEach((evt) => {
+          dz.addEventListener(evt, (event) => {
+            event.preventDefault();
+            if (!state.publishing) dz.classList.add('dragging');
+          });
+        });
+        dz.addEventListener('dragleave', (event) => {
+          if (!dz.contains(event.relatedTarget)) dz.classList.remove('dragging');
+        });
+        dz.addEventListener('drop', (event) => {
+          event.preventDefault();
+          dz.classList.remove('dragging');
+        });
+      }
+      document.addEventListener('dragover', (event) => event.preventDefault());
+      document.addEventListener('drop', (event) => {
+        event.preventDefault();
+        if (dz) dz.classList.remove('dragging');
+      });
       const publishBtn = $('#publish-btn');
       if (publishBtn) publishBtn.addEventListener('click', onPublish);
       const refreshBtn = $('#refresh-btn');
@@ -1274,8 +1514,8 @@
       if (versionInput) {
         versionInput.addEventListener('input', () => {
           const status = $('#publish-status');
-          if (status && !state.publishing) {
-            status.textContent = 'Prêt à envoyer.';
+          if (status && !state.publishing && state.fileKind !== 'iso') {
+            status.textContent = 'Prêt à envoyer pour approbation.';
             status.className = 'status-text';
           }
         });

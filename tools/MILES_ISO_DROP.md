@@ -1,5 +1,11 @@
 # Miles ISO Drop — glisser, vérifier, envoyer une ISO
 
+> **Intégré dans Miles Updates unifié (v3)** : l’application unique des deux
+> fondateurs accepte par glisser-déposer une **ISO** ou un bundle `.raucb`,
+> vérifie le fichier et lance une **demande d’approbation** à l’autre fondateur
+> (`publish-iso.yml` ou `publish-ab-update.yml`). Ce document décrit l’ancien
+> outil autonome, conservé pour compatibilité.
+
 Petit outil Windows pour les fondateurs : déposer une ISO MILES, la vérifier
 localement, puis l'envoyer dans un **dépôt GitHub privé** partagé avec ton
 collègue.

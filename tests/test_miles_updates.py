@@ -69,6 +69,50 @@ class UpdatesConsoleTest(unittest.TestCase):
         self.assertEqual(items[0]["run_id"], 11)
         self.assertEqual(items[0]["environment_id"], 5)
 
+    def test_demande_publication_iso_envoie_les_bons_champs(self) -> None:
+        calls = []
+
+        def fake_api(method, url, token, payload=None):
+            calls.append((method, url, payload))
+            return 204, None
+
+        with mock.patch.object(updates, "api", side_effect=fake_api):
+            updates.request_iso_publication(
+                "t", "1.1.0", "miles-debian13-autoinstall-20261216-ab7.iso", "b" * 64, 2048, "notes iso"
+            )
+        method, url, payload = calls[0]
+        self.assertEqual(method, "POST")
+        self.assertIn("actions/workflows/publish-iso.yml/dispatches", url)
+        self.assertEqual(payload["ref"], "main")
+        self.assertEqual(payload["inputs"]["version"], "1.1.0")
+        self.assertEqual(payload["inputs"]["asset_name"], "miles-debian13-autoinstall-20261216-ab7.iso")
+        self.assertEqual(payload["inputs"]["size"], "2048")
+
+    def test_demande_publication_iso_refuse_nom_invalide(self) -> None:
+        with mock.patch.object(updates, "api") as fake:
+            with self.assertRaises(RuntimeError):
+                updates.request_iso_publication("t", "1.1.0", "../evil.sh", "b" * 64, 1, "")
+        fake.assert_not_called()
+
+    def test_approbations_liste_les_deux_workflows(self) -> None:
+        def fake_api(method, url, token, payload=None):
+            if "publish-ab-update.yml/runs" in url:
+                return 200, {"workflow_runs": [{"id": 11, "status": "waiting", "display_title": "bundle", "created_at": "2"}]}
+            if "publish-iso.yml/runs" in url:
+                return 200, {"workflow_runs": [{"id": 22, "status": "waiting", "display_title": "iso", "created_at": "1"}]}
+            if url.endswith("/runs/11/pending_deployments"):
+                return 200, [{"id": 5, "environment": {"name": "ota-production"}, "current_user_can_approve": True}]
+            if url.endswith("/runs/22/pending_deployments"):
+                return 200, [{"id": 6, "environment": {"name": "ota-production"}, "current_user_can_approve": True}]
+            raise AssertionError(url)
+
+        with mock.patch.object(updates, "api", side_effect=fake_api):
+            items = updates.pending_approvals("t")
+        self.assertEqual(len(items), 2)
+        by_run = {item["run_id"]: item for item in items}
+        self.assertEqual(by_run[11]["workflow"], "publish-ab-update.yml")
+        self.assertEqual(by_run[22]["workflow"], "publish-iso.yml")
+
     def test_approbation_envoie_state_approved(self) -> None:
         calls = []
 

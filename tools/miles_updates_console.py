@@ -40,10 +40,13 @@ PUBLIC_REPO = "Miles-corp/Milescorp"
 PRIVATE_REPO = "Miles-corp/miles-iso-private"
 BUNDLE_TAG = "bundles"
 WORKFLOW_FILE = "publish-ab-update.yml"
+ISO_WORKFLOW_FILE = "publish-iso.yml"
+APPROVAL_WORKFLOWS = (WORKFLOW_FILE, ISO_WORKFLOW_FILE)
 API = "https://api.github.com"
 UPLOADS = "uploads.github.com"
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
 BUNDLE_RE = re.compile(r"^miles-ab-(\d+\.\d+\.\d+)\.raucb$")
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
 
 _TOOLS_DIR = Path(__file__).resolve().parent
 if str(_TOOLS_DIR) not in sys.path:
@@ -237,10 +240,18 @@ def upload_asset(
         connection.close()
 
 
-def request_publication(token: str, version: str, asset_name: str, sha: str, size: int, notes: str) -> None:
+def _dispatch_workflow(
+    token: str,
+    workflow_file: str,
+    version: str,
+    asset_name: str,
+    sha: str,
+    size: int,
+    notes: str,
+) -> None:
     code, payload = api(
         "POST",
-        f"{API}/repos/{PUBLIC_REPO}/actions/workflows/{WORKFLOW_FILE}/dispatches",
+        f"{API}/repos/{PUBLIC_REPO}/actions/workflows/{workflow_file}/dispatches",
         token,
         {
             "ref": "main",
@@ -258,34 +269,57 @@ def request_publication(token: str, version: str, asset_name: str, sha: str, siz
         raise RuntimeError(f"demande de publication refusee (HTTP {code} : {detail})")
 
 
+def request_publication(token: str, version: str, asset_name: str, sha: str, size: int, notes: str) -> None:
+    _dispatch_workflow(token, WORKFLOW_FILE, version, asset_name, sha, size, notes)
+
+
+def request_iso_publication(token: str, version: str, asset_name: str, sha: str, size: int, notes: str) -> None:
+    if not SEMVER_RE.fullmatch(str(version)):
+        raise RuntimeError("version ISO invalide")
+    if not re.fullmatch(r"[A-Za-z0-9_.+-]+\.iso", str(asset_name)):
+        raise RuntimeError("nom d'ISO invalide")
+    if not SHA_RE.fullmatch(str(sha)):
+        raise RuntimeError("empreinte ISO invalide")
+    _dispatch_workflow(token, ISO_WORKFLOW_FILE, version, asset_name, sha, size, notes)
+
+
 def pending_approvals(token: str) -> list[dict[str, Any]]:
-    code, runs = api(
-        "GET",
-        f"{API}/repos/{PUBLIC_REPO}/actions/workflows/{WORKFLOW_FILE}/runs?per_page=10",
-        token,
-    )
-    if code != 200 or not isinstance(runs, dict):
-        raise RuntimeError(f"lecture des executions impossible (HTTP {code})")
     result: list[dict[str, Any]] = []
-    for run in runs.get("workflow_runs", []) or []:
-        if run.get("status") != "waiting":
-            continue
-        code, deployments = api(
-            "GET", f"{API}/repos/{PUBLIC_REPO}/actions/runs/{run['id']}/pending_deployments", token
+    seen_runs: set[int] = set()
+    for workflow_file in APPROVAL_WORKFLOWS:
+        code, runs = api(
+            "GET",
+            f"{API}/repos/{PUBLIC_REPO}/actions/workflows/{workflow_file}/runs?per_page=10",
+            token,
         )
-        if code != 200 or not isinstance(deployments, list):
-            continue
-        for env in deployments:
-            if isinstance(env, dict) and env.get("current_user_can_approve"):
-                result.append(
-                    {
-                        "run_id": run["id"],
-                        "title": run.get("display_title") or f"execution {run['id']}",
-                        "created_at": run.get("created_at", ""),
-                        "environment_id": env.get("id"),
-                        "environment": (env.get("environment") or {}).get("name", ""),
-                    }
-                )
+        if code != 200 or not isinstance(runs, dict):
+            raise RuntimeError(f"lecture des executions impossible (HTTP {code})")
+        for run in runs.get("workflow_runs", []) or []:
+            if run.get("status") != "waiting":
+                continue
+            run_id = int(run["id"])
+            if run_id in seen_runs:
+                continue
+            seen_runs.add(run_id)
+            code, deployments = api(
+                "GET", f"{API}/repos/{PUBLIC_REPO}/actions/runs/{run_id}/pending_deployments", token
+            )
+            if code != 200 or not isinstance(deployments, list):
+                continue
+            for env in deployments:
+                if isinstance(env, dict) and env.get("current_user_can_approve"):
+                    result.append(
+                        {
+                            "run_id": run["id"],
+                            "title": run.get("display_title") or f"execution {run['id']}",
+                            "created_at": run.get("created_at", ""),
+                            "environment_id": env.get("id"),
+                            "environment": (env.get("environment") or {}).get("name", ""),
+                            "workflow": workflow_file,
+                        }
+                    )
+                    break
+    result.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
     return result
 
 

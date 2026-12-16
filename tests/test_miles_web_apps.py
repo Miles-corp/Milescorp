@@ -89,20 +89,85 @@ class UpdatesWebApiTest(unittest.TestCase):
         with mock.patch.object(web.updates_mod, "load_config", return_value={}):
             api = web.UpdatesWebApi()
             api._attach(FakeWindow([str(tmp)]))
-            res = api.choose_bundle()
+            res = api.choose_file()
             self.assertFalse(res["ok"])
             events = api.poll()
-            self.assertTrue(any(e["type"] == "bundle_selected" and not e["valid"] for e in events))
+            self.assertTrue(any(e["type"] == "file_selected" and not e["valid"] for e in events))
             api._attach(FakeWindow([str(bundle)]))
-            res = api.choose_bundle()
+            res = api.choose_file()
             self.assertTrue(res["ok"])
             events = api.poll()
             self.assertTrue(
                 any(
-                    e["type"] == "bundle_selected" and e["valid"] and e["version"] == "1.2.0"
+                    e["type"] == "file_selected"
+                    and e["kind"] == "bundle"
+                    and e["valid"]
+                    and e["version"] == "1.2.0"
                     for e in events
                 )
             )
+
+    def test_iso_glissee_verifiee_puis_demande_approbation(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="miles-web-iso-unified-"))
+        iso_file = tmp / "miles-debian13-autoinstall-20261216-ab7.iso"
+        iso_file.write_bytes(b"iso")
+        result = {
+            "ok": True,
+            "name": iso_file.name,
+            "path": str(iso_file),
+            "size": 2048,
+            "sha256": "b" * 64,
+            "version": "1.1.0",
+            "ab_install": True,
+            "checks": {"preseed": True, "payload": True, "rauc": True, "ab_preseed": True},
+            "errors": [],
+        }
+        requested: list[tuple] = []
+        outcome = {
+            "repo": "Miles-corp/miles-iso-private",
+            "tag": "isos",
+            "asset": iso_file.name,
+            "sha256": "b" * 64,
+        }
+
+        def fake_publish(path, sha, repo, token, progress=None):
+            if progress:
+                progress("iso", 1024, 2048)
+                progress("iso", 2048, 2048)
+            return outcome
+
+        with mock.patch.object(web.updates_mod, "load_config", return_value={}), mock.patch.object(
+            web.updates_mod, "save_config"
+        ), mock.patch.object(web.updates_mod, "protect", return_value="enc"), mock.patch.object(
+            web.updates_mod, "unprotect", return_value="demo-token"
+        ), mock.patch.object(web.iso_mod, "inspect_iso", return_value=result), mock.patch.object(
+            web.iso_mod, "publish_iso", side_effect=fake_publish
+        ), mock.patch.object(
+            web.updates_mod,
+            "request_iso_publication",
+            side_effect=lambda *args: requested.append(args),
+        ), mock.patch.object(web.updates_mod, "pending_approvals", return_value=[]):
+            api = web.UpdatesWebApi()
+            api._attach(FakeWindow([]))
+            api.save_token("demo-token")
+            api.poll()
+            started = api._handle_dropped_path(str(iso_file))
+            self.assertTrue(started.get("started"))
+            events = wait_events(api, lambda evs: any(e["type"] == "file_selected" for e in evs))
+            selected = [e for e in events if e["type"] == "file_selected"][-1]
+            self.assertTrue(selected["valid"])
+            self.assertEqual(selected["kind"], "iso")
+            self.assertEqual(selected["version"], "1.1.0")
+            self.assertTrue(selected["result"]["checks"]["rauc"])
+            res = api.publish("1.1.0", "notes iso")
+            self.assertTrue(res["ok"])
+            events = wait_events(
+                api, lambda evs: any(e["type"] == "publish_busy" and e["busy"] is False for e in evs)
+            )
+            self.assertTrue(requested, events)
+            self.assertEqual(requested[0][1], "1.1.0")
+            self.assertEqual(requested[0][2], iso_file.name)
+            self.assertTrue(any(e["type"] == "publish_progress" and e["value"] == 100 for e in events))
 
     def test_publication_simulee_emet_progression_et_fin(self) -> None:
         tmp = Path(tempfile.mkdtemp(prefix="miles-web-pub-"))
