@@ -83,11 +83,28 @@ Photos fournies par l’utilisateur (7 vues, `WhatsApp Image 2026-12-16 at 13.45
 
 ---
 
-## 6. Intégration sûre de l’intro dans l’application (à consolider)
+## 6. Intégration sûre de l’intro dans l’application — synthèse (rapport WebView2)
 
-> Causes probables des crashs WebView2 + architectures sûres (fenêtre native séparée ffplay/mpv/WMP, pré-rendu, options WebView2, tests de stabilité).
+**Constat** : sans dump ni journal d’événements Windows, aucune cause unique n’est certaine, mais le contexte (lecture au lancement d’un MP4 H.264/AAC 1080p60 dans WebView2) désigne :
+1. régressions du runtime **WebView2 Evergreen** (tickets récents 2026 : crashs renderer/GPU + AudioService) ;
+2. **décodage H.264 matériel / pilote GPU** (GPU hybride Intel/NVIDIA, 60 i/s) ;
+3. **service audio** de WebView2 ;
+4. **deadlocks pywebview 6.x** sur le thread GUI (handlers bloquants, `closing`/`before_show`/`before_load`, `destroy()` depuis un worker) — corrigé seulement en pywebview 7, pas en 6.2.1.
 
-*(section en cours de rédaction — résultats de recherche en attente)*
+`file://` et la politique d’autoplay provoquent normalement un échec de lecture, pas un crash natif. La taille 3–5 Mo n’est pas un problème mémoire.
+
+**Décision recommandée** :
+- **Maintenant** : aucune vidéo dans l’application (fait, paquet stable sans `media`).
+- **Plus tard** : lecteur **natif séparé ffplay ou mpv** lancé **avant** `webview.start()` (isolation processus : un crash du lecteur ne tue pas l’app, délai max + repli silencieux + option `--no-intro`, arrêt propre du processus enfant). Ne jamais lancer l’intro en parallèle de l’initialisation WebView2.
+  - ffplay : `ffplay.exe -hide_banner -loglevel error -nostats -autoexit -fs -noborder -alwaysontop -exitonkeydown -exitonmousedown "intro.mp4"` (décodage logiciel par défaut, pas de `-hwaccel`).
+- **Alternative sans binaire externe** : pré-rendu **WebP/Canvas 24–30 i/s** (720–900p, quelques Mo à quelques dizaines de Mo, double tampon, pas de préchargement des 600 images en RAM) + audio WAV séparé via `winsound`, ou animation CSS/SVG.
+- **Si `<video>` dans WebView2 est absolument requis** : servir le MP4 par le **serveur HTTP local** de pywebview (jamais `file://`), démarrer **muet** puis unmute sur geste utilisateur, `play().catch(...)`, gérer `error/stalled/abort`, ne pas utiliser `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` (il écrase les arguments pywebview ; flags non supportés en production), définir un **`storage_path`** explicite (`%LOCALAPPDATA%\MILES\webview`) pour conserver les dumps Crashpad. Cela reste moins robuste qu’un lecteur natif.
+
+**Instrumentation à ajouter** : versions (app, Python, pywebview, runtime WebView2), journal fichier, handler `CoreWebView2.ProcessFailed`, événements `shown/loaded/closing/closed`, dumps Crashpad, journal Windows (Event 1000 Application Error / 1001 WER / 1002 Hang / 4101 Display). Méthodes `js_api` courtes et non bloquantes ; jamais d’appel pywebview bloquant dans `closing`/`before_show`/`before_load` en 6.x ; logique métier dans `webview.start(func)` ou worker ; ne pas utiliser `--disable-gpu`, `--no-sandbox` ni `os._exit()` en production.
+
+**Tests de stabilité avant livraison de l’intro** : 50 lancements à froid + 50 à chaud sans vidéo = 0 crash/hang ; avec intro native : fenêtre principale dans le délai, 0 crash ; intro absente/corrompue/lecteur absent/timeout = l’app s’ouvre quand même ; fermeture pendant l’intro sans processus orphelin ; audio absent/Bluetooth/casque sans crash ; test GPU iGPU/dGPU et runtime WebView2 stable/preview.
+
+**Sources** : pywebview docs/architecture/debugging/changelog, issues #1555, #1699, PR #1844, #1888 ; Microsoft WebView2 (browser flags, performance, ProcessFailed, diagnostics page blanche, vidéo, distribution Evergreen/Fixed Version, release notes 148/155/158) ; WebView2Feedback #5571, #5758, #5759, #5777, #5832 ; MDN Autoplay ; ffplay/mpv docs ; Media Foundation.
 
 ---
 
