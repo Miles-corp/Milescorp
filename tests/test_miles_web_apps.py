@@ -130,7 +130,7 @@ class UpdatesWebApiTest(unittest.TestCase):
             "sha256": "b" * 64,
         }
 
-        def fake_publish(path, sha, repo, token, progress=None):
+        def fake_publish(path, sha, repo, token, progress=None, **kwargs):
             if progress:
                 progress("iso", 1024, 2048)
                 progress("iso", 2048, 2048)
@@ -181,7 +181,7 @@ class UpdatesWebApiTest(unittest.TestCase):
         ), mock.patch.object(web.updates_mod, "sha256_file", lambda p, cb=None: "a" * 64), mock.patch.object(
             web.updates_mod, "ensure_private_repo"
         ), mock.patch.object(web.updates_mod, "ensure_release", return_value={"id": 1}), mock.patch.object(
-            web.updates_mod, "upload_asset", lambda t, r, p, cb=None: {"id": 2}
+            web.updates_mod, "upload_asset", lambda t, r, p, cb=None, **kwargs: {"id": 2}
         ), mock.patch.object(
             web.updates_mod,
             "request_publication",
@@ -232,6 +232,21 @@ class UpdatesWebApiTest(unittest.TestCase):
             events = wait_events(api, lambda evs: any(e["type"] == "decision_done" for e in evs))
             self.assertEqual(decisions, [("demo-token", 101, 9, True)])
             self.assertTrue(any(e["type"] == "decision_done" and e["ok"] for e in events))
+
+    def test_annuler_envoi(self) -> None:
+        with mock.patch.object(web.updates_mod, "load_config", return_value={}):
+            api = web.UpdatesWebApi()
+            self.assertFalse(api.cancel()["ok"])
+            token = web.CancelToken()
+            api._publishing = True
+            api._can_cancel = True
+            api._cancel_token = token
+            self.assertTrue(api.cancel()["ok"])
+            self.assertTrue(token.cancelled())
+            api._can_cancel = False
+            res = api.cancel()
+            self.assertFalse(res["ok"])
+            self.assertIn("Assemblage", res["error"])
 
     def test_controles_fenetre(self) -> None:
         api = web.UpdatesWebApi()

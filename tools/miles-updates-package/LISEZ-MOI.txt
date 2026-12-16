@@ -51,6 +51,8 @@ configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
      analysee (preseed, payload, version, A/B, RAUC, SHA-256) ; le bundle est
      verifie par son nom miles-ab-X.Y.Z.raucb. Cliquer sur le bouton
      « Envoyer ... et demander l'approbation ».
+   - ANNULER : pendant l'envoi, cliquer « Annuler l'envoi » (le transfert
+     s'arrete et les parties deja envoyees sont nettoyees).
    - APPROUVER ou REFUSER : onglet « Approbations », selectionner la demande
      (badge ISO ou Bundle OTA) puis « Approuver » ou « Refuser ». Un e-mail
      GitHub peut aussi arriver. Sans approbation de l'autre fondateur, rien

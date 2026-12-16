@@ -128,10 +128,13 @@
                     </div>
                   </label>
 
-                  <button id="publish-btn" class="btn btn-primary btn-block btn-lg" type="button" disabled>
-                    <span class="btn-label">Envoyer et demander l’approbation</span>
-                    <svg class="icon"><use href="#i-arrow"/></svg>
-                  </button>
+                  <div class="publish-actions">
+                    <button id="publish-btn" class="btn btn-primary btn-block btn-lg" type="button" disabled>
+                      <span class="btn-label">Envoyer et demander l’approbation</span>
+                      <svg class="icon"><use href="#i-arrow"/></svg>
+                    </button>
+                    <button id="cancel-btn" class="btn btn-danger" type="button" hidden>Annuler l’envoi</button>
+                  </div>
 
                   <div class="progress-wrap">
                     <div class="progress" id="publish-progress">

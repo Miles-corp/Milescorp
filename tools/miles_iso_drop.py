@@ -386,37 +386,28 @@ def upload_asset(
     file_path: Path,
     asset_name: str,
     progress: Optional[Callable[[int, int], None]] = None,
+    *,
+    cancel_token: Any = None,
+    sha256: Optional[str] = None,
+    phase_callback: Optional[Callable[[str], None]] = None,
 ) -> dict[str, Any]:
     for asset in release.get("assets", []) or []:
         if asset.get("name") == asset_name:
             _delete_asset(repo, token, int(asset["id"]))
-    size = file_path.stat().st_size
-    connection = http.client.HTTPSConnection(UPLOADS, timeout=120)
-    try:
-        connection.putrequest(
-            "POST",
-            f"/repos/{repo}/releases/{release['id']}/assets?name={urllib.parse.quote(asset_name)}",
-        )
-        connection.putheader("Authorization", "Bearer " + token)
-        connection.putheader("Accept", "application/vnd.github+json")
-        connection.putheader("Content-Type", "application/octet-stream")
-        connection.putheader("Content-Length", str(size))
-        connection.putheader("User-Agent", USER_AGENT)
-        connection.endheaders()
-        done = 0
-        with file_path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                connection.send(chunk)
-                done += len(chunk)
-                if progress:
-                    progress(done, size)
-        response = connection.getresponse()
-        body = response.read().decode("utf-8", "replace")
-        if response.status not in (200, 201):
-            raise RuntimeError("envoi refusé par GitHub (HTTP %s)" % response.status)
-        return json.loads(body)
-    finally:
-        connection.close()
+    from miles_fast_upload import upload_release_file  # noqa: PLC0415
+
+    return upload_release_file(
+        repo,
+        RELEASE_TAG,
+        token,
+        int(release["id"]),
+        file_path,
+        asset_name,
+        progress=progress,
+        cancel_token=cancel_token,
+        sha256=sha256,
+        phase_callback=phase_callback,
+    )
 
 
 def publish_iso(
@@ -425,8 +416,13 @@ def publish_iso(
     repo: str,
     token: str,
     progress: Optional[Callable[[str, int, int], None]] = None,
+    *,
+    cancel_token: Any = None,
+    phase_callback: Optional[Callable[[str], None]] = None,
 ) -> dict[str, Any]:
     """Envoie ISO + .sha256 dans un dépôt privé. Refuse tout dépôt public."""
+    from miles_fast_upload import CancelledUpload  # noqa: PLC0415
+
     ensure_private_repo(repo, token)
     release = ensure_release(repo, token)
     checksum_path = iso_path.with_name(iso_path.name + ".sha256")
@@ -439,7 +435,12 @@ def publish_iso(
             iso_path,
             iso_path.name,
             (lambda d, t: progress("iso", d, t)) if progress else None,
+            cancel_token=cancel_token,
+            sha256=sha256,
+            phase_callback=phase_callback,
         )
+        if cancel_token is not None and cancel_token.cancelled():
+            raise CancelledUpload("envoi annulé")
         # Relire la release pour récupérer l'ID du premier asset et éviter un
         # écrasement accidentel.
         release = ensure_release(repo, token)
@@ -450,6 +451,7 @@ def publish_iso(
             checksum_path,
             checksum_path.name,
             (lambda d, t: progress("sha", d, t)) if progress else None,
+            cancel_token=cancel_token,
         )
     finally:
         try:

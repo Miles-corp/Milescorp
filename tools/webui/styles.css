@@ -428,6 +428,10 @@ svg.svg-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .card-publish .sha-block { margin-top: 8px; }
 .card-publish .field-notes { margin-top: 8px; }
 .card-publish .btn-lg { margin-top: 12px; height: 46px; }
+.publish-actions { display: flex; align-items: stretch; gap: 10px; margin-top: 12px; }
+.publish-actions .btn-lg { margin-top: 0; flex: 1; min-width: 0; }
+#cancel-btn { flex: none; height: 46px; border-radius: 14px; padding: 0 15px; font-size: 12px; }
+#cancel-btn[hidden] { display: none; }
 .card-publish .progress-wrap { margin-top: 12px; }
 input:disabled { opacity: 0.74; color: #c4d4ea; cursor: default; }
 .dropzone:active { transform: translateY(0) scale(0.996); }

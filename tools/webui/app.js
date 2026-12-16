@@ -92,6 +92,7 @@
     publishing: false,
     fileKind: null,
     selectedFileValid: false,
+    cancelBusy: false,
     polling: false,
     refreshTimer: null,
     refreshInFlight: false,
@@ -273,6 +274,12 @@
           push({ type: 'toast', kind: 'success', title: 'Demande envoyée', message: (isIso ? 'ISO ' : 'Bundle ') + ver + ' — l’autre fondateur doit maintenant approuver.' });
           push({ type: 'publish_busy', busy: false });
         })();
+        return { ok: true };
+      },
+      async cancel() {
+        if (!selectedKind) return { ok: false, error: 'Aucun envoi en cours.' };
+        push({ type: 'toast', kind: 'info', title: 'Envoi annulé', message: 'Le transfert a été interrompu.' });
+        push({ type: 'publish_busy', busy: false });
         return { ok: true };
       },
       async refresh_pending() {
@@ -626,11 +633,18 @@
 
   function setPublishBusy(busy) {
     state.publishing = !!busy;
+    if (!busy) state.cancelBusy = false;
     const btn = $('#publish-btn');
     if (btn) {
       btn.disabled = !!busy || !state.selectedFileValid;
       const label = $('.btn-label', btn);
       if (label) label.textContent = busy ? 'Envoi en cours…' : publishDefaultLabel();
+    }
+    const cancelBtn = $('#cancel-btn');
+    if (cancelBtn) {
+      cancelBtn.hidden = !busy;
+      cancelBtn.disabled = !busy || state.cancelBusy;
+      cancelBtn.textContent = state.cancelBusy ? 'Annulation…' : 'Annuler l’envoi';
     }
     const dz = $('#bundle-drop');
     if (dz) dz.classList.toggle('busy', !!busy);
@@ -1398,6 +1412,39 @@
     }
   }
 
+  async function onCancelPublish() {
+    if (!state.publishing || state.cancelBusy) return;
+    state.cancelBusy = true;
+    const cancelBtn = $('#cancel-btn');
+    if (cancelBtn) {
+      cancelBtn.disabled = true;
+      cancelBtn.textContent = 'Annulation…';
+    }
+    try {
+      const cancel = state.api.cancel;
+      if (!cancel) {
+        state.cancelBusy = false;
+        return;
+      }
+      const res = await cancel.call(state.api);
+      if (res && res.ok === false) {
+        state.cancelBusy = false;
+        if (cancelBtn) {
+          cancelBtn.disabled = false;
+          cancelBtn.textContent = 'Annuler l’envoi';
+        }
+        if (res.error) showToast('warn', 'Annulation impossible', res.error);
+      }
+    } catch (_err) {
+      state.cancelBusy = false;
+      if (cancelBtn) {
+        cancelBtn.disabled = false;
+        cancelBtn.textContent = 'Annuler l’envoi';
+      }
+      showToast('error', 'Annulation impossible', 'Impossible de contacter le service local.');
+    }
+  }
+
   async function onRefreshClick() {
     const refreshBtn = $('#refresh-btn');
     if (refreshBtn) refreshBtn.disabled = true;
@@ -1496,6 +1543,8 @@
       });
       const publishBtn = $('#publish-btn');
       if (publishBtn) publishBtn.addEventListener('click', onPublish);
+      const cancelBtn = $('#cancel-btn');
+      if (cancelBtn) cancelBtn.addEventListener('click', onCancelPublish);
       const refreshBtn = $('#refresh-btn');
       if (refreshBtn) refreshBtn.addEventListener('click', onRefreshClick);
       const approveBtn = $('#approve-btn');

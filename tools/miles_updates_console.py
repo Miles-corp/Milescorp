@@ -207,37 +207,28 @@ def upload_asset(
     release: dict[str, Any],
     path: Path,
     progress: Optional[Callable[[int, int], None]] = None,
+    *,
+    cancel_token: Any = None,
+    sha256: Optional[str] = None,
+    phase_callback: Optional[Callable[[str], None]] = None,
 ) -> dict[str, Any]:
     for asset in release.get("assets", []) or []:
         if asset.get("name") == path.name:
             api("DELETE", f"{API}/repos/{PRIVATE_REPO}/releases/assets/{asset['id']}", token)
-    connection = http.client.HTTPSConnection(UPLOADS, timeout=600)
-    try:
-        connection.putrequest(
-            "POST",
-            f"/repos/{PRIVATE_REPO}/releases/{release['id']}/assets?name={urllib.parse.quote(path.name)}",
-        )
-        connection.putheader("Authorization", "Bearer " + token)
-        connection.putheader("Accept", "application/vnd.github+json")
-        connection.putheader("User-Agent", "miles-updates-console/1.0")
-        connection.putheader("Content-Type", "application/octet-stream")
-        size = path.stat().st_size
-        connection.putheader("Content-Length", str(size))
-        connection.endheaders()
-        done = 0
-        with path.open("rb") as handle:
-            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-                connection.send(chunk)
-                done += len(chunk)
-                if progress:
-                    progress(done, size)
-        response = connection.getresponse()
-        body = response.read().decode("utf-8", "replace")
-        if response.status not in (200, 201):
-            raise RuntimeError(f"envoi du bundle refuse (HTTP {response.status})")
-        return json.loads(body)
-    finally:
-        connection.close()
+    from miles_fast_upload import upload_release_file  # noqa: PLC0415
+
+    return upload_release_file(
+        PRIVATE_REPO,
+        BUNDLE_TAG,
+        token,
+        int(release["id"]),
+        path,
+        path.name,
+        progress=progress,
+        cancel_token=cancel_token,
+        sha256=sha256,
+        phase_callback=phase_callback,
+    )
 
 
 def _dispatch_workflow(

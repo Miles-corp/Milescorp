@@ -1,0 +1,103 @@
+name: Assembler un fichier MILES
+
+# Reçoit les parties envoyées en parallèle par Miles Updates dans la release
+# privée (isos ou bundles), les concatène dans l'ordre, vérifie taille + SHA-256
+# puis publie le fichier final unique et supprime les parties.
+# Aucun secret de signature n'est utilisé ici.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag de la release privee (isos ou bundles)"
+        required: true
+        type: string
+      asset_name:
+        description: "Nom du fichier final (ex. miles-ab-1.1.1.raucb)"
+        required: true
+        type: string
+      prefix:
+        description: "Prefixe unique des parties"
+        required: true
+        type: string
+      parts:
+        description: "Nombre de parties"
+        required: true
+        type: string
+      sha256:
+        description: "SHA-256 attendu du fichier final"
+        required: true
+        type: string
+      size:
+        description: "Taille attendue du fichier final"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: assemble-${{ inputs.release_tag }}-${{ inputs.asset_name }}
+  cancel-in-progress: false
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: ${{ inputs.release_tag }}
+      ASSET: ${{ inputs.asset_name }}
+      PREFIX: ${{ inputs.prefix }}
+      PARTS: ${{ inputs.parts }}
+      SHA: ${{ inputs.sha256 }}
+      SIZE: ${{ inputs.size }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Valider les entrees
+        run: |
+          set -euo pipefail
+          printf '%s' "$TAG" | grep -Eq '^(isos|bundles)$' || { echo "tag invalide"; exit 1; }
+          printf '%s' "$ASSET" | grep -Eq '^[A-Za-z0-9_.+-]+$' || { echo "nom de fichier invalide"; exit 1; }
+          printf '%s' "$PREFIX" | grep -Eq '^[A-Za-z0-9_.-]+$' || { echo "prefixe invalide"; exit 1; }
+          printf '%s' "$PARTS" | grep -Eq '^[0-9]{1,2}$' || { echo "nombre de parties invalide"; exit 1; }
+          [ "$PARTS" -ge 2 ] && [ "$PARTS" -le 16 ] || { echo "nombre de parties hors bornes"; exit 1; }
+          printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{64}$' || { echo "sha256 invalide"; exit 1; }
+          printf '%s' "$SIZE" | grep -Eq '^[1-9][0-9]*$' || { echo "taille invalide"; exit 1; }
+
+      - name: Assembler et verifier
+        run: |
+          set -euo pipefail
+          mkdir -p parts out
+          for i in $(seq 1 "$PARTS"); do
+            name=$(printf '%s%02d' "$PREFIX" "$i")
+            gh release download "$TAG" --repo "$REPO" --pattern "$name" --dir parts --clobber
+          done
+          ls -l parts
+          out="out/$ASSET"
+          : > "$out"
+          for i in $(seq 1 "$PARTS"); do
+            name=$(printf '%s%02d' "$PREFIX" "$i")
+            cat "parts/$name" >> "$out"
+          done
+          actual_size=$(stat -c %s "$out")
+          if [ "$actual_size" != "$SIZE" ]; then
+            echo "Taille inattendue : $actual_size != $SIZE"
+            exit 1
+          fi
+          actual_sha=$(sha256sum "$out" | cut -d' ' -f1)
+          if [ "$actual_sha" != "$SHA" ]; then
+            echo "SHA-256 inattendu : $actual_sha != $SHA"
+            exit 1
+          fi
+          gh release upload "$TAG" "$out" --repo "$REPO" --clobber
+          echo "Fichier $ASSET assemble et verifie."
+
+      - name: Nettoyer les parties
+        if: always()
+        run: |
+          set -uo pipefail
+          for i in $(seq 1 "$PARTS"); do
+            name=$(printf '%s%02d' "$PREFIX" "$i")
+            gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes 2>/dev/null || true
+          done

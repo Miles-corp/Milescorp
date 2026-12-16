@@ -26,6 +26,7 @@ if str(TOOLS_DIR) not in sys.path:
 
 import miles_iso_drop as iso_mod  # noqa: E402
 import miles_updates_console as updates_mod  # noqa: E402
+from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
 
@@ -108,6 +109,8 @@ class UpdatesWebApi(_WebApiBase):
         self._checking = False
         self._check_seq = 0
         self._selection: Optional[dict[str, Any]] = None
+        self._cancel_token: Optional[CancelToken] = None
+        self._can_cancel = False
 
     # -- Jeton / configuration ---------------------------------------------
 
@@ -492,8 +495,19 @@ class UpdatesWebApi(_WebApiBase):
         self._log("Type de fichier non pris en charge.", "warn")
         return {"ok": False}
 
+    def cancel(self) -> dict[str, Any]:
+        if not self._publishing:
+            return {"ok": False, "error": "Aucun envoi en cours."}
+        if not self._can_cancel or self._cancel_token is None:
+            return {"ok": False, "error": "Assemblage en cours : annulation impossible."}
+        self._cancel_token.cancel()
+        return {"ok": True}
+
     def _start_bundle_publication(self, path: Path, version_text: str, notes_text: str, token: str) -> None:
         self._publishing = True
+        cancel_token = CancelToken()
+        self._cancel_token = cancel_token
+        self._can_cancel = True
         self._emit("publish_busy", busy=True)
         self._emit("timeline", states=["active", "idle", "idle", "idle"])
         self._emit(
@@ -522,8 +536,14 @@ class UpdatesWebApi(_WebApiBase):
                     percent=0,
                     status={"text": "Calcul de l’empreinte SHA-256…", "tone": "accent"},
                 )
-                sha = updates_mod.sha256_file(path, lambda d, t: progress("sha", d, t))
+
+                def on_hash(done: int, total: int) -> None:
+                    cancel_token.raise_if_cancelled()
+                    progress("sha", done, total)
+
+                sha = updates_mod.sha256_file(path, on_hash)
                 size = path.stat().st_size
+                cancel_token.raise_if_cancelled()
                 self._emit(
                     "publish_progress",
                     value=15,
@@ -532,13 +552,28 @@ class UpdatesWebApi(_WebApiBase):
                 )
                 updates_mod.ensure_private_repo(token)
                 release = updates_mod.ensure_release(token)
+                cancel_token.raise_if_cancelled()
                 self._emit(
                     "publish_progress",
                     value=16,
                     percent=16,
                     status={"text": "Envoi du bundle dans le dépôt privé…", "tone": "accent"},
                 )
-                updates_mod.upload_asset(token, release, path, lambda d, t: progress("upload", d, t))
+
+                def phase(value: str) -> None:
+                    self._can_cancel = value == "uploading"
+
+                updates_mod.upload_asset(
+                    token,
+                    release,
+                    path,
+                    lambda d, t: progress("upload", d, t),
+                    cancel_token=cancel_token,
+                    sha256=sha,
+                    phase_callback=phase,
+                )
+                self._can_cancel = False
+                cancel_token.raise_if_cancelled()
                 self._emit("timeline", states=["done", "active", "idle", "idle"])
                 self._emit(
                     "publish_progress",
@@ -568,6 +603,16 @@ class UpdatesWebApi(_WebApiBase):
                     f"Bundle {version_text} — l’autre fondateur doit maintenant approuver.",
                 )
                 threading.Timer(0.7, self.refresh_pending).start()
+            except CancelledUpload:
+                self._emit("timeline", states=["idle", "idle", "idle", "idle"])
+                self._emit(
+                    "publish_progress",
+                    value=0,
+                    percent=None,
+                    status={"text": "Envoi annulé.", "tone": "warn"},
+                )
+                self._log("Envoi annulé par l’utilisateur.", "warn")
+                self._toast("info", "Envoi annulé", "Le transfert a été interrompu.")
             except Exception as exc:  # noqa: BLE001
                 message = str(exc)[:300]
                 self._emit("timeline", states=["error", "idle", "idle", "idle"])
@@ -581,6 +626,8 @@ class UpdatesWebApi(_WebApiBase):
                 self._toast("error", "Envoi impossible", message)
             finally:
                 self._publishing = False
+                self._can_cancel = False
+                self._cancel_token = None
                 self._emit("publish_busy", busy=False)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -591,6 +638,9 @@ class UpdatesWebApi(_WebApiBase):
         size = int(selection.get("size") or 0)
         repo = str(self._config.get("repo") or iso_mod.DEFAULT_REPO)
         self._publishing = True
+        cancel_token = CancelToken()
+        self._cancel_token = cancel_token
+        self._can_cancel = True
         self._emit("publish_busy", busy=True)
         self._emit("timeline", states=["active", "idle", "idle", "idle"])
         self._emit(
@@ -613,7 +663,20 @@ class UpdatesWebApi(_WebApiBase):
                         status={"text": f"{label} : {percent} %", "tone": "accent"},
                     )
 
-                iso_mod.publish_iso(path, sha, repo, token, progress)
+                def phase(value: str) -> None:
+                    self._can_cancel = value == "uploading"
+
+                iso_mod.publish_iso(
+                    path,
+                    sha,
+                    repo,
+                    token,
+                    progress,
+                    cancel_token=cancel_token,
+                    phase_callback=phase,
+                )
+                self._can_cancel = False
+                cancel_token.raise_if_cancelled()
                 self._emit("timeline", states=["done", "active", "idle", "idle"])
                 self._emit(
                     "publish_progress",
@@ -645,6 +708,16 @@ class UpdatesWebApi(_WebApiBase):
                     f"ISO {version_text} — l’autre fondateur doit maintenant approuver.",
                 )
                 threading.Timer(0.7, self.refresh_pending).start()
+            except CancelledUpload:
+                self._emit("timeline", states=["idle", "idle", "idle", "idle"])
+                self._emit(
+                    "publish_progress",
+                    value=0,
+                    percent=None,
+                    status={"text": "Envoi annulé.", "tone": "warn"},
+                )
+                self._log("Envoi annulé par l’utilisateur.", "warn")
+                self._toast("info", "Envoi annulé", "Le transfert a été interrompu.")
             except Exception as exc:  # noqa: BLE001
                 message = str(exc)[:300]
                 self._emit("timeline", states=["error", "idle", "idle", "idle"])
@@ -658,6 +731,8 @@ class UpdatesWebApi(_WebApiBase):
                 self._toast("error", "Envoi impossible", message)
             finally:
                 self._publishing = False
+                self._can_cancel = False
+                self._cancel_token = None
                 self._emit("publish_busy", busy=False)
 
         threading.Thread(target=worker, daemon=True).start()
