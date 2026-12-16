@@ -19,6 +19,7 @@ import time
 ISO = sys.argv[1]
 KEEP = '--keep' in sys.argv
 OUT = '/root/qtest-install'
+DISK_SIZE = os.environ.get('MILES_TEST_DISK_SIZE', '128G')
 DISK = os.path.join(OUT, 'disk.qcow2')
 KEY = '/mnt/c/Users/StanC/Desktop/Milescorp/releases/miles-box_ed25519'
 # sur /mnt/c (drvfs) les droits sont 0777 : OpenSSH refuse une cle privee
@@ -62,8 +63,8 @@ def main():
     # --- 1. disque neuf ---
     if os.path.exists(DISK):
         os.unlink(DISK)
-    run(['qemu-img', 'create', '-f', 'qcow2', DISK, '24G'], 'installer.log')
-    print('disque :', DISK)
+    run(['qemu-img', 'create', '-f', 'qcow2', DISK, DISK_SIZE], 'installer.log')
+    print('disque :', DISK, DISK_SIZE)
 
     # --- 2. installation ---
     cmd = ['qemu-system-x86_64', '-m', '2048', '-smp', '2',
@@ -110,8 +111,8 @@ def main():
     print('SSH par cle : OK')
 
     # --- 4. attente du provisionnement ---
-    for _ in range(90):
-        r = ssh('test -f /var/lib/miles-provision.done && echo DONE', timeout=20)
+    for _ in range(120):
+        r = ssh('test -f /var/lib/miles-data/system/miles-provision.done && echo DONE', timeout=20)
         if 'DONE' in r.stdout:
             break
         time.sleep(10)
@@ -123,7 +124,11 @@ def main():
         'hostname/host': 'hostname',
         'no-ttyS0-grub': "grep -R 'console=ttyS0' /etc/default/grub /boot/grub/grub.cfg || echo AUCUN",
         'firmware-amd': "dpkg -l firmware-amd-graphics 2>/dev/null | tail -1 | awk '{print $1, $2, $3}'",
-        'services': 'systemctl is-active miles miles-companion',
+        'system-version': 'cat /etc/miles-system-version',
+        'partitions': "lsblk -o NAME,PARTN,SIZE,FSTYPE,PARTLABEL,MOUNTPOINTS",
+        'ab-configured': 'ls -l /var/lib/miles-data/system/miles-ab-configured 2>&1; rauc status 2>&1 | head -20',
+        'services': 'systemctl is-active miles miles-companion rauc miles-ab-health miles-ab-controller',
+        'auto-timer': 'systemctl is-enabled miles-ab-auto.timer; systemctl is-active miles-ab-auto.timer',
         'failed': 'systemctl --failed --no-legend | wc -l',
         'http8080': "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/ ; echo",
         'http8787': "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/ ; echo",
@@ -131,7 +136,7 @@ def main():
         'ssh-root': "grep -h PermitRootLogin /etc/ssh/sshd_config.d/*.conf 2>/dev/null | tr '\\n' ' '",
         'authorized': 'wc -l < ~/.ssh/authorized_keys',
         'env': "grep -v '^#' /opt/Milescorp/.env | sed 's/=.*/=<masque>/'",
-        'provision': 'cat /var/lib/miles-provision.done 2>/dev/null',
+        'provision': 'cat /var/lib/miles-data/system/miles-provision.done 2>/dev/null; tail -5 /var/log/miles-provision.log',
         'late': 'tail -3 /var/log/miles-late.log',
         'boot': 'uptime -p',
     }
