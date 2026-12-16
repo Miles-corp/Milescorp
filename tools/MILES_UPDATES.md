@@ -34,6 +34,12 @@ tuile arrondie, coins transparents, ICO 16→256 + PNG dans `tools/assets/`).
 
 ## Parcours
 
+Au premier lancement sans jeton enregistré, l'app s'ouvre sur **Réglages**.
+Un bundle RAUC signé n'est demandé que pour **proposer** une mise à jour :
+pour **approuver** une demande, aucun bundle n'est nécessaire (onglet
+**Approbations**). Le bundle est un **fichier** `miles-ab-X.Y.Z.raucb` (jamais
+un dossier) ; il n'est pas lié à l'installation de l'ISO.
+
 1. Le fondateur A construit un bundle RAUC signé `miles-ab-X.Y.Z.raucb`.
 2. Dans **Miles Updates**, onglet **Publier**, il dépose ou choisit le fichier
    (la version est détectée), saisit quelques notes, clique

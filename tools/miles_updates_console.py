@@ -339,7 +339,17 @@ class ConsoleApp:
         self.theme = self.shell.theme
         self._build_shell_views()
         self._apply_connection_status()
-        self.shell.show_view("publish", animate=False)
+        initial_view = "publish" if self.token() else "settings"
+        self.shell.show_view(initial_view, animate=False)
+        if initial_view == "settings":
+            self.root.after(
+                500,
+                lambda: self.shell.toast(
+                    "Bienvenue dans Miles Updates",
+                    "Enregistrez votre jeton dans Réglages. Pour approuver une demande, aucun bundle RAUC n’est nécessaire.",
+                    "info",
+                ),
+            )
         self.root.after(350, self.refresh)
 
     # -- Construction des vues ---------------------------------------------
@@ -351,7 +361,7 @@ class ConsoleApp:
             "Publier",
             "upload",
             "Publier une mise à jour",
-            "Envoyez un bundle RAUC signé ; l’autre fondateur l’approuve avant diffusion.",
+            "Proposez un bundle RAUC signé ; pour approuver, ouvrez Approbations (aucun bundle requis).",
             self._build_publish_view,
         )
         shell.add_view(
@@ -400,7 +410,7 @@ class ConsoleApp:
         ).grid(row=0, column=0, sticky="w")
         tk.Label(
             head,
-            text="Fichier signé au format miles-ab-X.Y.Z.raucb",
+            text="Fichier .raucb signé — pour proposer une mise à jour uniquement.",
             bg=BG_CARD,
             fg=TEXT_MUTED,
             font=theme.font("small"),
@@ -410,8 +420,8 @@ class ConsoleApp:
         self.dropzone = DropZone(
             body,
             theme,
-            title="Déposez le bundle ici",
-            subtitle="ou cliquez pour parcourir vos fichiers",
+            title="Déposez le fichier .raucb ici",
+            subtitle="ou cliquez pour choisir un fichier (pas un dossier)",
             command=self.pick_file,
             glyph="upload",
             height=148,

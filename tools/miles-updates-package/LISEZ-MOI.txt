@@ -38,16 +38,20 @@ les images ISO d'installation. Pour les mises a jour, c'est bien
    - Copier le jeton (il ne sera plus affiche).
 
 4. UTILISER
-   Ouvrir « Miles Updates » sur le Bureau, aller dans « Reglages », coller le
-   jeton dans le champ « Nouveau jeton » puis cliquer « Enregistrer le jeton ».
-   Le jeton est chiffre localement par Windows (DPAPI) et n'est jamais affiche.
+   Ouvrir « Miles Updates » sur le Bureau. Au premier lancement, l'onglet
+   « Reglages » s'ouvre : coller le jeton dans le champ « Nouveau jeton » puis
+   cliquer « Enregistrer le jeton ». Le jeton est chiffre localement par
+   Windows (DPAPI) et n'est jamais affiche.
 
-   - Pour PROPOSER une mise a jour : onglet « Publier », deposer ou choisir le
-     bundle signe (miles-ab-X.Y.Z.raucb), saisir des notes, puis cliquer
-     « Envoyer le bundle -> ».
-   - Pour APPROUVER ou REFUSER : onglet « Approbations », selectionner la
-     demande en attente puis cliquer « Approuver » ou « Refuser ». Un e-mail
-     GitHub peut aussi arriver. Une fois approuvee, GitHub Actions signe et
-     publie le manifeste.
+   - Pour APPROUVER ou REFUSER (cas le plus courant) : aucun bundle RAUC n'est
+     necessaire. Aller dans l'onglet « Approbations », selectionner la demande
+     en attente puis cliquer « Approuver » ou « Refuser ». Un e-mail GitHub
+     peut aussi arriver. Une fois approuvee, GitHub Actions signe et publie le
+     manifeste.
+   - Pour PROPOSER une mise a jour : onglet « Publier », deposer ou choisir un
+     FICHIER (pas un dossier) nomme miles-ab-X.Y.Z.raucb, saisir des notes,
+     puis cliquer « Envoyer le bundle -> ». Ce fichier .raucb est construit
+     par le fondateur qui propose la mise a jour ; il ne sert pas a installer
+     l'ISO et n'est pas demande pour approuver.
 
 Aucune cle privee ni aucun jeton n'est contenu dans ce paquet.
