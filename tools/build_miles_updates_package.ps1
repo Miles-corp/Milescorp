@@ -15,7 +15,7 @@ if (Test-Path $dest) {
 }
 New-Item -ItemType Directory -Path $dest -Force | Out-Null
 Set-Content -Path (Join-Path $dest '.miles-updates-package') -Value 'Miles Updates package' -Encoding ascii
-foreach ($name in @('miles_updates_console.py', 'miles_ui.py', 'miles_web_apps.py', 'install-miles-updates.ps1', 'requirements-webui.txt')) {
+foreach ($name in @('miles_updates_console.py', 'miles_iso_drop.py', 'miles_ui.py', 'miles_web_apps.py', 'install-miles-updates.ps1', 'requirements-webui.txt')) {
     Copy-Item -LiteralPath (Join-Path $here $name) -Destination (Join-Path $dest $name)
 }
 Copy-Item -Path (Join-Path $here 'miles-updates-package\*') -Destination $dest -Force
