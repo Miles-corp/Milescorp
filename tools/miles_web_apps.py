@@ -39,13 +39,67 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.4.3"
+APP_VERSION = "3.4.4"
 APP_UPDATE_MANIFEST_URL = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
 )
 APP_UPDATE_URL_PREFIX = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/"
 )
+# CREATE_NO_WINDOW uniquement : DETACHED_PROCESS (0x8) fait quitter powershell.exe
+# immédiatement sans exécuter le script de mise à jour.
+HIDDEN_PROCESS_FLAGS = 0x08000000 if os.name == "nt" else 0
+
+
+def _ps_quote(value: str) -> str:
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def build_update_script(
+    *,
+    target_pid: int,
+    staging: str,
+    dest: str,
+    python_exe: str,
+    launch_script: str,
+    log_path: str,
+) -> str:
+    """Script PowerShell de remplacement des fichiers puis relance automatique."""
+    launch_arg = _ps_quote('"' + launch_script + '"')
+    return (
+        "$ErrorActionPreference = 'Continue'\n"
+        f"$targetPid = {int(target_pid)}\n"
+        f"$log = {_ps_quote(log_path)}\n"
+        f"$staging = {_ps_quote(staging)}\n"
+        f"$dest = {_ps_quote(dest)}\n"
+        "function Write-Log([string]$msg) {\n"
+        "  try { Add-Content -LiteralPath $log -Value ('[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $msg) -Encoding UTF8 } catch {}\n"
+        "}\n"
+        "try { Set-Content -LiteralPath $log -Value '' -Encoding UTF8 } catch {}\n"
+        'Write-Log "Demarrage maj : pid=$targetPid staging=$staging dest=$dest"\n'
+        "try { Wait-Process -Id $targetPid -Timeout 45 -ErrorAction SilentlyContinue } catch {}\n"
+        "Start-Sleep -Milliseconds 700\n"
+        "$copied = $false\n"
+        "for ($i = 0; $i -lt 20; $i++) {\n"
+        "  try {\n"
+        "    Copy-Item -Path (Join-Path $staging '*') -Destination $dest -Recurse -Force -ErrorAction Stop\n"
+        "    $copied = $true\n"
+        "    Write-Log ('Copie OK tentative ' + ($i + 1))\n"
+        "    break\n"
+        "  } catch {\n"
+        "    Write-Log ('Copie tentative ' + ($i + 1) + ' echouee : ' + $_.Exception.Message)\n"
+        "    Start-Sleep -Milliseconds 500\n"
+        "  }\n"
+        "}\n"
+        "if (-not $copied) { Write-Log 'ECHEC copie'; exit 1 }\n"
+        "try {\n"
+        f"  Start-Process -FilePath {_ps_quote(python_exe)} -ArgumentList {launch_arg} -WorkingDirectory $dest -ErrorAction Stop\n"
+        "  Write-Log 'Relance OK'\n"
+        "} catch {\n"
+        "  Write-Log ('ECHEC relance : ' + $_.Exception.Message)\n"
+        "  exit 1\n"
+        "}\n"
+    )
 
 
 def _version_key(value: str) -> tuple[int, ...]:
@@ -1620,28 +1674,18 @@ class UpdatesWebApi(_WebApiBase):
                     python_exe = str(pyw)
                 launch_script = str(TOOLS_DIR / "miles_updates_console.py")
 
-                def psq(value: str) -> str:
-                    return "'" + value.replace("'", "''") + "'"
-
                 updater = updates_root / "apply-update.ps1"
                 updater.write_text(
-                    "$ErrorActionPreference = 'Stop'\n"
-                    f"$targetPid = {os.getpid()}\n"
-                    "try { Wait-Process -Id $targetPid -Timeout 45 -ErrorAction SilentlyContinue } catch {}\n"
-                    "Start-Sleep -Milliseconds 700\n"
-                    "$copied = $false\n"
-                    "for ($i = 0; $i -lt 15; $i++) {\n"
-                    "  try {\n"
-                    f"    Copy-Item -Path (Join-Path {psq(staging_str)} '*') -Destination {psq(dest)} -Recurse -Force\n"
-                    "    $copied = $true\n"
-                    "    break\n"
-                    "  } catch { Start-Sleep -Milliseconds 400 }\n"
-                    "}\n"
-                    "if (-not $copied) { exit 1 }\n"
-                    f"Start-Process -FilePath {psq(python_exe)} -ArgumentList {psq('\"' + launch_script + '\"')} -WorkingDirectory {psq(dest)}\n",
+                    build_update_script(
+                        target_pid=os.getpid(),
+                        staging=staging_str,
+                        dest=dest,
+                        python_exe=python_exe,
+                        launch_script=launch_script,
+                        log_path=str(updates_root / "apply-update.log"),
+                    ),
                     encoding="utf-8-sig",
                 )
-                creation = 0x08000000 | 0x00000008 if os.name == "nt" else 0
                 subprocess.Popen(
                     [
                         "powershell",
@@ -1653,7 +1697,7 @@ class UpdatesWebApi(_WebApiBase):
                         "-File",
                         str(updater),
                     ],
-                    creationflags=creation,
+                    creationflags=HIDDEN_PROCESS_FLAGS,
                     close_fds=True,
                 )
                 status(100, f"Mise à jour {version_text} prête — redémarrage du logiciel…", "success", False)

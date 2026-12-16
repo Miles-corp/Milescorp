@@ -35,15 +35,15 @@ window.MILES_KB = {
         "Ouvrir Miles Updates, aller dans Réglages et coller le jeton dans Nouveau jeton puis Enregistrer le jeton. Le jeton est chiffré localement par DPAPI Windows et n’est jamais affiché ni journalisé.",
         "Vérifier dans Réglages et Approbations le compte GitHub affiché (ex. IopjklAd) et la mention « dépôt privé OK » ; la ligne « Synchronisé à … » confirme que les approbations se chargent. Depuis la v3.4.1, une demande en attente reste visible et téléchargeable même si le compte connecté ne peut pas approuver (badge « Téléchargement seul »)."
       ],
-      note: "Le collègue doit avoir sa propre version du paquet (3.4.3 recommandée ; 3.4.0+ reçoit la mise à jour automatique) pour recevoir ensuite les mises à jour du logiciel depuis l’onglet Mise à jour.",
+      note: "Le collègue doit avoir sa propre version du paquet (3.4.4 recommandée ; 3.4.0+ reçoit la mise à jour automatique) pour recevoir ensuite les mises à jour du logiciel depuis l’onglet Mise à jour.",
       related: ["maj-logiciel-collegues", "tokens-github", "depannage-app"]
     },
     {
       id: "maj-logiciel-collegues",
       category: "Logiciel",
       title: "Mettre à jour le logiciel des collègues",
-      tags: ["mettre", "mise", "jour", "maj", "update", "logiciel", "application", "app", "collegue", "collegues", "fondateur", "recevoir", "automatique", "auto", "version", "3.4.3", "onglet", "paquet", "release updates", "miles-updates-app.json"],
-      summary: "Depuis la version 3.4.3, un onglet dédié « Mise à jour » dans Miles Updates vérifie la dernière version publiée et l’installe en un clic : téléchargement, contrôle SHA-256, remplacement des fichiers au redémarrage et relance. Le collègue reçoit donc les nouvelles versions sans zip à renvoyer.",
+      tags: ["mettre", "mise", "jour", "maj", "update", "logiciel", "application", "app", "collegue", "collegues", "fondateur", "recevoir", "automatique", "auto", "version", "3.4.4", "onglet", "paquet", "release updates", "miles-updates-app.json"],
+      summary: "Depuis la version 3.4.4, un onglet dédié « Mise à jour » dans Miles Updates vérifie la dernière version publiée et l’installe en un clic : téléchargement, contrôle SHA-256, remplacement des fichiers au redémarrage et relance. Le collègue reçoit donc les nouvelles versions sans zip à renvoyer.",
       steps: [
         "Côté collègue : ouvrir Miles Updates normalement. Au démarrage, le logiciel lit le manifeste public https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json.",
         "S’il existe une version plus récente, un toast « Mise à jour disponible » apparaît, l’onglet « Mise à jour » reçoit un badge « MAJ » et affiche la version installée, la version disponible et le bouton « Installer la version X ».",
@@ -182,7 +182,7 @@ window.MILES_KB = {
         "Prérequis : valider d’abord ab8 sur la box physique (provisionnement, services, Companion, jeton box) ; si ab8 est stable, elle sert de base de départ.",
         "Contenu prévu : corrections importantes et nouvelles fonctionnalités du projet MILES (à cadrer ensemble avant construction), puis construction d’une ISO et d’un bundle OTA signé.",
         "Diffusion : ISO Miles Update 1.0 pour les installations/flashs manuels, et bundle OTA .raucb pour la mise à jour en ligne des box déjà installées (via approbation à deux).",
-        "Ne pas confondre les numéros : l’application Windows Miles Updates est en v3.4.3 ; le système de la box est en 1.1.0 (ab8) et passera à Miles Update 1.0."
+        "Ne pas confondre les numéros : l’application Windows Miles Updates est en v3.4.4 ; le système de la box est en 1.1.0 (ab8) et passera à Miles Update 1.0."
       ],
       note: "Miles Update 1.0 ne doit pas être construit avant d’avoir cadré et validé les corrections/ajouts à intégrer.",
       related: ["vue-ensemble", "flash-ab8", "maj-box-en-ligne", "maj-logiciel-collegues"]
@@ -197,7 +197,7 @@ window.MILES_KB = {
         "Pendant l’envoi, la barre passe par « Assemblage et vérification SHA-256 sur GitHub… » (84–90 %) : c’est normal, les parties sont concaténées et vérifiées dans le dépôt privé avant de lancer la demande d’approbation.",
         "Une ancienne demande en attente (ex. ab7) peut bloquer une nouvelle demande si les workflows partagent le même groupe de concurrence : c’était le cas avant le correctif. Les workflows utilisent maintenant un groupe unique par fichier ; on peut annuler une vieille exécution en attente depuis GitHub.",
         "Vérifier l’état du workflow : https://github.com/Miles-corp/Milescorp/actions — l’exécution doit être en waiting avec l’environnement ota-production et une revue en attente.",
-        "Côté collègue : ouvrir la dernière version de Miles Updates (3.4.3+), vérifier Réglages (compte GitHub affiché IopjklAd, « dépôt privé OK »), puis Approbations > Actualiser. Depuis la v3.4.1, la demande en attente s’affiche même en lecture seule avec le badge « Téléchargement seul » et le bouton Télécharger reste actif ; l’onglet Mise à jour installe directement les versions suivantes.",
+        "Côté collègue : ouvrir la dernière version de Miles Updates (3.4.4+), vérifier Réglages (compte GitHub affiché IopjklAd, « dépôt privé OK »), puis Approbations > Actualiser. Depuis la v3.4.1, la demande en attente s’affiche même en lecture seule avec le badge « Téléchargement seul » et le bouton Télécharger reste actif ; l’onglet Mise à jour installe directement les versions suivantes.",
         "Si la demande reste invisible, approuver directement sur GitHub : ouvrir l’exécution en attente puis Review deployments > ota-production > Approve and deploy.",
         "Erreur 403 « Resource not accessible by personal access token » en cliquant Approuver : le jeton fine-grained n’a pas la permission Deployments: Read and write sur Miles-corp/Milescorp. Modifier le jeton (Repository permissions > Deployments > Read and write), l’enregistrer, puis réessayer ; sinon cliquer sur « Ouvrir sur GitHub » dans les détails de la demande et approuver dans le navigateur (Review deployments > ota-production > Approve and deploy).",
         "Ne pas renvoyer l’ISO inutilement : vérifier d’abord la release privée isos et l’état de l’exécution."
@@ -216,7 +216,8 @@ window.MILES_KB = {
         "Supprimer l’ancien dossier extrait, extraire entièrement le nouveau zip et relancer Installer Miles Updates.cmd.",
         "Si Miles Updates plante ou que Windows demande de fermer le programme au lancement : installer le paquet 3.4.0+ qui ne charge plus aucune vidéo (la lecture vidéo WebView2 au démarrage a été retirée pour la stabilité).",
         "La future intro vidéo ne reviendra qu’après validation d’un rendu photoréaliste et d’une architecture sûre (lecteur natif séparé ou pré-rendu), avec repli silencieux.",
-        "Si l’interface devient inutilisable après une longue session (fenêtre figée ou très lente) : fermer Miles Updates puis le relancer (les jetons et le suivi local sont conservés). Depuis la v3.4.3, l’interface interroge le service local toutes les 250 ms avec un délai de sécurité de 4 s et le suivi se réinitialise proprement après une erreur réseau.",
+        "Si l’interface devient inutilisable après une longue session (fenêtre figée ou très lente) : fermer Miles Updates puis le relancer (les jetons et le suivi local sont conservés). Depuis la v3.4.4, l’interface interroge le service local toutes les 250 ms avec un délai de sécurité de 4 s et le suivi se réinitialise proprement après une erreur réseau.",
+        "Mise à jour qui ferme l’application sans la relancer et version inchangée au redémarrage : bug de lancement du script PowerShell (DETACHED_PROCESS) corrigé dans la v3.4.4. Installer une dernière fois le paquet 3.4.4 ; le journal apply-update.log se trouve dans %LOCALAPPDATA%\\MilesUpdates\\updates\\. Les mises à jour suivantes s’appliquent et relancent l’application automatiquement.",
         "En cas de souci, ouvrir le Journal dans Miles Updates et noter le message exact avant de redémarrer."
       ],
       note: "Le paquet stable actuel pèse environ 360 Ko et ne contient pas de vidéo.",

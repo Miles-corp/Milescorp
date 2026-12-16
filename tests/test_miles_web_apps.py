@@ -395,6 +395,20 @@ class UpdatesWebApiTest(unittest.TestCase):
         api = self._api({"token_enc": "enc"})
         self.assertFalse(api.install_app_update("https://evil.example/x.zip", "a" * 64, "9.9.9")["ok"])
         self.assertFalse(api.install_app_update(web.APP_UPDATE_URL_PREFIX + "x.zip", "bad", "9.9.9")["ok"])
+        # DETACHED_PROCESS (0x8) faisait quitter powershell.exe sans executer le script.
+        self.assertEqual(web.HIDDEN_PROCESS_FLAGS & 0x00000008, 0)
+        script = web.build_update_script(
+            target_pid=123,
+            staging=r"C:\staging",
+            dest=r"C:\dest",
+            python_exe=r"C:\Python\pythonw.exe",
+            launch_script=r"C:\dest\miles_updates_console.py",
+            log_path=r"C:\log\apply-update.log",
+        )
+        self.assertIn("Wait-Process -Id $targetPid -Timeout 45", script)
+        self.assertIn("Copy-Item -Path (Join-Path $staging '*') -Destination $dest -Recurse -Force", script)
+        self.assertIn("Start-Process -FilePath 'C:\\Python\\pythonw.exe'", script)
+        self.assertIn("apply-update.log", script)
 
         class FakeResponse:
             def __init__(self, payload: bytes) -> None:
