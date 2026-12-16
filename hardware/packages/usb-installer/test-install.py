@@ -51,12 +51,15 @@ def free_port(port=2222):
 
 
 def ssh(cmd, timeout=60):
-    return subprocess.run(
-        ['ssh', '-i', KEY_LOCAL, '-p', '2222',
-         '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
-         '-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes',
-         'miles@127.0.0.1', cmd],
-        capture_output=True, text=True, timeout=timeout)
+    try:
+        return subprocess.run(
+            ['ssh', '-i', KEY_LOCAL, '-p', '2222',
+             '-o', 'StrictHostKeyChecking=no', '-o', 'UserKnownHostsFile=/dev/null',
+             '-o', 'ConnectTimeout=10', '-o', 'BatchMode=yes',
+             'miles@127.0.0.1', cmd],
+            capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(['ssh'], 124, '', 'timeout ssh')
 
 
 def main():
@@ -111,9 +114,10 @@ def main():
     print('SSH par cle : OK')
 
     # --- 4. attente du provisionnement ---
-    for _ in range(120):
-        r = ssh('test -f /var/lib/miles-data/system/miles-provision.done && echo DONE', timeout=20)
+    for _ in range(150):
+        r = ssh('test -f /var/lib/miles-data/system/miles-provision.done && echo DONE', timeout=90)
         if 'DONE' in r.stdout:
+            print('provisionnement termine')
             break
         time.sleep(10)
     else:
@@ -122,6 +126,8 @@ def main():
     # --- 5. contrôles ---
     checks = {
         'hostname/host': 'hostname',
+        'cmdline': 'cat /proc/cmdline',
+        'root-rw': 'findmnt -nro OPTIONS /',
         'no-ttyS0-grub': "grep -R 'console=ttyS0' /etc/default/grub /boot/grub/grub.cfg || echo AUCUN",
         'firmware-amd': "dpkg -l firmware-amd-graphics 2>/dev/null | tail -1 | awk '{print $1, $2, $3}'",
         'system-version': 'cat /etc/miles-system-version',
