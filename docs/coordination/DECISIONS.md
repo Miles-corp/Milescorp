@@ -651,3 +651,14 @@ tion et les règles de collaboration.
   4. **Paquet** : `build_miles_updates_package.ps1` embarque désormais `miles_fast_upload.py`, `miles_tracking.py` et `webui/media/miles-intro.mp4` en plus des fichiers existants.
 - **Alternatives écartées** : superposition d'un logo sur le couvercle STL d'origine ; animation non passable ; onglet Suivi permanent ; processus de fond pour les notifications ; jeton d'écriture sur la box.
 - **Conséquences / limites** : notification Windows native best effort (le toast in-app reste garanti) ; le suivi réel de la box nécessite de créer le fichier jeton sur la box (accès SSH ou console) ; l'audio de l'intro dépend de la politique d'autoplay de WebView2 (repli muet puis passage automatique).
+
+
+## DEC-051 - Animation studio réaliste v3, installateur robuste et clarification ISO vs OTA
+
+- **Date** : 2026-12-16
+- **Décidé par** : Agent A, à la demande utilisateur (rendu réaliste de l'intro, erreur installateur chez le collègue, clarification du flux ISO/bundle).
+- **Décisions** :
+  1. **Intro réaliste v3** : rendu EEVEE 1920x1080 60 i/s avec sol brillant à reflets, podium pierre/liseré laiton, plantes vernissées à feuilles détaillées, claustra bois procédural, boîte plastique biseautée avec micro-stries d'impression 3D et vitre fumée, médaillon métallique avec badge circulaire (`badge.png`), faisceau lumineux doux multi-couches + poussières, caméra Hermite avec micro-mouvements à l'épaule amortis avant la transition, rotation continue de la boîte (médaillon solidaire après emboîtement), bloom via compositor. Dernière image toujours calée sur le logo de l'interface.
+  2. **Installateur** : `install-miles-updates.ps1` encapsule tous les appels Python de vérification dans `Invoke-PythonQuiet` (EAP `Continue` local, redirection `*> $null`) pour ne plus transformer un traceback `ModuleNotFoundError` de `import webview` en `NativeCommandError` bloquant sous PowerShell 5.1. pywebview est tenté via pip puis repli Tkinter.
+  3. **Flux ISO vs OTA** : l'approbation d'une ISO publie uniquement `iso-latest.json` ; elle ne flashe jamais la box automatiquement. L'ISO se flashe manuellement (Rufus DD). Seul un bundle `.raucb` approuvé est installé en ligne par une box déjà provisionnée disposant de son jeton lecture seule.
+- **Conséquences** : toute nouvelle version de l'application/installateur doit être redonnée au collègue sous forme du paquet `Miles Updates a donner.zip` mis à jour.

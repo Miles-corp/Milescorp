@@ -66,6 +66,11 @@ configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
      (badge ISO ou Bundle OTA) puis « Approuver » ou « Refuser ». Un e-mail
      GitHub peut aussi arriver. Sans approbation de l'autre fondateur, rien
      n'est signe ni publie.
+   - IMPORTANT ISO / MISE A JOUR EN LIGNE : approuver une ISO signe et publie
+     son manifeste, mais NE FLASHE PAS la box automatiquement. L'ISO se grave
+     sur cle USB (Rufus mode DD) puis se flashe manuellement. Seul un bundle
+     OTA (.raucb) approuve est telecharge et installe automatiquement par une
+     box deja installee (avec son jeton GitHub en lecture seule).
    - SUIVI REEL DE LA BOX (optionnel) : dans « Reglages > Suivi de la box »,
      saisir l'URL du Companion de la box (ex. http://miles.local:8787) et le
      jeton de lecture box. Sans cette configuration, le suivi affiche les

@@ -21,11 +21,22 @@ logique métier et les tests restent dans `miles_updates_console.py`.
 
 **Animation d’ouverture** : à chaque lancement, une vidéo 3D de 10 s
 (`tools/webui/media/miles-intro.mp4`, H.264 1920×1080 60 i/s + AAC) montre la
-boîte MILES en studio (plantes, claustra, faisceau lumineux), le médaillon qui
-s’emboîte et révèle le bleu par une aura multicolore, puis le logo qui se
-transforme et vole jusqu’à l’emplacement exact du logo dans l’interface.
-`Échap` ou un clic passe l’animation ; la fenêtre reste fixe pendant l’intro.
-Les sources Blender/son sont dans `tools/intro_animation/`.
+boîte MILES dans un studio réaliste (sol brillant avec reflets, podium pierre
+et liseré laiton, plantes vernissées, claustra bois, faisceau lumineux doux et
+poussières), le médaillon métallique qui s’emboîte et révèle le bleu par une
+aura multicolore, puis le logo qui se transforme et vole jusqu’à l’emplacement
+exact du logo dans l’interface. Caméra fluide avec micro-mouvements à l’épaule,
+rotation continue de la boîte, bloom léger et flou de profondeur. `Échap` ou un
+clic passe l’animation ; la fenêtre reste fixe pendant l’intro. Les sources
+Blender/son/texture sont dans `tools/intro_animation/`.
+
+**ISO et mise à jour en ligne — à ne pas confondre** : l’approbation d’une ISO
+dans Miles Updates signe et publie `iso-latest.json` mais **ne flashe jamais la
+box automatiquement**. Une ISO se grave sur clé USB (Rufus mode DD) puis se
+flashe manuellement. Seul un **bundle OTA `.raucb`** approuvé déclenche la mise
+à jour en ligne : la box (déjà provisionnée, avec son jeton lecture seule)
+télécharge le bundle privé, l’installe sur le slot inactif et planifie le
+redémarrage.
 
 **Suivi / Ranger** : après envoi, un écran « C’est bien envoyé » propose
 **Ranger dans Suivi** (déplace la demande dans l’onglet Suivi révélé par une

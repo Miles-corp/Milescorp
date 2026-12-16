@@ -32,6 +32,7 @@ from mathutils import Vector
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 LOGO_TILE = REPO / "tools" / "assets" / "miles-logo-256.png"
+BADGE_TEX = HERE / "badge.png"
 BOX_STL = HERE / "models" / "box.stl"
 LID_STL = HERE / "models" / "lid.stl"
 
@@ -113,143 +114,186 @@ def apply_stl_import(path: Path, name: str):
 
 
 def make_sweep_material(name: str, gray_hex: str, blue_hex: str):
-    """Matériau boîte : gris monochrome -> bleu, anneau/aura multicolore au front."""
+    """Plastique imprimé en 3D réaliste : primaire gris mat -> bleu cobalt, micro-stries, vernis."""
     mat, nt, out = new_material(name)
     nodes, links = nt.nodes, nt.links
     bsdf = nodes.new("ShaderNodeBsdfPrincipled")
-    bsdf.location = (560, 0)
-    set_socket(bsdf, "Roughness", 0.44)
-    set_socket(bsdf, "Metallic", 0.04)
+    bsdf.location = (620, 0)
+    set_socket(bsdf, "Roughness", 0.36)
+    set_socket(bsdf, "Metallic", 0.02)
+    if "Coat Weight" in bsdf.inputs:
+        set_socket(bsdf, "Coat Weight", 0.22)
+        set_socket(bsdf, "Coat Roughness", 0.12)
     links.new(bsdf.outputs["BSDF"], out.inputs["Surface"])
 
     tex = nodes.new("ShaderNodeTexCoord")
-    tex.location = (-1260, 120)
+    tex.location = (-1500, 120)
     sep = nodes.new("ShaderNodeSeparateXYZ")
-    sep.location = (-1060, 120)
+    sep.location = (-1300, 120)
     links.new(tex.outputs["Object"], sep.inputs["Vector"])
 
-    # Distance radiale XY autour du centre du logo.
+    # --- Lignes de dépôt 3D imprimé (très fines) + micro-grain plastique ---
+    wave = nodes.new("ShaderNodeTexWave")
+    wave.wave_type = "BANDS"
+    wave.bands_direction = "Z"
+    wave.wave_profile = "SIN"
+    wave.inputs["Scale"].default_value = 190.0
+    wave.inputs["Distortion"].default_value = 0.15
+    wave.inputs["Detail"].default_value = 1.0
+    wave.location = (-1080, -420)
+    links.new(tex.outputs["Object"], wave.inputs["Vector"])
+    noise = nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 65.0
+    noise.inputs["Detail"].default_value = 3.0
+    noise.inputs["Roughness"].default_value = 0.55
+    noise.location = (-1080, -680)
+    links.new(tex.outputs["Object"], noise.inputs["Vector"])
+    add_bump = nodes.new("ShaderNodeMath")
+    add_bump.operation = "ADD"
+    add_bump.location = (-840, -520)
+    links.new(wave.outputs["Fac"], add_bump.inputs[0])
+    mul_n = nodes.new("ShaderNodeMath")
+    mul_n.operation = "MULTIPLY"
+    mul_n.location = (-980, -660)
+    links.new(noise.outputs["Fac"], mul_n.inputs[0])
+    mul_n.inputs[1].default_value = 0.22
+    links.new(mul_n.outputs[0], add_bump.inputs[1])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.11
+    bump.inputs["Distance"].default_value = 0.00022
+    bump.location = (-620, -480)
+    links.new(add_bump.outputs[0], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+
+    # --- Distance radiale XY autour du centre du logo ---
     mulx = nodes.new("ShaderNodeMath")
     mulx.operation = "MULTIPLY"
-    mulx.location = (-860, 200)
+    mulx.location = (-1040, 220)
     links.new(sep.outputs["X"], mulx.inputs[0])
     links.new(sep.outputs["X"], mulx.inputs[1])
     muly = nodes.new("ShaderNodeMath")
     muly.operation = "MULTIPLY"
-    muly.location = (-860, 40)
+    muly.location = (-1040, 60)
     links.new(sep.outputs["Y"], muly.inputs[0])
     links.new(sep.outputs["Y"], muly.inputs[1])
     add = nodes.new("ShaderNodeMath")
     add.operation = "ADD"
-    add.location = (-680, 120)
+    add.location = (-860, 140)
     links.new(mulx.outputs[0], add.inputs[0])
     links.new(muly.outputs[0], add.inputs[1])
     dist = nodes.new("ShaderNodeMath")
     dist.operation = "SQRT"
-    dist.location = (-520, 120)
+    dist.location = (-700, 140)
     links.new(add.outputs[0], dist.inputs[0])
 
     radius = nodes.new("ShaderNodeValue")
     radius.name = "SweepRadius"
-    radius.location = (-680, -160)
+    radius.location = (-860, -140)
     radius.outputs[0].default_value = 0.0
 
-    # Masque bleu à l'intérieur du front (distance < radius).
     sub = nodes.new("ShaderNodeMath")
     sub.operation = "SUBTRACT"
-    sub.location = (-320, 180)
+    sub.location = (-480, 200)
     links.new(radius.outputs[0], sub.inputs[0])
     links.new(dist.outputs[0], sub.inputs[1])
     map_blue = nodes.new("ShaderNodeMapRange")
-    map_blue.location = (-140, 180)
+    map_blue.location = (-300, 200)
     map_blue.clamp = True
-    map_blue.inputs["From Min"].default_value = -0.030
-    map_blue.inputs["From Max"].default_value = 0.030
+    map_blue.inputs["From Min"].default_value = -0.032
+    map_blue.inputs["From Max"].default_value = 0.032
     map_blue.inputs["To Min"].default_value = 0.0
     map_blue.inputs["To Max"].default_value = 1.0
     links.new(sub.outputs[0], map_blue.inputs["Value"])
 
     ramp = nodes.new("ShaderNodeValToRGB")
-    ramp.location = (80, 200)
+    ramp.location = (-80, 220)
     ramp.color_ramp.interpolation = "EASE"
     ramp.color_ramp.elements[0].position = 0.0
     ramp.color_ramp.elements[0].color = hex_lin(gray_hex)
-    ramp.color_ramp.elements[1].position = 1.0
+    ramp.color_ramp.elements[1].position = 0.55
     ramp.color_ramp.elements[1].color = hex_lin(blue_hex)
     links.new(map_blue.outputs["Result"], ramp.inputs["Fac"])
     links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
 
-    # Masque d'anneau au front de couleur.
+    # Légère variation de rugosité (plastique réel, pas uniforme).
+    rough_map = nodes.new("ShaderNodeMapRange")
+    rough_map.location = (-300, -110)
+    rough_map.inputs["From Min"].default_value = 0.25
+    rough_map.inputs["From Max"].default_value = 0.75
+    rough_map.inputs["To Min"].default_value = 0.31
+    rough_map.inputs["To Max"].default_value = 0.43
+    links.new(noise.outputs["Fac"], rough_map.inputs["Value"])
+    links.new(rough_map.outputs["Result"], bsdf.inputs["Roughness"])
+
+    # --- Anneau/aura multicolore ---
     map_ring = nodes.new("ShaderNodeMapRange")
-    map_ring.location = (-320, -120)
+    map_ring.location = (-480, -140)
     map_ring.clamp = True
-    map_ring.inputs["From Min"].default_value = -0.036
-    map_ring.inputs["From Max"].default_value = 0.036
+    map_ring.inputs["From Min"].default_value = -0.040
+    map_ring.inputs["From Max"].default_value = 0.040
     map_ring.inputs["To Min"].default_value = 0.0
     map_ring.inputs["To Max"].default_value = 1.0
     links.new(sub.outputs[0], map_ring.inputs["Value"])
     t2 = nodes.new("ShaderNodeMath")
     t2.operation = "MULTIPLY"
-    t2.location = (-120, -120)
+    t2.location = (-280, -140)
     links.new(map_ring.outputs["Result"], t2.inputs[0])
     t2.inputs[1].default_value = 2.0
     t3 = nodes.new("ShaderNodeMath")
     t3.operation = "SUBTRACT"
-    t3.location = (50, -120)
+    t3.location = (-110, -140)
     links.new(t2.outputs[0], t3.inputs[0])
     t3.inputs[1].default_value = 1.0
     tabs = nodes.new("ShaderNodeMath")
     tabs.operation = "ABSOLUTE"
-    tabs.location = (220, -120)
+    tabs.location = (60, -140)
     links.new(t3.outputs[0], tabs.inputs[0])
     tinv = nodes.new("ShaderNodeMath")
     tinv.operation = "SUBTRACT"
-    tinv.location = (380, -120)
+    tinv.location = (220, -140)
     tinv.inputs[0].default_value = 1.0
     links.new(tabs.outputs[0], tinv.inputs[1])
-    # Bords un peu adoucis.
     pow_edge = nodes.new("ShaderNodeMath")
     pow_edge.operation = "POWER"
-    pow_edge.location = (520, -120)
+    pow_edge.location = (360, -140)
     links.new(tinv.outputs[0], pow_edge.inputs[0])
-    pow_edge.inputs[1].default_value = 1.35
+    pow_edge.inputs[1].default_value = 1.55
 
     glow = nodes.new("ShaderNodeValue")
     glow.name = "RingGlow"
     glow.label = "RingGlow"
-    glow.location = (520, -340)
+    glow.location = (360, -360)
     glow.outputs[0].default_value = 0.0
     mulglow = nodes.new("ShaderNodeMath")
     mulglow.operation = "MULTIPLY"
-    mulglow.location = (700, -200)
+    mulglow.location = (560, -220)
     links.new(pow_edge.outputs[0], mulglow.inputs[0])
     links.new(glow.outputs[0], mulglow.inputs[1])
 
-    # Couleur multicolore de l'aura selon l'angle autour du logo.
     angle = nodes.new("ShaderNodeMath")
     angle.operation = "ARCTAN2"
-    angle.location = (-760, -420)
+    angle.location = (-900, -900)
     links.new(sep.outputs["Y"], angle.inputs[0])
     links.new(sep.outputs["X"], angle.inputs[1])
     norm = nodes.new("ShaderNodeMath")
     norm.operation = "MULTIPLY"
-    norm.location = (-580, -420)
+    norm.location = (-720, -900)
     links.new(angle.outputs[0], norm.inputs[0])
     norm.inputs[1].default_value = 1.0 / (2.0 * math.pi)
     norm2 = nodes.new("ShaderNodeMath")
     norm2.operation = "ADD"
-    norm2.location = (-420, -420)
+    norm2.location = (-560, -900)
     links.new(norm.outputs[0], norm2.inputs[0])
     norm2.inputs[1].default_value = 0.5
     aura = nodes.new("ShaderNodeValToRGB")
-    aura.location = (-240, -420)
+    aura.location = (-380, -900)
     aura.color_ramp.interpolation = "EASE"
     stops = [
-        (0.00, "#22d3ee"),  # cyan
-        (0.22, "#8b5cf6"),  # violet
-        (0.45, "#f472b6"),  # magenta/rose
-        (0.68, "#fbbf24"),  # or chaud
-        (0.84, "#2dd4bf"),  # turquoise
+        (0.00, "#22d3ee"),
+        (0.22, "#7c6cf6"),
+        (0.44, "#ec6ab5"),
+        (0.67, "#f4b95a"),
+        (0.84, "#2dd4bf"),
         (1.00, "#22d3ee"),
     ]
     elements = aura.color_ramp.elements
@@ -311,7 +355,7 @@ def make_image_emission_material(name: str, image_path: Path, *, strength: float
     return mat
 
 
-def make_badge_material(name: str, image_path: Path, strength: float = 1.6):
+def make_badge_material(name: str, image_path: Path, strength: float = 1.3):
     mat, nt, out = new_material(name)
     nodes, links = nt.nodes, nt.links
     image = bpy.data.images.load(str(image_path), check_existing=True)
@@ -322,9 +366,13 @@ def make_badge_material(name: str, image_path: Path, strength: float = 1.6):
     tex.location = (-440, 120)
     bsdf = nodes.new("ShaderNodeBsdfPrincipled")
     bsdf.location = (200, 40)
-    set_socket(bsdf, "Base Color", (0.004, 0.008, 0.018, 1.0))
-    set_socket(bsdf, "Metallic", 0.6)
-    set_socket(bsdf, "Roughness", 0.28)
+    set_socket(bsdf, "Base Color", (0.006, 0.010, 0.02, 1.0))
+    set_socket(bsdf, "Metallic", 0.55)
+    set_socket(bsdf, "Roughness", 0.16)
+    if "Coat Weight" in bsdf.inputs:
+        set_socket(bsdf, "Coat Weight", 1.0)
+        set_socket(bsdf, "Coat Roughness", 0.035)
+        set_socket(bsdf, "Coat IOR", 1.5)
     links.new(bsdf.outputs[0], out.inputs["Surface"])
     if "Emission Color" in bsdf.inputs:
         links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
@@ -346,7 +394,7 @@ def make_emission_material(name: str, color_hex: str, strength: float = 5.0):
 
 
 def make_principled_material(name: str, color_hex: str, roughness: float = 0.4,
-                             metallic: float = 0.0, sheen: float = 0.0):
+                             metallic: float = 0.0, sheen: float = 0.0, coat: float = 0.0):
     mat, nt, out = new_material(name)
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
     set_socket(bsdf, "Base Color", hex_lin(color_hex))
@@ -354,80 +402,125 @@ def make_principled_material(name: str, color_hex: str, roughness: float = 0.4,
     set_socket(bsdf, "Metallic", metallic)
     if sheen and "Sheen Weight" in bsdf.inputs:
         set_socket(bsdf, "Sheen Weight", sheen)
+    if coat and "Coat Weight" in bsdf.inputs:
+        set_socket(bsdf, "Coat Weight", coat)
+        set_socket(bsdf, "Coat Roughness", 0.08)
     nt.links.new(bsdf.outputs[0], out.inputs["Surface"])
     return mat
 
 
-def make_beam_material(name: str, color_hex: str, length: float, strength: float = 0.22):
-    """Faisceau volumétrique simulé : cône émissif transparent à bords doux."""
+def add_molded_finish(obj, width: float = 0.0014, segments: int = 3):
+    """Biseau + normales pondérées pour un plastique injecté/imprimé crédible."""
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    if hasattr(obj.data, "set_sharp_from_angle"):
+        try:
+            obj.data.set_sharp_from_angle(angle=math.radians(42.0))
+        except Exception:
+            pass
+    bev = obj.modifiers.new("SoftEdge", "BEVEL")
+    bev.width = width
+    bev.segments = segments
+    bev.limit_method = "ANGLE"
+    bev.angle_limit = math.radians(32.0)
+    try:
+        bev.harden_normals = True
+    except Exception:
+        pass
+    try:
+        wn = obj.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL")
+        wn.keep_sharp = True
+        wn.weight = 50
+    except Exception:
+        pass
+
+
+def make_beam_material(name: str, color_hex: str, length: float, strength: float = 0.075):
+    """Faisceau de lumière réaliste : cône émissif très doux, bords fondus et brume animée."""
     mat, nt, out = new_material(name)
     nodes, links = nt.nodes, nt.links
     tex = nodes.new("ShaderNodeTexCoord")
-    tex.location = (-900, 0)
+    tex.location = (-1200, 0)
     sep = nodes.new("ShaderNodeSeparateXYZ")
-    sep.location = (-700, 0)
+    sep.location = (-1000, 0)
     links.new(tex.outputs["Object"], sep.inputs["Vector"])
     mr = nodes.new("ShaderNodeMapRange")
-    mr.location = (-500, 0)
+    mr.location = (-800, 0)
     mr.clamp = True
     mr.inputs["From Min"].default_value = 0.0
     mr.inputs["From Max"].default_value = length
     mr.inputs["To Min"].default_value = 0.0
     mr.inputs["To Max"].default_value = 1.0
     links.new(sep.outputs["Z"], mr.inputs["Value"])
-    # parabole t*(1-t)*4 : fondu aux deux extrémités.
     sub = nodes.new("ShaderNodeMath")
     sub.operation = "SUBTRACT"
-    sub.location = (-320, 60)
+    sub.location = (-620, 80)
     sub.inputs[0].default_value = 1.0
     links.new(mr.outputs["Result"], sub.inputs[1])
     mul1 = nodes.new("ShaderNodeMath")
     mul1.operation = "MULTIPLY"
-    mul1.location = (-160, 60)
+    mul1.location = (-460, 80)
     links.new(mr.outputs["Result"], mul1.inputs[0])
     links.new(sub.outputs[0], mul1.inputs[1])
     mul4 = nodes.new("ShaderNodeMath")
     mul4.operation = "MULTIPLY"
-    mul4.location = (0, 60)
+    mul4.location = (-300, 80)
     links.new(mul1.outputs[0], mul4.inputs[0])
     mul4.inputs[1].default_value = 4.0
-    # bords doux : (1 - Facing)^2
     layer = nodes.new("ShaderNodeLayerWeight")
-    layer.location = (-500, -240)
+    layer.location = (-800, -260)
     layer.inputs["Blend"].default_value = 0.5
     invf = nodes.new("ShaderNodeMath")
     invf.operation = "SUBTRACT"
-    invf.location = (-320, -240)
+    invf.location = (-620, -260)
     invf.inputs[0].default_value = 1.0
     links.new(layer.outputs["Facing"], invf.inputs[1])
     powf = nodes.new("ShaderNodeMath")
     powf.operation = "POWER"
-    powf.location = (-160, -240)
+    powf.location = (-460, -260)
     links.new(invf.outputs[0], powf.inputs[0])
-    powf.inputs[1].default_value = 1.8
+    powf.inputs[1].default_value = 3.4
+    # Brume légèrement irrégulière.
+    haze = nodes.new("ShaderNodeTexNoise")
+    haze.inputs["Scale"].default_value = 3.5
+    haze.inputs["Detail"].default_value = 4.0
+    haze.inputs["Roughness"].default_value = 0.6
+    haze.location = (-800, -520)
+    links.new(tex.outputs["Object"], haze.inputs["Vector"])
+    haze_map = nodes.new("ShaderNodeMapRange")
+    haze_map.location = (-600, -520)
+    haze_map.inputs["From Min"].default_value = 0.2
+    haze_map.inputs["From Max"].default_value = 0.8
+    haze_map.inputs["To Min"].default_value = 0.62
+    haze_map.inputs["To Max"].default_value = 1.0
+    links.new(haze.outputs["Fac"], haze_map.inputs["Value"])
     mul_edge = nodes.new("ShaderNodeMath")
     mul_edge.operation = "MULTIPLY"
-    mul_edge.location = (160, -80)
+    mul_edge.location = (-120, -160)
     links.new(mul4.outputs[0], mul_edge.inputs[0])
     links.new(powf.outputs[0], mul_edge.inputs[1])
+    mul_haze = nodes.new("ShaderNodeMath")
+    mul_haze.operation = "MULTIPLY"
+    mul_haze.location = (40, -240)
+    links.new(mul_edge.outputs[0], mul_haze.inputs[0])
+    links.new(haze_map.outputs["Result"], mul_haze.inputs[1])
     val = nodes.new("ShaderNodeValue")
     val.name = "BeamStrength"
     val.outputs[0].default_value = strength
-    val.location = (160, -280)
+    val.location = (40, -440)
     mul_final = nodes.new("ShaderNodeMath")
     mul_final.operation = "MULTIPLY"
-    mul_final.location = (340, -120)
-    links.new(mul_edge.outputs[0], mul_final.inputs[0])
+    mul_final.location = (220, -280)
+    links.new(mul_haze.outputs[0], mul_final.inputs[0])
     links.new(val.outputs[0], mul_final.inputs[1])
-
     emis = nodes.new("ShaderNodeEmission")
-    emis.location = (340, 160)
+    emis.location = (220, 120)
     emis.inputs["Color"].default_value = hex_lin(color_hex)
-    emis.inputs["Strength"].default_value = 1.5
+    emis.inputs["Strength"].default_value = 1.25
     transp = nodes.new("ShaderNodeBsdfTransparent")
-    transp.location = (340, 0)
+    transp.location = (220, -40)
     mix = nodes.new("ShaderNodeMixShader")
-    mix.location = (620, 80)
+    mix.location = (500, 40)
     links.new(mul_final.outputs[0], mix.inputs[0])
     links.new(transp.outputs[0], mix.inputs[1])
     links.new(emis.outputs[0], mix.inputs[2])
@@ -555,17 +648,21 @@ def cylinder_between(name: str, p1, p2, radius: float, material, segments: int =
 
 
 def create_leaf_mesh(name: str, length: float, width: float, material):
-    rows = 9
-    cols = 5
+    rows = 14
+    cols = 9
     verts = []
     for r in range(rows + 1):
-        t = r / rows
-        profile = (math.sin(math.pi * t) ** 0.72) if 0.0 < t < 1.0 else 0.0
+        tpos = r / rows
+        profile = (math.sin(math.pi * tpos) ** 0.62) if 0.0 < tpos < 1.0 else 0.0
+        profile *= (1.0 - 0.18 * tpos)
         for c in range(cols):
             u = -1.0 + 2.0 * c / (cols - 1)
-            x = length * t
-            y = u * (width * 0.5) * profile * (1.0 - 0.12 * t)
-            z = -0.055 * t * t - 0.035 * (u * u) * math.sqrt(max(profile, 0.0)) + 0.010 * (1 - abs(u)) * profile
+            x = length * tpos
+            # léger rétrécissement vers la pointe et bord ondulé naturel
+            wave = 0.006 * math.sin(tpos * 10.0 + u * 2.0) * (u * u)
+            y = u * (width * 0.5) * profile + wave * profile
+            crease = 0.015 * (1.0 - abs(u)) * profile
+            z = -0.085 * tpos * tpos + crease - 0.045 * (u * u) * math.sqrt(max(profile, 0.0))
             verts.append((x, y, z))
     faces = []
     for r in range(rows):
@@ -576,6 +673,76 @@ def create_leaf_mesh(name: str, length: float, width: float, material):
             e = (r + 1) * cols + c + 1
             faces.append((a, b, e, d))
     return mesh_object(name, verts, faces, material, smooth=True)
+
+
+def create_plant(name: str, base, height: float, leaf_count: int, pot_color: str,
+                 seed: int, leaf_mats):
+    rng = random.Random(seed)
+    bx, by, bz = base
+    pot_mat = make_principled_material(name + "Pot", pot_color, roughness=0.42, metallic=0.03)
+    soil_mat = make_principled_material(name + "Soil", "#120d09", roughness=0.95)
+    stem_mat = make_principled_material(name + "Stem", "#31452c", roughness=0.62)
+    pot_h = 0.105 if height > 0.4 else 0.09
+    pot_r_top = 0.068 if height > 0.4 else 0.058
+    pot_r_bot = pot_r_top * 0.74
+    bpy.ops.mesh.primitive_cone_add(
+        vertices=48,
+        radius1=pot_r_bot,
+        radius2=pot_r_top,
+        depth=pot_h,
+        location=(bx, by, bz + pot_h * 0.5),
+    )
+    pot = bpy.context.object
+    pot.name = name + "Pot"
+    pot.data.materials.append(pot_mat)
+    for poly in pot.data.polygons:
+        poly.use_smooth = True
+    bevel = pot.modifiers.new("Bevel", "BEVEL")
+    bevel.width = 0.004
+    bevel.segments = 3
+    # Rebord du pot (cerne céramique).
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=pot_r_top * 0.985, minor_radius=0.0065, major_segments=48, minor_segments=10,
+        location=(bx, by, bz + pot_h - 0.001),
+    )
+    rim = bpy.context.object
+    rim.name = name + "PotRim"
+    rim.data.materials.append(pot_mat)
+    for poly in rim.data.polygons:
+        poly.use_smooth = True
+    bpy.ops.mesh.primitive_cylinder_add(
+        vertices=40,
+        radius=pot_r_top * 0.88,
+        depth=0.008,
+        location=(bx, by, bz + pot_h - 0.010),
+    )
+    soil = bpy.context.object
+    soil.name = name + "Soil"
+    soil.data.materials.append(soil_mat)
+
+    top_z = bz + pot_h - 0.004
+    for i in range(leaf_count):
+        angle = (2.0 * math.pi * i / leaf_count) + rng.uniform(-0.35, 0.35)
+        tier = rng.uniform(0.28, 1.0)
+        reach = rng.uniform(0.025, 0.095) * (0.75 + 0.45 * tier)
+        stem_base = (
+            bx + rng.uniform(-0.02, 0.02),
+            by + rng.uniform(-0.02, 0.02),
+            top_z - rng.uniform(0.0, 0.055),
+        )
+        stem_top = (
+            bx + math.cos(angle) * reach * 0.62,
+            by + math.sin(angle) * reach * 0.62,
+            bz + pot_h + height * tier * rng.uniform(0.72, 1.0),
+        )
+        cylinder_between(f"{name}Stem{i}", stem_base, stem_top, 0.0020, stem_mat, 8)
+        leaf_len = rng.uniform(0.13, 0.20) * (0.78 + 0.32 * tier)
+        leaf_wid = rng.uniform(0.060, 0.088) * (0.80 + 0.28 * tier)
+        leaf = create_leaf_mesh(f"{name}Leaf{i}", leaf_len, leaf_wid, rng.choice(leaf_mats))
+        leaf.location = stem_top
+        pitch = math.radians(rng.uniform(10, 52))
+        roll = math.radians(rng.uniform(-24, 24))
+        leaf.rotation_euler = (roll, pitch, angle)
 
 
 def create_cyclorama(material):
@@ -663,20 +830,102 @@ def create_plant(name: str, base, height: float, leaf_count: int, pot_color: str
 
 
 def create_slat_screen(material):
-    """Claustra de studio bas derrière la boîte (lattes verticales)."""
-    slat_w = 0.034
-    gap = 0.024
+    """Claustra mural en bois : lattes verticales biseautées, éclairage rasant."""
+    slat_w = 0.036
+    gap = 0.026
     step = slat_w + gap
-    count = 40
+    count = 42
     total = count * step
     start_x = -total * 0.5 + slat_w * 0.5
     for i in range(count):
         x = start_x + i * step
-        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, 0.62, 0.34))
+        bpy.ops.mesh.primitive_cube_add(size=1.0, location=(x, 0.62, 0.36))
         slat = bpy.context.object
         slat.name = f"Slat{i:02d}"
-        slat.scale = (slat_w, 0.028, 0.72)
+        slat.scale = (slat_w, 0.032, 0.76)
         slat.data.materials.append(material)
+        bev = slat.modifiers.new("Bevel", "BEVEL")
+        bev.width = 0.004
+        bev.segments = 2
+        for poly in slat.data.polygons:
+            poly.use_smooth = True
+
+
+def make_wood_material(name: str):
+    mat, nt, out = new_material(name)
+    nodes, links = nt.nodes, nt.links
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.location = (300, 0)
+    set_socket(bsdf, "Roughness", 0.52)
+    set_socket(bsdf, "Metallic", 0.0)
+    links.new(bsdf.outputs[0], out.inputs["Surface"])
+    tex = nodes.new("ShaderNodeTexCoord")
+    tex.location = (-900, 0)
+    mapping = nodes.new("ShaderNodeMapping")
+    mapping.location = (-720, 0)
+    mapping.inputs["Scale"].default_value = (1.0, 1.0, 0.18)
+    links.new(tex.outputs["Object"], mapping.inputs["Vector"])
+    wave = nodes.new("ShaderNodeTexWave")
+    wave.wave_type = "BANDS"
+    wave.bands_direction = "X"
+    wave.inputs["Scale"].default_value = 5.5
+    wave.inputs["Distortion"].default_value = 7.0
+    wave.inputs["Detail"].default_value = 3.0
+    wave.inputs["Detail Scale"].default_value = 1.6
+    wave.location = (-480, 120)
+    links.new(mapping.outputs["Vector"], wave.inputs["Vector"])
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.location = (-220, 140)
+    ramp.color_ramp.elements[0].position = 0.18
+    ramp.color_ramp.elements[0].color = hex_lin("#241712")
+    ramp.color_ramp.elements[1].position = 0.82
+    ramp.color_ramp.elements[1].color = hex_lin("#634532")
+    links.new(wave.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], bsdf.inputs["Base Color"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.12
+    bump.inputs["Distance"].default_value = 0.001
+    bump.location = (-220, -180)
+    links.new(wave.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
+
+
+def make_floor_material(name: str):
+    mat, nt, out = new_material(name)
+    nodes, links = nt.nodes, nt.links
+    bsdf = nodes.new("ShaderNodeBsdfPrincipled")
+    bsdf.location = (320, 0)
+    set_socket(bsdf, "Base Color", hex_lin("#060c15"))
+    set_socket(bsdf, "Roughness", 0.34)
+    set_socket(bsdf, "Metallic", 0.15)
+    if "Coat Weight" in bsdf.inputs:
+        set_socket(bsdf, "Coat Weight", 0.25)
+        set_socket(bsdf, "Coat Roughness", 0.14)
+    links.new(bsdf.outputs[0], out.inputs["Surface"])
+    tex = nodes.new("ShaderNodeTexCoord")
+    tex.location = (-800, -120)
+    noise = nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 18.0
+    noise.inputs["Detail"].default_value = 6.0
+    noise.inputs["Roughness"].default_value = 0.62
+    noise.location = (-600, -120)
+    links.new(tex.outputs["Object"], noise.inputs["Vector"])
+    rough = nodes.new("ShaderNodeMapRange")
+    rough.location = (-360, -60)
+    rough.inputs["From Min"].default_value = 0.25
+    rough.inputs["From Max"].default_value = 0.75
+    rough.inputs["To Min"].default_value = 0.26
+    rough.inputs["To Max"].default_value = 0.44
+    links.new(noise.outputs["Fac"], rough.inputs["Value"])
+    links.new(rough.outputs["Result"], bsdf.inputs["Roughness"])
+    bump = nodes.new("ShaderNodeBump")
+    bump.inputs["Strength"].default_value = 0.08
+    bump.inputs["Distance"].default_value = 0.0008
+    bump.location = (-360, -260)
+    links.new(noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    return mat
 
 
 def create_cone_beam(name: str, source, target, radius_source: float, radius_target: float,
@@ -742,7 +991,28 @@ def main() -> int:
     scene.view_settings.exposure = 0.0
     scene.view_settings.gamma = 1.0
     try:
-        scene.eevee.taa_render_samples = 24
+        scene.eevee.taa_render_samples = 10
+        scene.eevee.use_shadows = True
+        scene.eevee.shadow_ray_count = 1
+        scene.eevee.shadow_step_count = 4
+        scene.eevee.use_raytracing = True
+        scene.eevee.ray_tracing_method = "SCREEN"
+        ro = scene.eevee.ray_tracing_options
+        for attr, val in (
+            ("resolution_scale", "0.35"),
+            ("screen_trace_quality", 0.25),
+            ("screen_trace_thickness", 0.3),
+            ("trace_max_roughness", 0.45),
+            ("use_denoise", False),
+        ):
+            try:
+                setattr(ro, attr, val)
+            except Exception:
+                pass
+    except Exception:
+        pass
+    try:
+        scene.render.use_motion_blur = False
     except Exception:
         pass
     scene.render.use_file_extension = True
@@ -751,44 +1021,66 @@ def main() -> int:
     world = bpy.data.worlds.new("MilesStudioWorld")
     world.use_nodes = True
     bg = world.node_tree.nodes["Background"]
-    bg.inputs[0].default_value = hex_lin("#03070f")
-    bg.inputs[1].default_value = 0.35
+    bg.inputs[0].default_value = hex_lin("#02060d")
+    bg.inputs[1].default_value = 0.22
     scene.world = world
 
-    cyc_mat = make_principled_material("CycloramaMat", "#050d19", roughness=0.8)
+    # Bloom léger (rendu "caméra").
+    try:
+        ng = bpy.data.node_groups.new("MilesComp", "CompositorNodeTree")
+        ng.interface.new_socket("Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+        rl = ng.nodes.new("CompositorNodeRLayers")
+        rl.location = (-420, 0)
+        gl = ng.nodes.new("CompositorNodeGlare")
+        gl.location = (-100, 0)
+        gl.inputs["Type"].default_value = "Bloom"
+        gl.inputs["Quality"].default_value = "High"
+        gl.inputs["Threshold"].default_value = 1.0
+        gl.inputs["Strength"].default_value = 0.30
+        gl.inputs["Size"].default_value = 0.45
+        gout = ng.nodes.new("NodeGroupOutput")
+        gout.location = (220, 0)
+        ng.links.new(rl.outputs["Image"], gl.inputs["Image"])
+        ng.links.new(gl.outputs[0], gout.inputs[0])
+        scene.compositing_node_group = ng
+        scene.use_nodes = True
+    except Exception as exc:
+        print("COMPOSITOR_SKIP", exc)
+
+    cyc_mat = make_floor_material("CycloramaMat")
     create_cyclorama(cyc_mat)
-    wood_mat = make_principled_material("SlatWood", "#3a2a21", roughness=0.58)
+    wood_mat = make_wood_material("SlatWood")
     create_slat_screen(wood_mat)
 
-    # Plantes de studio (arrière-plan, légèrement floues par la profondeur de champ).
+    # Plantes de studio réalistes (feuilles vernissées, pots céramique).
     leaf_mats = [
-        make_principled_material("LeafDark", "#0f3d2c", roughness=0.48, sheen=0.2),
-        make_principled_material("LeafMid", "#17583c", roughness=0.44, sheen=0.25),
-        make_principled_material("LeafLight", "#21704b", roughness=0.42, sheen=0.25),
+        make_principled_material("LeafDark", "#0d3324", roughness=0.34, sheen=0.16, coat=0.28),
+        make_principled_material("LeafMid", "#144936", roughness=0.31, sheen=0.18, coat=0.32),
+        make_principled_material("LeafLight", "#1c5c43", roughness=0.29, sheen=0.18, coat=0.35),
     ]
-    create_plant("PlantLeft", (-0.47, 0.33, -0.02), 0.43, 14, "#182838", 41, leaf_mats)
-    create_plant("PlantRight", (0.49, 0.29, -0.02), 0.35, 12, "#7d604b", 57, leaf_mats)
-    create_plant("PlantBack", (0.04, 0.50, -0.02), 0.37, 10, "#1d2836", 73, leaf_mats)
+    create_plant("PlantLeft", (-0.50, 0.40, -0.02), 0.52, 26, "#1a222c", 41, leaf_mats)
+    create_plant("PlantRight", (0.53, 0.36, -0.02), 0.42, 22, "#8b6650", 57, leaf_mats)
+    create_plant("PlantBack", (0.04, 0.58, -0.02), 0.46, 18, "#202b36", 73, leaf_mats)
 
-    # Socle / podium.
-    pedestal_mat = make_principled_material("PedestalMat", "#0b1628", roughness=0.28, metallic=0.35)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=96, radius=0.245, depth=0.02, location=(0, 0, -0.01))
+    # Socle en pierre sombre / céramique avec liseré laiton (pas de néon).
+    pedestal_mat = make_principled_material("PedestalMat", "#111924", roughness=0.26, metallic=0.28, coat=0.25)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=128, radius=0.245, depth=0.028, location=(0, 0, -0.014))
     pedestal = bpy.context.object
     pedestal.name = "Pedestal"
     pedestal.data.materials.append(pedestal_mat)
     for poly in pedestal.data.polygons:
         poly.use_smooth = True
     bev = pedestal.modifiers.new("Bevel", "BEVEL")
-    bev.width = 0.004
-    bev.segments = 3
-    ring_mat = make_emission_material("PedestalRingMat", "#3c8dff", strength=0.38)
+    bev.width = 0.0055
+    bev.segments = 4
+    brass_mat = make_principled_material("BrassMat", "#b28c5a", roughness=0.24, metallic=1.0)
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.244, minor_radius=0.0011, major_segments=96, minor_segments=10,
-        location=(0, 0, -0.0003),
+        major_radius=0.2435, minor_radius=0.0013, major_segments=128, minor_segments=10,
+        location=(0, 0, -0.0012),
     )
     ped_ring = bpy.context.object
-    ped_ring.name = "PedestalRing"
-    ped_ring.data.materials.append(ring_mat)
+    ped_ring.name = "PedestalBrassRing"
+    ped_ring.data.materials.append(brass_mat)
     for poly in ped_ring.data.polygons:
         poly.use_smooth = True
 
@@ -804,31 +1096,50 @@ def main() -> int:
         if vertex.co.z > LID_TOP:
             vertex.co.z = LID_TOP
     lid.data.update()
-    box_mat = make_sweep_material("BoxSweep", "#8f99a9", "#1b5fd8")
-    lid_mat = make_sweep_material("LidSweep", "#9ea8b8", "#2070ec")
+    box_mat = make_sweep_material("BoxSweep", "#8791a0", "#0f46b8")
+    lid_mat = make_sweep_material("LidSweep", "#96a0ae", "#1554d0")
     box.data.materials.append(box_mat)
     lid.data.materials.append(lid_mat)
-    for obj in (box, lid):
-        for poly in obj.data.polygons:
-            poly.use_smooth = False
+    add_molded_finish(box, width=0.0016, segments=3)
+    add_molded_finish(lid, width=0.0014, segments=3)
     # Cache central proprement à plat (recouvre les restes du relief gravé).
-    cap = create_flat_disc("LidFlatCap", 0.0306, LID_TOP + 0.00025, lid_mat, 96)
+    cap = create_flat_disc("LidFlatCap", 0.0306, LID_TOP + 0.00025, lid_mat, 128)
     cap.parent = box_rig
+    add_molded_finish(cap, width=0.0005, segments=2)
     box.parent = box_rig
     lid.parent = box_rig
 
-    rig_rot_keys = [
-        (0.0, 34.0),
-        (1.6, 22.0),
-        (3.2, 4.0),
-        (4.7, -16.0),
-        (IMPACT_T, -22.0),
-        (7.45, -22.0),
-        (10.0, -40.0),
-    ]
-    for t, deg in rig_rot_keys:
-        box_rig.rotation_euler = (0.0, 0.0, math.radians(deg))
-        box_rig.keyframe_insert("rotation_euler", frame=frame_at(t))
+    # Intérieur sombre visible dans les fentes / l'ouverture avant.
+    dark_inner_mat = make_principled_material("DarkInner", "#03050a", roughness=0.72)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, 0, 0.0585))
+    inner_plate = bpy.context.object
+    inner_plate.name = "InnerDarkPlate"
+    inner_plate.scale = (0.175, 0.175, 0.002)
+    inner_plate.data.materials.append(dark_inner_mat)
+    inner_plate.parent = box_rig
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.096, 0.031))
+    inner_front = bpy.context.object
+    inner_front.name = "InnerFrontDark"
+    inner_front.scale = (0.14, 0.006, 0.05)
+    inner_front.data.materials.append(dark_inner_mat)
+    inner_front.parent = box_rig
+    # Vitre fumée discrète devant l'ouverture avant (reflets réalistes).
+    glass_mat = make_principled_material("FrontSmokedGlass", "#0a1320", roughness=0.10, metallic=0.55, coat=0.6)
+    bpy.ops.mesh.primitive_cube_add(size=1.0, location=(0, -0.0986, 0.031))
+    front_glass = bpy.context.object
+    front_glass.name = "FrontGlass"
+    front_glass.scale = (0.132, 0.0012, 0.036)
+    front_glass.data.materials.append(glass_mat)
+    front_glass.parent = box_rig
+
+    # Rotation continue type plateau tournant (la boîte tourne doucement).
+    def box_angle(t: float) -> float:
+        return 28.0 - 4.8 * t
+
+    for i in range(201):
+        tt = i * (DURATION / 200.0)
+        box_rig.rotation_euler = (0.0, 0.0, math.radians(box_angle(tt)))
+        box_rig.keyframe_insert("rotation_euler", frame=frame_at(tt))
 
     sweep_radius_keys = [
         (0.0, 0.0),
@@ -842,9 +1153,9 @@ def main() -> int:
     sweep_glow_keys = [
         (0.0, 0.0),
         (5.08, 0.0),
-        (5.17, 2.2),
-        (5.55, 1.0),
-        (6.15, 0.38),
+        (5.17, 1.65),
+        (5.55, 0.75),
+        (6.15, 0.28),
         (6.8, 0.0),
         (10.0, 0.0),
     ]
@@ -852,49 +1163,56 @@ def main() -> int:
     animate_sweep(box_mat, sweep_radius_keys, sweep_glow_keys)
 
     # ------------------------------ Faisceau lumineux continu ------------------------------
-    lamp_pos = (0.78, 0.18, 1.18)
-    beam_target = (0.0, 0.0, 0.045)
-    beam_mat = make_beam_material("BeamMat", "#e0efff", 1.45, strength=0.10)
+    lamp_pos = (0.76, 0.20, 1.16)
+    beam_target = (0.0, 0.0, 0.05)
+    beam_mat = make_beam_material("BeamMat", "#eaf3ff", 1.40, strength=0.070)
     beam_obj, beam_len = create_cone_beam(
-        "StudioBeam", lamp_pos, beam_target, 0.012, 0.155, beam_mat
+        "StudioBeam", lamp_pos, beam_target, 0.010, 0.145, beam_mat
     )
+    beam_outer_mat = make_beam_material("BeamOuterMat", "#d8e9ff", 1.40, strength=0.026)
+    create_cone_beam("StudioBeamHalo", lamp_pos, beam_target, 0.020, 0.255, beam_outer_mat)
     spot_data = bpy.data.lights.new("StudioBeamSpot", "SPOT")
-    spot_data.energy = 7.0
-    spot_data.spot_size = math.radians(15.0)
-    spot_data.spot_blend = 0.55
-    spot_data.color = (0.74, 0.88, 1.0)
-    spot_data.shadow_soft_size = 0.06
+    spot_data.energy = 8.0
+    spot_data.spot_size = math.radians(14.0)
+    spot_data.spot_blend = 0.70
+    spot_data.color = (0.82, 0.90, 1.0)
+    spot_data.shadow_soft_size = 0.07
     spot = bpy.data.objects.new("StudioBeamSpot", spot_data)
     scene.collection.objects.link(spot)
     spot.location = lamp_pos
     spot.rotation_euler = look_at_quat(lamp_pos, beam_target)
 
     # Poussières lumineuses dans le faisceau.
-    dust_mat = make_emission_material("DustMat", "#dbeafe", strength=1.8)
+    dust_mat = make_emission_material("DustMat", "#eaf3ff", strength=1.5)
     rng_dust = random.Random(91)
     src_v = Vector(lamp_pos)
     tgt_v = Vector(beam_target)
-    for i in range(16):
-        tt = rng_dust.uniform(0.22, 0.9)
+    for i in range(22):
+        tt = rng_dust.uniform(0.2, 0.9)
         center = src_v.lerp(tgt_v, tt)
-        radius = 0.012 + (0.155 - 0.012) * tt
-        r = radius * rng_dust.uniform(0.0, 0.65)
+        radius = 0.010 + (0.145 - 0.010) * tt
+        r = radius * rng_dust.uniform(0.0, 0.72)
         ang = rng_dust.uniform(0.0, 2 * math.pi)
         base_pos = center + Vector((math.cos(ang) * r, math.sin(ang) * r, rng_dust.uniform(-0.015, 0.015)))
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.00065)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.0005)
         mote = bpy.context.object
         mote.name = f"Dust{i:02d}"
         mote.data.materials.append(dust_mat)
-        drift = Vector((rng_dust.uniform(-0.012, 0.012), rng_dust.uniform(-0.012, 0.012), rng_dust.uniform(-0.01, 0.01)))
+        drift = Vector((rng_dust.uniform(-0.012, 0.012), rng_dust.uniform(-0.012, 0.012), rng_dust.uniform(-0.008, 0.008)))
         for step, phase in ((0.0, 0.0), (2.5, 1.0), (5.0, -1.0), (7.5, 0.7), (10.0, 0.0)):
             mote.location = base_pos + drift * phase
             mote.keyframe_insert("location", frame=frame_at(step))
 
     # ------------------------------ Lumières studio ------------------------------
-    def add_area(name, loc, target, energy, size, color=(1.0, 1.0, 1.0)):
+    def add_area(name, loc, target, energy, size, color=(1.0, 1.0, 1.0), size_y=None):
         data = bpy.data.lights.new(name, "AREA")
         data.energy = energy
-        data.size = size
+        if size_y is not None:
+            data.shape = "RECTANGLE"
+            data.size = size
+            data.size_y = size_y
+        else:
+            data.size = size
         data.color = color
         obj = bpy.data.objects.new(name, data)
         scene.collection.objects.link(obj)
@@ -902,14 +1220,22 @@ def main() -> int:
         obj.rotation_euler = look_at_quat(loc, target)
         return obj
 
-    add_area("KeyWarm", (-0.62, -0.72, 0.95), (0, 0, 0.04), 11.0, 0.85, (1.0, 0.91, 0.80))
-    add_area("FillCool", (0.85, -0.50, 0.58), (0, 0, 0.04), 2.8, 0.75, (0.50, 0.68, 1.0))
-    add_area("RimBlue", (0.25, 0.58, 0.82), (0, 0, 0.05), 6.0, 0.65, (0.32, 0.60, 1.0))
-    add_area("TopSoft", (0.0, -0.05, 1.05), (0, 0, 0.06), 1.6, 0.8, (0.9, 0.95, 1.0))
-    add_area("FrontFill", (-0.12, -0.95, 0.25), (0, 0, 0.03), 1.1, 0.7, (0.80, 0.86, 1.0))
+    add_area("KeyWarm", (-0.66, -0.78, 0.98), (0, 0, 0.04), 13.0, 1.0, (1.0, 0.94, 0.86))
+    add_area("FillCool", (0.90, -0.46, 0.60), (0, 0, 0.04), 3.2, 0.9, (0.55, 0.72, 1.0))
+    add_area("RimStrip", (0.20, 0.54, 0.74), (0, 0, 0.05), 7.0, 0.16, (0.52, 0.76, 1.0), size_y=0.72)
+    add_area("TopSoft", (0.0, -0.05, 1.12), (0, 0, 0.06), 1.5, 0.8, (0.92, 0.96, 1.0))
+    add_area("FrontFill", (-0.12, -0.95, 0.25), (0, 0, 0.03), 1.6, 0.8, (0.84, 0.90, 1.0))
     # Lavis du fond (mur + claustra + plantes).
-    add_area("WallWashCool", (-0.9, 0.15, 1.1), (-0.35, 1.2, 0.75), 5.0, 0.9, (0.26, 0.48, 1.0))
-    add_area("WallWashWarm", (0.95, 0.05, 0.68), (0.35, 1.2, 0.45), 3.0, 0.7, (1.0, 0.52, 0.30))
+    add_area("WallWashCool", (-0.9, 0.15, 1.1), (-0.35, 1.2, 0.75), 5.5, 1.0, (0.24, 0.44, 0.95))
+    add_area("WallWashWarm", (0.95, 0.05, 0.68), (0.35, 1.2, 0.45), 3.6, 0.8, (1.0, 0.50, 0.26))
+    # Petite lumière pratique chaude derrière la plante de gauche (bokeh d'ambiance).
+    pract_data = bpy.data.lights.new("PracticalWarm", "POINT")
+    pract_data.color = (1.0, 0.56, 0.28)
+    pract_data.energy = 1.6
+    pract_data.shadow_soft_size = 0.05
+    pract = bpy.data.objects.new("PracticalWarm", pract_data)
+    scene.collection.objects.link(pract)
+    pract.location = (-0.78, 0.55, 0.36)
 
     # Lumières multicolores de l'aura autour du logo.
     aura_specs = [
@@ -943,37 +1269,86 @@ def main() -> int:
     cam_data.clip_start = 0.01
     cam_data.clip_end = 50.0
     cam_data.dof.use_dof = True
-    cam_data.dof.aperture_fstop = 3.2
+    cam_data.dof.aperture_fstop = 2.4
     focus_empty = bpy.data.objects.new("FocusTarget", None)
     scene.collection.objects.link(focus_empty)
-    focus_empty.location = (0.0, 0.0, 0.045)
+    focus_empty.location = (0.0, 0.0, 0.048)
     cam_data.dof.focus_object = focus_empty
     cam = bpy.data.objects.new("Camera", cam_data)
     scene.collection.objects.link(cam)
     scene.camera = cam
 
-    cam_keys = [
-        (0.0, (0.98, -1.14, 0.47), (0.0, 0.0, 0.085)),
-        (1.5, (0.86, -1.00, 0.46), (0.0, 0.0, 0.080)),
-        (2.8, (0.62, -0.73, 0.44), (0.0, 0.0, 0.064)),
-        (4.2, (0.44, -0.55, 0.395), (0.0, 0.0, 0.052)),
-        (5.12, (0.345, -0.442, 0.356), (0.0, 0.0, 0.050)),
-        (5.18, (0.349, -0.440, 0.353), (0.0, 0.0, 0.050)),
-        (5.25, (0.342, -0.444, 0.359), (0.0, 0.0, 0.050)),
-        (5.36, (0.345, -0.442, 0.356), (0.0, 0.0, 0.050)),
-        (6.40, (0.345, -0.442, 0.356), (0.0, 0.0, 0.050)),
-        (10.0, (0.345, -0.442, 0.356), (0.0, 0.0, 0.050)),
+    # Trajectoire fluide (Hermite) + micro-mouvements caméra à l'épaule, amortis avant la transition.
+    cam_base = [
+        (0.0, Vector((1.04, -1.20, 0.49)), Vector((0.0, 0.0, 0.090))),
+        (1.6, Vector((0.91, -1.05, 0.475)), Vector((0.0, 0.0, 0.080))),
+        (2.9, Vector((0.66, -0.78, 0.452)), Vector((0.0, 0.0, 0.065))),
+        (4.0, Vector((0.465, -0.585, 0.402)), Vector((0.0, 0.0, 0.054))),
+        (5.05, Vector((0.345, -0.442, 0.356)), Vector((0.0, 0.0, 0.050))),
+        (10.0, Vector((0.345, -0.442, 0.356)), Vector((0.0, 0.0, 0.050))),
     ]
-    for t, loc, target in cam_keys:
-        cam.location = loc
-        cam.rotation_euler = look_at_quat(loc, target)
-        cam.keyframe_insert("location", frame=frame_at(t))
-        cam.keyframe_insert("rotation_euler", frame=frame_at(t))
-    cam.location = cam_keys[-1][1]
-    cam.rotation_euler = look_at_quat(cam_keys[-1][1], cam_keys[-1][2])
 
-    # Mise au point : flou studio au début, puis netteté progressive avant la transition.
-    for t, fstop in ((0.0, 3.2), (6.0, 3.2), (6.35, 8.0), (6.75, 32.0), (7.0, 128.0)):
+    def hermite_channel(keys, tpos):
+        for i in range(len(keys) - 1):
+            t0, p0 = keys[i]
+            t1, p1 = keys[i + 1]
+            if t0 <= tpos <= t1 or i == len(keys) - 2:
+                span = max(1e-5, t1 - t0)
+                u = max(0.0, min(1.0, (tpos - t0) / span))
+                if i == 0:
+                    m0 = (keys[1][1] - keys[0][1]) / max(1e-5, keys[1][0] - keys[0][0]) * 0.55
+                else:
+                    m0 = (keys[i + 1][1] - keys[i - 1][1]) / max(1e-5, keys[i + 1][0] - keys[i - 1][0])
+                if i + 1 == len(keys) - 1:
+                    m1 = Vector((0.0, 0.0, 0.0))
+                else:
+                    m1 = (keys[i + 2][1] - keys[i][1]) / max(1e-5, keys[i + 2][0] - keys[i][0])
+                h00 = 2 * u**3 - 3 * u**2 + 1
+                h10 = u**3 - 2 * u**2 + u
+                h01 = -2 * u**3 + 3 * u**2
+                h11 = u**3 - u**2
+                return h00 * p0 + h10 * span * m0 + h01 * p1 + h11 * span * m1
+        return keys[-1][1]
+
+    loc_keys = [(k[0], k[1]) for k in cam_base]
+    tgt_keys = [(k[0], k[2]) for k in cam_base]
+    for f in range(FRAME_START, FRAME_END + 1):
+        tt = (f - 1) / FPS
+        loc = hermite_channel(loc_keys, tt)
+        tgt = hermite_channel(tgt_keys, tt)
+        if tt < 6.4:
+            fade = 1.0 if tt < 5.65 else max(0.0, 1.0 - smoothstep((tt - 5.65) / 0.75))
+            hand = Vector((
+                0.0030 * math.sin(2 * math.pi * 0.13 * tt + 0.3),
+                0.0022 * math.sin(2 * math.pi * 0.09 * tt + 1.1),
+                0.0018 * math.sin(2 * math.pi * 0.17 * tt + 2.0),
+            )) * fade
+            tgt_hand = Vector((
+                0.0032 * math.sin(2 * math.pi * 0.07 * tt + 0.8),
+                0.0016 * math.sin(2 * math.pi * 0.11 * tt + 2.2),
+                0.0018 * math.sin(2 * math.pi * 0.05 * tt + 0.2),
+            )) * fade
+            loc = loc + hand
+            tgt = tgt + tgt_hand
+            if tt >= IMPACT_T:
+                dt = tt - IMPACT_T
+                amp = 0.0017 * math.exp(-dt / 0.10)
+                loc = loc + Vector((
+                    amp * math.sin(2 * math.pi * 17.0 * dt),
+                    0.7 * amp * math.sin(2 * math.pi * 13.0 * dt + 0.5),
+                    0.9 * amp * math.cos(2 * math.pi * 19.0 * dt),
+                ))
+        cam.location = loc
+        cam.rotation_euler = look_at_quat(loc, tgt)
+        cam.keyframe_insert("location", frame=f)
+        cam.keyframe_insert("rotation_euler", frame=f)
+    final_loc = cam_base[-1][1]
+    final_tgt = cam_base[-1][2]
+    cam.location = final_loc
+    cam.rotation_euler = look_at_quat(final_loc, final_tgt)
+
+    # Mise au point : bokeh studio au début, puis netteté progressive avant la transition.
+    for t, fstop in ((0.0, 2.3), (4.6, 2.6), (5.1, 2.8), (6.0, 2.8), (6.35, 8.0), (6.75, 32.0), (7.0, 128.0)):
         cam_data.dof.aperture_fstop = fstop
         cam_data.dof.keyframe_insert("aperture_fstop", frame=frame_at(t))
     cam_data.dof.use_dof = True
@@ -988,11 +1363,10 @@ def main() -> int:
     root.empty_display_size = 0.02
     root.location = (0.0, 0.0, 0.78)
 
-    metal = make_principled_material("MedallionMetal", "#0a1424", roughness=0.22, metallic=0.95)
-    badge_mat = make_badge_material("MedallionBadge", LOGO_TILE, strength=1.8)
-    rim_mat = make_emission_material("MedallionRim", "#22d3ee", strength=2.7)
+    metal = make_principled_material("MedallionMetal", "#0b121e", roughness=0.18, metallic=1.0)
+    badge_mat = make_badge_material("MedallionBadge", BADGE_TEX, strength=1.35)
 
-    bpy.ops.mesh.primitive_cylinder_add(vertices=96, radius=0.0294, depth=0.0062, location=(0, 0, 0))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=128, radius=0.0294, depth=0.0062, location=(0, 0, 0))
     body = bpy.context.object
     body.name = "MedallionBody"
     body.location = (0, 0, 0.0031)
@@ -1000,20 +1374,24 @@ def main() -> int:
     for poly in body.data.polygons:
         poly.use_smooth = True
     mod = body.modifiers.new("Bevel", "BEVEL")
-    mod.width = 0.0008
+    mod.width = 0.0010
     mod.segments = 3
+    try:
+        mod.harden_normals = True
+    except Exception:
+        pass
     body.parent = root
 
-    top_disc = create_uv_disc("MedallionTop", 0.0272, 0.0067, badge_mat)
+    top_disc = create_uv_disc("MedallionTop", 0.0285, 0.00668, badge_mat)
     top_disc.parent = root
 
     bpy.ops.mesh.primitive_torus_add(
-        major_radius=0.0288, minor_radius=0.0009, major_segments=96, minor_segments=12,
-        location=(0, 0, 0.0056),
+        major_radius=0.02915, minor_radius=0.00085, major_segments=128, minor_segments=12,
+        location=(0, 0, 0.0060),
     )
     ring = bpy.context.object
-    ring.name = "MedallionRing"
-    ring.data.materials.append(rim_mat)
+    ring.name = "MedallionBezel"
+    ring.data.materials.append(metal)
     for poly in ring.data.polygons:
         poly.use_smooth = True
     ring.parent = root
@@ -1045,6 +1423,9 @@ def main() -> int:
             root.scale = (scale, scale, scale)
             root.keyframe_insert("scale", frame=f)
 
+    def box_delta(tt: float) -> float:
+        return box_angle(tt) - box_angle(IMPACT_T)
+
     root_keys = [
         (0.0, 0.78, 58, 14, -8, 1.0),
         (1.55, 0.78, 54, 13, -7, 1.0),
@@ -1055,20 +1436,22 @@ def main() -> int:
         (4.98, 0.084, 1.5, 0.4, 0, 1.0),
         (5.10, 0.080, 0.4, 0, 0, 1.0),
         (IMPACT_T, SEAT_Z, 0, 0, 0, 1.0),
-        (5.20, SEAT_Z + 0.0032, 0, 0, 0, 1.0),
-        (5.25, SEAT_Z, 0, 0, 0, 1.0),
-        (5.4, SEAT_Z, 0, 0, 0, 1.0),
-        # Détachement progressif, dans le cadre.
-        (DETACH_T, SEAT_Z, 0, 0, 0, 1.0),
-        (6.75, 0.072, 5, 1.0, 0, 1.02),
-        (6.95, 0.086, 55, 6.0, 0, 1.01),
-        (7.15, 0.095, 108, 5.0, 0, 0.99),
-        (7.40, 0.100, 150, 2.0, 0, 0.90),
-        (7.55, 0.102, 172, 0, 0, 0.72),
-        (7.72, 0.103, 198, 0, 0, 0.38),
-        (7.92, 0.103, 220, 0, 0, 0.02),
-        (10.0, 0.103, 220, 0, 0, 0.01),
+        (5.20, SEAT_Z + 0.0032, box_delta(5.20), 0, 0, 1.0),
+        (5.25, SEAT_Z, box_delta(5.25), 0, 0, 1.0),
     ]
+    for tt in (5.45, 5.75, 6.05, 6.35, DETACH_T):
+        root_keys.append((tt, SEAT_Z, box_delta(tt), 0, 0, 1.0))
+    for tt, zz, spin, rx, sc in (
+        (6.75, 0.072, 8, 1.0, 1.02),
+        (6.95, 0.086, 55, 6.0, 1.01),
+        (7.15, 0.095, 108, 5.0, 0.99),
+        (7.40, 0.100, 150, 2.0, 0.90),
+        (7.55, 0.102, 172, 0, 0.72),
+        (7.72, 0.103, 198, 0, 0.38),
+        (7.92, 0.103, 220, 0, 0.02),
+        (10.0, 0.103, 220, 0, 0.01),
+    ):
+        root_keys.append((tt, zz, box_delta(tt) + spin, rx, 0, sc))
     for t, z, rz, rx, ry, sc in root_keys:
         key_root(t, z=z, rot_z=rz, rot_x=rx, rot_y=ry, scale=sc)
 
@@ -1083,8 +1466,8 @@ def main() -> int:
 
     badge_glow = badge_mat.node_tree.nodes["BadgeGlow"]
     for t, value in [
-        (0.0, 1.8), (5.08, 1.8), (IMPACT_T, 4.2), (6.1, 2.2), (DETACH_T, 2.2),
-        (6.78, 5.0), (7.15, 3.2),
+        (0.0, 1.35), (5.08, 1.35), (IMPACT_T, 3.0), (6.1, 1.7), (DETACH_T, 1.7),
+        (6.78, 4.0), (7.15, 2.4),
     ]:
         badge_glow.outputs[0].default_value = value
         badge_glow.outputs[0].keyframe_insert("default_value", frame=frame_at(t))
