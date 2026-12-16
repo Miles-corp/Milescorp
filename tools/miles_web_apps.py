@@ -1,0 +1,792 @@
+#!/usr/bin/env python3
+"""Interfaces pywebview v2 de Miles Updates et Miles ISO Drop.
+
+La logique métier reste dans `miles_updates_console.py` et
+`miles_iso_drop.py` (fonctions testées). Cette couche expose une API locale à
+l'interface HTML/CSS/JS (`tools/webui/`) via pywebview (WebView2 sur Windows),
+avec un repli Tkinter si pywebview n'est pas disponible.
+
+Les événements asynchrones (journal, toasts, progression, approbations, ISO)
+sont déposés dans une file lue par l'interface via `poll()`. Les jetons ne
+quittent jamais le processus Python après enregistrement (DPAPI).
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Optional
+
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+import miles_iso_drop as iso_mod  # noqa: E402
+import miles_updates_console as updates_mod  # noqa: E402
+
+WEBUI_DIR = TOOLS_DIR / "webui"
+
+
+class _WebApiBase:
+    """Base commune : file d'événements thread-safe et contrôles de fenêtre."""
+
+    def __init__(self) -> None:
+        self._window: Any = None
+        self._events: list[dict[str, Any]] = []
+        self._events_lock = threading.Lock()
+        self._maximized = False
+
+    def _attach(self, window: Any) -> None:
+        self._window = window
+
+    def _emit(self, event_type: str, **payload: Any) -> None:
+        with self._events_lock:
+            self._events.append({"type": event_type, **payload})
+
+    def _log(self, message: str, level: str = "info") -> None:
+        self._emit(
+            "log",
+            level=level,
+            message=message,
+            time=time.strftime("%H:%M:%S"),
+        )
+
+    def _toast(self, kind: str, title: str, message: str) -> None:
+        self._emit("toast", kind=kind, title=title, message=message)
+
+    # -- API exposée à JavaScript ------------------------------------------
+
+    def poll(self) -> list[dict[str, Any]]:
+        with self._events_lock:
+            events = self._events
+            self._events = []
+        return events
+
+    def window_minimize(self) -> bool:
+        try:
+            if self._window is not None:
+                self._window.minimize()
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+    def window_toggle_maximize(self) -> bool:
+        try:
+            if self._window is not None:
+                if self._maximized:
+                    self._window.restore()
+                else:
+                    self._window.maximize()
+                self._maximized = not self._maximized
+                return self._maximized
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+    def window_close(self) -> bool:
+        try:
+            if self._window is not None:
+                self._window.destroy()
+        except Exception:  # noqa: BLE001
+            pass
+        return True
+
+
+class UpdatesWebApi(_WebApiBase):
+    def __init__(self) -> None:
+        super().__init__()
+        self._config = updates_mod.load_config()
+        self._pending: list[dict[str, Any]] = []
+        self._known_runs: set[int] = set()
+        self._first_refresh = True
+        self._refresh_inflight = False
+        self._publishing = False
+        self._deciding = False
+        self._bundle_path: Optional[Path] = None
+
+    # -- Jeton / configuration ---------------------------------------------
+
+    def _token(self) -> str:
+        encrypted = str(self._config.get("token_enc") or "")
+        if not encrypted:
+            return ""
+        try:
+            return updates_mod.unprotect(encrypted)
+        except (OSError, ValueError):
+            return ""
+
+    def bootstrap(self) -> dict[str, Any]:
+        token = self._token()
+        has_token = bool(token)
+        welcome = None
+        if not has_token:
+            welcome = {
+                "title": "Bienvenue dans Miles Updates",
+                "message": (
+                    "Enregistrez votre jeton dans Réglages. Pour approuver une demande, "
+                    "aucun bundle RAUC n’est nécessaire."
+                ),
+            }
+        return {
+            "ok": True,
+            "mode": "updates",
+            "has_token": has_token,
+            "token_saved": bool(self._config.get("token_enc")),
+            "public_repo": updates_mod.PUBLIC_REPO,
+            "private_repo": updates_mod.PRIVATE_REPO,
+            "initial_view": "publish" if has_token else "settings",
+            "welcome": welcome,
+            "version": "2.0",
+        }
+
+    def save_token(self, token: Any) -> dict[str, Any]:
+        value = str(token or "").strip()
+        if value:
+            try:
+                encrypted = updates_mod.protect(value)
+            except OSError:
+                self._log("Chiffrement du jeton impossible (DPAPI indisponible).", "error")
+                self._toast("error", "Jeton non enregistré", "DPAPI Windows est indisponible.")
+                return {"ok": False, "has_token": bool(self._token()), "token_saved": bool(self._config.get("token_enc"))}
+            self._config["token_enc"] = encrypted
+            self._config.setdefault("public_repo", updates_mod.PUBLIC_REPO)
+            self._config.setdefault("private_repo", updates_mod.PRIVATE_REPO)
+            updates_mod.save_config(self._config)
+            self._first_refresh = True
+            self._known_runs = set()
+            self._log("Réglages enregistrés : jeton chiffré localement (DPAPI).", "success")
+            self._toast("success", "Jeton enregistré", "Chiffré localement avec DPAPI Windows.")
+            return {"ok": True, "saved": True, "has_token": True, "token_saved": True}
+        self._config.setdefault("public_repo", updates_mod.PUBLIC_REPO)
+        self._config.setdefault("private_repo", updates_mod.PRIVATE_REPO)
+        updates_mod.save_config(self._config)
+        if self._config.get("token_enc"):
+            self._log("Jeton déjà enregistré : réglages conservés.", "info")
+            self._toast("info", "Réglages enregistrés", "Le jeton existant est conservé.")
+            return {"ok": True, "saved": False, "has_token": True, "token_saved": True}
+        self._log("Jeton GitHub manquant : saisis un jeton puis Enregistrer.", "warn")
+        self._toast("warn", "Jeton requis", "Un jeton GitHub fine-grained est nécessaire.")
+        return {"ok": True, "saved": False, "has_token": False, "token_saved": False}
+
+    # -- Sélection du bundle -----------------------------------------------
+
+    def _select_bundle_path(self, path: Path) -> dict[str, Any]:
+        if path.is_dir():
+            message = "Un dossier n’est pas accepté : choisissez le fichier .raucb."
+            self._log(message, "warn")
+            self._toast("warn", "Dossier refusé", message)
+            self._emit(
+                "bundle_selected",
+                valid=False,
+                name=path.name,
+                version="",
+                subtitle=message,
+            )
+            return {"ok": False}
+        match = updates_mod.BUNDLE_RE.match(path.name)
+        if match and path.is_file():
+            version = match.group(1)
+            try:
+                size_text = _human_size(path.stat().st_size)
+            except OSError:
+                size_text = "taille inconnue"
+            self._bundle_path = path
+            subtitle = f"{size_text} · version {version} détectée"
+            self._emit(
+                "bundle_selected",
+                valid=True,
+                name=path.name,
+                version=version,
+                subtitle=subtitle,
+            )
+            return {"ok": True}
+        if not path.is_file():
+            message = "Fichier introuvable : choisissez un fichier .raucb existant."
+        else:
+            message = "Nom attendu : miles-ab-X.Y.Z.raucb"
+        self._bundle_path = None
+        self._emit(
+            "bundle_selected",
+            valid=False,
+            name=path.name,
+            version="",
+            subtitle=message,
+        )
+        if path.is_file():
+            self._log("Nom de bundle invalide : il doit s’appeler miles-ab-X.Y.Z.raucb.", "warn")
+            self._toast("warn", "Nom de fichier invalide", "Le bundle doit s’appeler miles-ab-X.Y.Z.raucb.")
+        else:
+            self._log(message, "warn")
+            self._toast("warn", "Fichier introuvable", message)
+        return {"ok": False}
+
+    def choose_bundle(self) -> dict[str, Any]:
+        if self._window is None:
+            return {"ok": False}
+        try:
+            files = self._window.create_file_dialog(
+                10,
+                allow_multiple=False,
+                file_types=("Bundle RAUC MILES (*.raucb)", "Tous les fichiers (*.*)"),
+            )
+        except Exception:  # noqa: BLE001
+            self._log("Sélection de fichier impossible.", "error")
+            self._toast("error", "Sélection impossible", "Impossible d’ouvrir le sélecteur de fichier.")
+            return {"ok": False}
+        if not files:
+            return {"cancelled": True}
+        return self._select_bundle_path(Path(files[0]))
+
+    # -- Publication --------------------------------------------------------
+
+    def publish(self, version: Any, notes: Any) -> dict[str, Any]:
+        token = self._token()
+        if not token:
+            self._log("Jeton GitHub manquant : enregistre-le d’abord.", "warn")
+            self._toast("warn", "Jeton requis", "Enregistrez votre jeton GitHub dans Réglages.")
+            return {"ok": False, "open_view": "settings"}
+        if self._publishing:
+            self._log("Une publication est déjà en cours.", "warn")
+            return {"ok": False}
+        version_text = str(version or "").strip()
+        notes_text = str(notes or "").strip()
+        path = self._bundle_path
+        match = updates_mod.BUNDLE_RE.match(path.name) if path is not None else None
+        if (
+            path is None
+            or not path.is_file()
+            or not match
+            or not updates_mod.SEMVER_RE.match(version_text)
+            or match.group(1) != version_text
+        ):
+            self._log(
+                "Bundle ou version invalide : le fichier doit s’appeler miles-ab-X.Y.Z.raucb.",
+                "warn",
+            )
+            self._toast(
+                "warn",
+                "Bundle invalide",
+                "Choisissez un fichier miles-ab-X.Y.Z.raucb et vérifiez la version.",
+            )
+            self._emit(
+                "publish_progress",
+                value=0,
+                percent=None,
+                status={
+                    "text": "Bundle ou version invalide : miles-ab-X.Y.Z.raucb est attendu.",
+                    "tone": "danger",
+                },
+            )
+            return {"ok": False}
+        self._publishing = True
+        self._emit("publish_busy", busy=True)
+        self._emit("timeline", states=["active", "idle", "idle", "idle"])
+        self._emit(
+            "publish_progress",
+            value=0,
+            percent=0,
+            status={"text": "Calcul de l’empreinte SHA-256…", "tone": "accent"},
+        )
+
+        def worker() -> None:
+            try:
+                def progress(kind: str, done: int, total: int) -> None:
+                    percent = int(done * 100 / max(1, total))
+                    mapped = int(percent * 0.15) if kind == "sha" else 15 + int(percent * 0.85)
+                    label = "Empreinte SHA-256" if kind == "sha" else "Envoi au dépôt privé"
+                    self._emit(
+                        "publish_progress",
+                        value=mapped,
+                        percent=percent,
+                        status={"text": f"{label} : {percent} %", "tone": "accent"},
+                    )
+
+                self._emit(
+                    "publish_progress",
+                    value=0,
+                    percent=0,
+                    status={"text": "Calcul de l’empreinte SHA-256…", "tone": "accent"},
+                )
+                sha = updates_mod.sha256_file(path, lambda d, t: progress("sha", d, t))
+                size = path.stat().st_size
+                self._emit(
+                    "publish_progress",
+                    value=15,
+                    percent=15,
+                    status={"text": "Vérification du dépôt privé…", "tone": "accent"},
+                )
+                updates_mod.ensure_private_repo(token)
+                release = updates_mod.ensure_release(token)
+                self._emit(
+                    "publish_progress",
+                    value=16,
+                    percent=16,
+                    status={"text": "Envoi du bundle dans le dépôt privé…", "tone": "accent"},
+                )
+                updates_mod.upload_asset(token, release, path, lambda d, t: progress("upload", d, t))
+                self._emit("timeline", states=["done", "active", "idle", "idle"])
+                self._emit(
+                    "publish_progress",
+                    value=92,
+                    percent=92,
+                    status={"text": "Demande de publication en cours…", "tone": "accent"},
+                )
+                updates_mod.request_publication(token, version_text, path.name, sha, size, notes_text)
+                self._emit("timeline", states=["done", "active", "idle", "idle"])
+                self._emit(
+                    "publish_progress",
+                    value=100,
+                    percent=100,
+                    status={
+                        "text": "Demande envoyée — en attente de l’approbation de l’autre fondateur.",
+                        "tone": "success",
+                    },
+                )
+                self._log(
+                    f"Bundle {version_text} envoyé ; demande de publication en attente d’approbation "
+                    "(environnement ota-production).",
+                    "success",
+                )
+                self._toast(
+                    "success",
+                    "Demande envoyée",
+                    f"Version {version_text} — l’autre fondateur doit maintenant approuver.",
+                )
+                threading.Timer(0.7, self.refresh_pending).start()
+            except Exception as exc:  # noqa: BLE001
+                message = str(exc)[:300]
+                self._emit("timeline", states=["error", "idle", "idle", "idle"])
+                self._emit(
+                    "publish_progress",
+                    value=0,
+                    percent=None,
+                    status={"text": "Échec : " + message, "tone": "danger"},
+                )
+                self._log("Échec : " + message, "error")
+                self._toast("error", "Envoi impossible", message)
+            finally:
+                self._publishing = False
+                self._emit("publish_busy", busy=False)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+    # -- Approbations -------------------------------------------------------
+
+    @staticmethod
+    def _format_date(raw: str) -> str:
+        if not raw:
+            return ""
+        try:
+            import datetime as dt
+
+            value = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            return value.astimezone().strftime("%d/%m/%Y %H:%M")
+        except Exception:  # noqa: BLE001
+            return raw[:16].replace("T", " ")
+
+    def refresh_pending(self) -> dict[str, Any]:
+        token = self._token()
+        if not token:
+            return {"ok": False, "reason": "no_token"}
+        if self._refresh_inflight:
+            return {"ok": True, "skipped": True}
+        self._refresh_inflight = True
+
+        def worker() -> None:
+            error: Optional[str] = None
+            items: list[dict[str, Any]] = []
+            try:
+                items = updates_mod.pending_approvals(token)
+            except Exception as exc:  # noqa: BLE001
+                error = str(exc)[:160]
+            self._refresh_inflight = False
+            if error is not None:
+                self._emit("pending_error", message=error)
+                return
+            current = {int(item["run_id"]) for item in items}
+            first = self._first_refresh
+            self._first_refresh = False
+            new_ids = set() if first else (current - self._known_runs)
+            self._pending = items
+            self._known_runs = current
+            formatted: list[dict[str, Any]] = []
+            for item in items:
+                formatted.append(
+                    {
+                        "run_id": int(item["run_id"]),
+                        "environment_id": int(item["environment_id"]),
+                        "environment": str(item.get("environment") or "ota-production"),
+                        "title": str(item.get("title") or f"Exécution {item['run_id']}")[:160],
+                        "created_at": str(item.get("created_at") or ""),
+                        "created_text": self._format_date(str(item.get("created_at") or "")),
+                    }
+                )
+            self._emit(
+                "pending",
+                items=formatted,
+                count=len(formatted),
+                first=first,
+                new_ids=sorted(new_ids),
+                synced_at=time.strftime("%H:%M:%S"),
+            )
+            if first and formatted:
+                self._toast(
+                    "approval",
+                    "Approbation en attente",
+                    f"{len(formatted)} publication(s) attendent votre décision.",
+                )
+            elif new_ids:
+                newest = next((f for f in formatted if f["run_id"] in new_ids), formatted[0])
+                self._log(
+                    f"Nouvelle demande d’approbation : exécution {newest['run_id']}.",
+                    "warn",
+                )
+                self._toast(
+                    "approval",
+                    "Nouvelle mise à jour à approuver",
+                    f"Exécution #{newest['run_id']} — {newest['environment']} en attente.",
+                )
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+    def decide(self, approve: Any, run_id: Any) -> dict[str, Any]:
+        token = self._token()
+        if not token:
+            self._log("Jeton GitHub manquant : enregistre-le d’abord.", "warn")
+            self._toast("warn", "Jeton requis", "Enregistrez votre jeton GitHub dans Réglages.")
+            return {"ok": False, "open_view": "settings"}
+        try:
+            rid = int(run_id)
+        except (TypeError, ValueError):
+            rid = -1
+        item = next((item for item in self._pending if int(item["run_id"]) == rid), None)
+        if item is None:
+            self._log("Sélectionne une publication en attente.", "warn")
+            return {"ok": False}
+        if self._deciding:
+            return {"ok": False}
+        decision = bool(approve)
+        environment_id = int(item["environment_id"])
+        self._deciding = True
+        self._emit("decision_busy", busy=True)
+        self._log(
+            f"{'Approbation' if decision else 'Refus'} de l’exécution {rid} en cours…",
+            "info",
+        )
+
+        def worker() -> None:
+            failure: Optional[str] = None
+            try:
+                updates_mod.decide(token, rid, environment_id, decision)
+            except Exception as exc:  # noqa: BLE001
+                failure = str(exc)[:300]
+            self._deciding = False
+            self._emit("decision_busy", busy=False)
+            if failure is not None:
+                self._log("Échec de la décision : " + failure, "error")
+                self._toast("error", "Décision refusée", failure)
+                self._emit("decision_done", run_id=rid, approve=decision, ok=False)
+            else:
+                label = "approuvée" if decision else "refusée"
+                self._log(f"Publication {label} (exécution {rid}).", "success")
+                self._toast(
+                    "success" if decision else "info",
+                    "Publication " + label,
+                    (
+                        f"Exécution #{rid} — le manifeste sera signé après traitement."
+                        if decision
+                        else f"Exécution #{rid} — la demande a été refusée."
+                    ),
+                )
+                self._emit("decision_done", run_id=rid, approve=decision, ok=True)
+            threading.Timer(1.5, self.refresh_pending).start()
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+
+class IsoWebApi(_WebApiBase):
+    def __init__(self) -> None:
+        super().__init__()
+        self._config = iso_mod.load_config()
+        self._repo = str(self._config.get("repo") or iso_mod.DEFAULT_REPO)
+        self._current: Optional[dict[str, Any]] = None
+        self._checking = False
+        self._sending = False
+
+    def _token(self) -> str:
+        encrypted = self._config.get("token_enc")
+        if not encrypted:
+            return ""
+        try:
+            return iso_mod.unprotect_secret(str(encrypted))
+        except (OSError, ValueError):
+            return ""
+
+    def bootstrap(self) -> dict[str, Any]:
+        has_token = bool(self._token())
+        welcome = None
+        if not has_token:
+            welcome = {
+                "title": "Bienvenue dans Miles ISO Drop",
+                "message": "Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.",
+            }
+        return {
+            "ok": True,
+            "mode": "iso",
+            "has_token": has_token,
+            "token_saved": bool(self._config.get("token_enc")),
+            "repo": self._repo,
+            "default_repo": iso_mod.DEFAULT_REPO,
+            "initial_view": "send" if has_token else "settings",
+            "welcome": welcome,
+            "version": "2.0",
+        }
+
+    def save_settings(self, repo: Any, token: Any) -> dict[str, Any]:
+        repo_text = str(repo or "").strip() or iso_mod.DEFAULT_REPO
+        token_text = str(token or "").strip()
+        config = dict(self._config)
+        config["repo"] = repo_text
+        if token_text:
+            try:
+                config["token_enc"] = iso_mod.protect_secret(token_text)
+            except OSError:
+                self._log("Chiffrement du jeton impossible (DPAPI indisponible).", "error")
+                self._toast("error", "Jeton non enregistré", "DPAPI Windows est indisponible.")
+                return {"ok": False}
+        iso_mod.save_config(config)
+        self._config = config
+        self._repo = repo_text
+        token_saved = bool(config.get("token_enc"))
+        self._log(
+            f"Réglages enregistrés (dépôt {repo_text}, jeton chiffré localement).",
+            "success",
+        )
+        self._toast(
+            "success",
+            "Réglages enregistrés",
+            "Dépôt privé et jeton mis à jour." if token_text else "Dépôt privé enregistré.",
+        )
+        return {
+            "ok": True,
+            "repo": repo_text,
+            "has_token": bool(self._token()),
+            "token_saved": token_saved,
+        }
+
+    # -- Analyse ISO --------------------------------------------------------
+
+    def _handle_iso_path(self, path: Path) -> dict[str, Any]:
+        if self._checking:
+            return {"ok": False}
+        if path.is_dir():
+            message = "Un dossier n’est pas accepté : choisissez un fichier .iso."
+            self._log(message, "warn")
+            self._toast("warn", "Dossier refusé", message)
+            return {"ok": False}
+        if not path.is_file():
+            message = "Fichier introuvable : choisissez une image .iso existante."
+            self._log(message, "warn")
+            self._toast("warn", "Fichier introuvable", message)
+            return {"ok": False}
+        self._checking = True
+        self._current = None
+        self._emit("checking", name=path.name)
+        self._log(f"Analyse de l’ISO {path.name}…", "info")
+
+        def worker() -> None:
+            try:
+                result = iso_mod.inspect_iso(path)
+            except OSError:
+                result = {
+                    "ok": False,
+                    "name": path.name,
+                    "size": 0,
+                    "errors": ["lecture impossible"],
+                    "sha256": "",
+                    "checks": {},
+                }
+            self._checking = False
+            ok = bool(result.get("ok"))
+            size = int(result.get("size") or 0)
+            version = result.get("version") or "inconnue"
+            name = str(result.get("name") or "ISO")
+            checks = result.get("checks") if isinstance(result.get("checks"), dict) else {}
+            errors = [str(err) for err in (result.get("errors") or [])][:6]
+            formatted: dict[str, Any] = {
+                "ok": ok,
+                "name": name,
+                "path": str(result.get("path") or path),
+                "size": size,
+                "size_text": _human_size(size),
+                "sha256": str(result.get("sha256") or ""),
+                "version": result.get("version"),
+                "version_text": version,
+                "ab_install": bool(result.get("ab_install")),
+                "checks": checks,
+                "errors": errors,
+            }
+            subtitle = (
+                f"{formatted['size_text']} · version {version} · contrôles OK"
+                if ok
+                else "Contrôles refusés — voir le détail ci-dessous"
+            )
+            if ok:
+                self._current = formatted
+                self._emit("iso_result", result=formatted, subtitle=subtitle)
+                self._log(f"ISO vérifiée : {name} (version {version}).", "success")
+                self._toast("success", "ISO vérifiée", f"Version {version} · prête à envoyer.")
+            else:
+                first_error = errors[0] if errors else "contrôles refusés"
+                self._emit("iso_result", result=formatted, subtitle=subtitle)
+                self._log(f"ISO refusée : {name} — {first_error}.", "error")
+                self._toast("error", "ISO refusée", first_error)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "started": True}
+
+    def choose_iso(self) -> dict[str, Any]:
+        if self._window is None:
+            return {"ok": False}
+        try:
+            files = self._window.create_file_dialog(
+                10,
+                allow_multiple=False,
+                file_types=("Images ISO MILES (*.iso)", "Tous les fichiers (*.*)"),
+            )
+        except Exception:  # noqa: BLE001
+            self._log("Sélection de fichier impossible.", "error")
+            self._toast("error", "Sélection impossible", "Impossible d’ouvrir le sélecteur de fichier.")
+            return {"ok": False}
+        if not files:
+            return {"cancelled": True}
+        return self._handle_iso_path(Path(files[0]))
+
+    # -- Envoi ISO ----------------------------------------------------------
+
+    def send_iso(self) -> dict[str, Any]:
+        if self._sending:
+            return {"ok": False}
+        current = self._current
+        if not current or not current.get("ok"):
+            self._log("Aucune ISO valide sélectionnée.", "warn")
+            self._toast("warn", "Aucune ISO valide", "Choisissez d’abord une ISO vérifiée.")
+            return {"ok": False}
+        token = self._token()
+        if not self._repo or not token:
+            self._log(
+                "Renseigne le dépôt privé et le jeton GitHub puis enregistre les réglages.",
+                "warn",
+            )
+            self._toast("warn", "Réglages requis", "Renseignez le dépôt privé et le jeton GitHub.")
+            return {"ok": False, "open_view": "settings"}
+        self._sending = True
+        self._emit("iso_busy", busy=True)
+        self._emit(
+            "iso_progress",
+            value=0,
+            percent=0,
+            status={"text": "Préparation de l’envoi…", "tone": "accent"},
+        )
+        iso_path = Path(current["path"])
+        sha = str(current["sha256"])
+        repo = self._repo
+        size_text = str(current.get("size_text") or "")
+        version = str(current.get("version_text") or current.get("version") or "inconnue")
+        name = str(current.get("name") or iso_path.name)
+
+        def worker() -> None:
+            try:
+                def progress(kind: str, done: int, total: int) -> None:
+                    percent = int(done * 100 / max(1, total))
+                    label = "Envoi ISO" if kind == "iso" else "Empreinte"
+                    self._emit(
+                        "iso_progress",
+                        value=percent,
+                        percent=percent,
+                        status={"text": f"{label} : {percent} %", "tone": "accent"},
+                    )
+
+                outcome = iso_mod.publish_iso(iso_path, sha, repo, token, progress)
+                message = (
+                    "ISO envoyée dans le dépôt privé — "
+                    f"{outcome['repo']} · release {outcome['tag']} · {outcome['asset']}"
+                )
+                self._emit(
+                    "iso_progress",
+                    value=100,
+                    percent=100,
+                    status={"text": message, "tone": "success"},
+                )
+                subtitle = f"{size_text} · version {version} · envoyée dans {outcome['repo']}"
+                self._emit("iso_sent", outcome=outcome, subtitle=subtitle)
+                self._log(
+                    f"ISO envoyée : {outcome['asset']} → {outcome['repo']} "
+                    f"(release {outcome['tag']}).",
+                    "success",
+                )
+                self._toast(
+                    "success",
+                    "ISO envoyée",
+                    f"{name} · {outcome['repo']} · release {outcome['tag']}",
+                )
+            except (RuntimeError, OSError, ValueError) as exc:
+                message = "Envoi refusé ou impossible : " + str(exc)[:200]
+                self._emit("iso_failed", message=message)
+                self._log(message, "error")
+                self._toast("error", "Envoi impossible", message)
+            finally:
+                self._sending = False
+                self._emit("iso_busy", busy=False)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+
+def _human_size(size: int) -> str:
+    value = float(max(0, size))
+    for unit in ("o", "Kio", "Mio", "Gio"):
+        if value < 1024 or unit == "Gio":
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{size} o"
+
+
+def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int = 790) -> bool:
+    import webview
+
+    index = WEBUI_DIR / "index.html"
+    if not index.is_file():
+        raise RuntimeError(f"interface web absente : {index}")
+    window = webview.create_window(
+        title,
+        url=index.as_uri(),
+        js_api=api,
+        width=width,
+        height=height,
+        min_size=(1020, 700),
+        frameless=True,
+        easy_drag=True,
+        background_color="#050912",
+        text_select=True,
+        confirm_close=False,
+    )
+    if window is None:
+        raise RuntimeError("fenêtre pywebview indisponible")
+    api._attach(window)
+    webview.start(debug=bool(os.environ.get("MILES_WEBVIEW_DEBUG")))
+    return True
+
+
+def launch_updates_web() -> bool:
+    return _launch_web(UpdatesWebApi(), "Miles Updates — publication et approbation")
+
+
+def launch_iso_web() -> bool:
+    return _launch_web(IsoWebApi(), "Miles ISO Drop — envoi privé des ISO MILES")

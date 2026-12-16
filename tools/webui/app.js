@@ -1,0 +1,1382 @@
+(() => {
+  'use strict';
+
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  const ICONS = {
+    upload: '#i-upload',
+    check: '#i-check',
+    sliders: '#i-sliders',
+    log: '#i-log',
+    iso: '#i-iso',
+    refresh: '#i-refresh',
+    arrow: '#i-arrow',
+    shield: '#i-shield',
+    copy: '#i-copy',
+    clock: '#i-clock',
+    spark: '#i-spark',
+    x: '#i-x',
+    minus: '#i-minus',
+    square: '#i-square',
+    alert: '#i-alert',
+    bell: '#i-bell',
+    info: '#i-info',
+  };
+
+  function iconSvg(name, extraClass = '') {
+    const href = ICONS[name] || ICONS.spark;
+    return `<svg class="icon ${extraClass}" aria-hidden="true"><use href="${href}"/></svg>`;
+  }
+
+  const VIEW_INFO = {
+    updates: {
+      publish: {
+        title: 'Publier une mise à jour',
+        subtitle: 'Proposez un bundle RAUC signé ; pour approuver, ouvrez Approbations (aucun bundle requis).',
+      },
+      approvals: {
+        title: 'Approbations',
+        subtitle: 'Validez ou refusez les mises à jour proposées par l’autre fondateur.',
+      },
+      settings: {
+        title: 'Réglages',
+        subtitle: 'Compte GitHub, stockage privé et sécurité locale du jeton.',
+      },
+      journal: {
+        title: 'Journal',
+        subtitle: 'Historique des actions de cette session.',
+      },
+    },
+    iso: {
+      send: {
+        title: 'Envoyer une ISO',
+        subtitle: 'Vérifiez une image MILES puis déposez-la dans le dépôt privé partagé.',
+      },
+      settings: {
+        title: 'Réglages',
+        subtitle: 'Dépôt GitHub privé et jeton d’envoi chiffré localement.',
+      },
+      journal: {
+        title: 'Journal',
+        subtitle: 'Historique des actions de cette session.',
+      },
+    },
+  };
+
+  const NAV_ITEMS = {
+    updates: [
+      { key: 'publish', label: 'Publier', icon: 'upload' },
+      { key: 'approvals', label: 'Approbations', icon: 'check', badge: true },
+      { key: 'settings', label: 'Réglages', icon: 'sliders' },
+      { key: 'journal', label: 'Journal', icon: 'log' },
+    ],
+    iso: [
+      { key: 'send', label: 'Envoyer une ISO', icon: 'iso' },
+      { key: 'settings', label: 'Réglages', icon: 'sliders' },
+      { key: 'journal', label: 'Journal', icon: 'log' },
+    ],
+  };
+
+  const state = {
+    api: null,
+    mode: 'updates',
+    view: null,
+    hasToken: false,
+    tokenSaved: false,
+    repo: '',
+    pending: [],
+    selectedRunId: null,
+    decisionBusy: false,
+    publishing: false,
+    polling: false,
+    refreshTimer: null,
+    refreshInFlight: false,
+    isoSending: false,
+    isoChecking: false,
+    isoCurrentOk: false,
+    logLines: [],
+    lastNavBadge: -1,
+  };
+
+  let navBadgeEl = null;
+  let activeModal = null;
+
+  // ---------------------------------------------------------------------
+  // API bridge (pywebview réel ou mock de prévisualisation)
+  // ---------------------------------------------------------------------
+
+  function createPreviewApi(mode) {
+    const params = new URLSearchParams(window.location.search);
+    const previewMode = params.get('preview') || mode;
+    const queue = [];
+    let saved = params.get('token') !== '0';
+    const now = () => new Date().toLocaleTimeString('fr-FR', { hour12: false });
+    const push = (ev) => queue.push(ev);
+
+    const samples = [
+      {
+        run_id: 2147483001,
+        environment_id: 7,
+        environment: 'ota-production',
+        title: 'Publier une mise a jour A/B signee',
+        created_at: '2026-12-16T09:42:10Z',
+        created_text: '16/12/2026 10:42',
+      },
+      {
+        run_id: 2147482944,
+        environment_id: 7,
+        environment: 'ota-production',
+        title: 'Publier une mise a jour A/B signee',
+        created_at: '2026-12-15T09:12:00Z',
+        created_text: '15/12/2026 10:12',
+      },
+    ];
+    let firstRefresh = true;
+
+    const api = {
+      async bootstrap() {
+        return {
+          ok: true,
+          mode: previewMode,
+          has_token: saved,
+          token_saved: saved,
+          repo: 'Miles-corp/miles-iso-private',
+          initial_view: saved ? (previewMode === 'iso' ? 'send' : 'publish') : 'settings',
+          welcome: saved
+            ? null
+            : {
+                title: 'Bienvenue dans ' + (previewMode === 'iso' ? 'Miles ISO Drop' : 'Miles Updates'),
+                message:
+                  previewMode === 'iso'
+                    ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
+                    : 'Enregistrez votre jeton dans Réglages. Pour approuver une demande, aucun bundle RAUC n’est nécessaire.',
+              },
+          version: '2.0',
+        };
+      },
+      async poll() {
+        return queue.splice(0);
+      },
+      async window_minimize() { return true; },
+      async window_toggle_maximize() { return true; },
+      async window_close() { return true; },
+      async save_token(token) {
+        if (token) {
+          saved = true;
+          push({ type: 'log', level: 'success', message: 'Réglages enregistrés : jeton chiffré localement (DPAPI).', time: now() });
+          push({ type: 'toast', kind: 'success', title: 'Jeton enregistré', message: 'Chiffré localement avec DPAPI Windows.' });
+          return { ok: true, saved: true, has_token: true, token_saved: true };
+        }
+        push({ type: 'toast', kind: 'info', title: 'Réglages enregistrés', message: 'Le jeton existant est conservé.' });
+        return { ok: true, saved: false, has_token: saved, token_saved: saved };
+      },
+      async save_settings(repo, token) {
+        if (token) saved = true;
+        push({ type: 'log', level: 'success', message: 'Réglages enregistrés (dépôt ' + (repo || 'Miles-corp/miles-iso-private') + ', jeton chiffré localement).', time: now() });
+        push({ type: 'toast', kind: 'success', title: 'Réglages enregistrés', message: 'Dépôt privé et jeton mis à jour.' });
+        return { ok: true, repo: repo || 'Miles-corp/miles-iso-private', has_token: saved, token_saved: saved };
+      },
+      async choose_bundle() {
+        await sleep(120);
+        push({
+          type: 'bundle_selected',
+          valid: true,
+          name: 'miles-ab-1.1.0.raucb',
+          version: '1.1.0',
+          subtitle: '842.6 Mio · version 1.1.0 détectée',
+        });
+        return { ok: true };
+      },
+      async publish(version, notes) {
+        push({ type: 'publish_busy', busy: true });
+        push({ type: 'timeline', states: ['active', 'idle', 'idle', 'idle'] });
+        const steps = [
+          [8, 4, 'Calcul de l’empreinte SHA-256…', 'accent'],
+          [28, 35, 'Envoi du bundle dans le dépôt privé…', 'accent'],
+          [62, 64, 'Envoi du bundle dans le dépôt privé : 64 %', 'accent'],
+          [88, 88, 'Envoi du bundle dans le dépôt privé : 88 %', 'accent'],
+        ];
+        (async () => {
+          for (const [value, pct, text, tone] of steps) {
+            push({ type: 'publish_progress', value, percent: pct, status: { text, tone } });
+            await sleep(420);
+          }
+          push({ type: 'timeline', states: ['done', 'idle', 'idle', 'idle'] });
+          push({ type: 'publish_progress', value: 92, percent: 92, status: { text: 'Demande de publication en cours…', tone: 'accent' } });
+          await sleep(380);
+          push({ type: 'timeline', states: ['done', 'active', 'idle', 'idle'] });
+          push({ type: 'publish_progress', value: 100, percent: 100, status: { text: 'Demande envoyée — en attente de l’approbation de l’autre fondateur.', tone: 'success' } });
+          push({ type: 'log', level: 'success', message: 'Bundle ' + (version || '1.1.0') + ' envoyé ; demande de publication en attente d’approbation (environnement ota-production).', time: now() });
+          push({ type: 'toast', kind: 'success', title: 'Demande envoyée', message: 'Version ' + (version || '1.1.0') + ' — l’autre fondateur doit maintenant approuver.' });
+          push({ type: 'publish_busy', busy: false });
+        })();
+        return { ok: true };
+      },
+      async refresh_pending() {
+        if (params.get('state') === 'error') {
+          setTimeout(() => push({ type: 'pending_error', message: 'GitHub injoignable' }), 200);
+          return { ok: true };
+        }
+        setTimeout(() => {
+          const items = params.get('state') === 'empty' ? [] : samples;
+          push({
+            type: 'pending',
+            items,
+            count: items.length,
+            first: firstRefresh,
+            new_ids: [],
+            synced_at: now(),
+          });
+          firstRefresh = false;
+        }, 240);
+        return { ok: true };
+      },
+      async decide(approve, runId) {
+        push({ type: 'decision_busy', busy: true });
+        setTimeout(() => {
+          const label = approve ? 'approuvée' : 'refusée';
+          push({ type: 'decision_busy', busy: false });
+          push({ type: 'decision_done', run_id: runId, approve, ok: true });
+          push({ type: 'log', level: 'success', message: 'Publication ' + label + ' (exécution ' + runId + ').', time: now() });
+          push({ type: 'toast', kind: approve ? 'success' : 'info', title: 'Publication ' + label, message: 'Exécution #' + runId + (approve ? ' — le manifeste sera signé après traitement.' : ' — la demande a été refusée.') });
+          push({ type: 'pending', items: samples.filter((s) => s.run_id !== runId), count: Math.max(0, samples.length - 1), first: false, new_ids: [], synced_at: now() });
+        }, 700);
+        return { ok: true };
+      },
+      async choose_iso() {
+        push({ type: 'checking', name: 'miles-debian13-autoinstall-20261216-ab7.iso' });
+        setTimeout(() => {
+          const result = {
+            ok: true,
+            name: 'miles-debian13-autoinstall-20261216-ab7.iso',
+            size: 891234567,
+            size_text: '850.0 Mio',
+            sha256: 'fb308541c0b24e2fc607b281ee0da6c08ca3dd3da0dbf7b999dc4960943ba9ae',
+            version: '1.2.0',
+            version_text: '1.2.0',
+            ab_install: true,
+            checks: { preseed: true, payload: true, miles_py: true, ab_install: true, rauc: true, ab_preseed: true },
+            errors: [],
+          };
+          push({ type: 'iso_result', result, subtitle: '850.0 Mio · version 1.2.0 · contrôles OK' });
+          push({ type: 'log', level: 'success', message: 'ISO vérifiée : ' + result.name + ' (version 1.2.0).', time: now() });
+          push({ type: 'toast', kind: 'success', title: 'ISO vérifiée', message: 'Version 1.2.0 · prête à envoyer.' });
+        }, 900);
+        return { ok: true, started: true };
+      },
+      async send_iso() {
+        push({ type: 'iso_busy', busy: true });
+        push({ type: 'iso_progress', value: 0, percent: 0, status: { text: 'Préparation de l’envoi…', tone: 'accent' } });
+        (async () => {
+          for (const pct of [12, 38, 71, 100]) {
+            push({ type: 'iso_progress', value: pct, percent: pct, status: { text: 'Envoi ISO : ' + pct + ' %', tone: 'accent' } });
+            await sleep(380);
+          }
+          push({
+            type: 'iso_progress',
+            value: 100,
+            percent: 100,
+            status: { text: 'ISO envoyée dans le dépôt privé — Miles-corp/miles-iso-private · release isos · miles-debian13-autoinstall-20261216-ab7.iso', tone: 'success' },
+          });
+          push({ type: 'iso_sent', outcome: { repo: 'Miles-corp/miles-iso-private', tag: 'isos', asset: 'miles-debian13-autoinstall-20261216-ab7.iso' }, subtitle: '850.0 Mio · version 1.2.0 · envoyée dans Miles-corp/miles-iso-private' });
+          push({ type: 'log', level: 'success', message: 'ISO envoyée : miles-debian13-autoinstall-20261216-ab7.iso → Miles-corp/miles-iso-private (release isos).', time: now() });
+          push({ type: 'toast', kind: 'success', title: 'ISO envoyée', message: 'miles-debian13-autoinstall-20261216-ab7.iso · Miles-corp/miles-iso-private · release isos' });
+          push({ type: 'iso_busy', busy: false });
+        })();
+        return { ok: true };
+      },
+    };
+    void api;
+    return api;
+  }
+
+  function resolveApi() {
+    const params = new URLSearchParams(window.location.search);
+    const preview = params.get('preview');
+    if (preview) return Promise.resolve(createPreviewApi(preview));
+    return new Promise((resolve, reject) => {
+      if (window.pywebview && window.pywebview.api) {
+        resolve(window.pywebview.api);
+        return;
+      }
+      const timer = setTimeout(() => {
+        if (window.pywebview && window.pywebview.api) resolve(window.pywebview.api);
+        else reject(new Error('API pywebview indisponible'));
+      }, 6000);
+      window.addEventListener(
+        'pywebviewready',
+        () => {
+          clearTimeout(timer);
+          resolve(window.pywebview.api);
+        },
+        { once: true }
+      );
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Petits utilitaires UI
+  // ---------------------------------------------------------------------
+
+  function nowTime() {
+    return new Date().toLocaleTimeString('fr-FR', { hour12: false });
+  }
+
+  function showToast(kind, title, message) {
+    const stack = $('#toasts');
+    if (!stack) return;
+    while (stack.children.length >= 3) stack.firstElementChild.remove();
+    const normalized = ['success', 'warn', 'error', 'approval'].includes(kind) ? kind : 'info';
+    const iconMap = { info: 'info', success: 'check', warn: 'alert', error: 'alert', approval: 'bell' };
+    const toast = document.createElement('div');
+    toast.className = `toast ${normalized}`;
+    toast.setAttribute('role', 'status');
+
+    const iconBox = document.createElement('div');
+    iconBox.className = 'toast-icon';
+    iconBox.innerHTML = iconSvg(iconMap[normalized]);
+
+    const body = document.createElement('div');
+    body.className = 'toast-body';
+    const titleEl = document.createElement('div');
+    titleEl.className = 'toast-title';
+    titleEl.textContent = title || '';
+    const msgEl = document.createElement('div');
+    msgEl.className = 'toast-msg';
+    msgEl.textContent = message || '';
+    body.append(titleEl, msgEl);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'toast-close';
+    closeBtn.setAttribute('aria-label', 'Fermer la notification');
+    closeBtn.innerHTML = iconSvg('x', 'icon-sm');
+
+    let removed = false;
+    const remove = () => {
+      if (removed) return;
+      removed = true;
+      toast.classList.add('leaving');
+      setTimeout(() => toast.remove(), 250);
+    };
+    closeBtn.addEventListener('click', remove);
+    toast.append(iconBox, body, closeBtn);
+    stack.append(toast);
+    setTimeout(remove, 4600);
+  }
+
+  function appendLog(level, message, time) {
+    const list = $('#log-list');
+    if (!list) return;
+    const empty = $('#log-empty');
+    if (empty) empty.remove();
+    const levelName = ['info', 'success', 'warn', 'error'].includes(level) ? level : 'info';
+    const stamp = time || nowTime();
+    const line = document.createElement('div');
+    line.className = `log-line ${levelName}`;
+    const timeEl = document.createElement('span');
+    timeEl.className = 'log-time';
+    timeEl.textContent = stamp;
+    const msgEl = document.createElement('span');
+    msgEl.className = 'log-msg';
+    msgEl.textContent = message;
+    line.append(timeEl, msgEl);
+    list.append(line);
+    while (list.children.length > 600) list.firstElementChild.remove();
+    list.scrollTop = list.scrollHeight;
+    state.logLines.push(`[${stamp}] ${message}`);
+    if (state.logLines.length > 600) state.logLines.shift();
+  }
+
+  function setNavBadge(count, pop = false) {
+    if (!navBadgeEl) return;
+    if (count > 0) {
+      navBadgeEl.textContent = String(count);
+      navBadgeEl.classList.remove('hidden');
+      if (pop && state.lastNavBadge !== count) {
+        navBadgeEl.classList.remove('pop');
+        void navBadgeEl.offsetWidth;
+        navBadgeEl.classList.add('pop');
+      }
+    } else {
+      navBadgeEl.classList.add('hidden');
+    }
+    state.lastNavBadge = count;
+  }
+
+  function buildNav(mode) {
+    const nav = $('#nav');
+    if (!nav) return;
+    nav.innerHTML = '';
+    navBadgeEl = null;
+    for (const item of NAV_ITEMS[mode] || []) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nav-item';
+      btn.dataset.nav = item.key;
+      btn.innerHTML = iconSvg(item.icon);
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      btn.append(label);
+      if (item.badge) {
+        const badge = document.createElement('span');
+        badge.className = 'nav-badge hidden';
+        badge.setAttribute('aria-label', 'demandes en attente');
+        btn.append(badge);
+        navBadgeEl = badge;
+      }
+      btn.addEventListener('click', () => switchView(item.key));
+      nav.append(btn);
+    }
+  }
+
+  function applyMode(mode) {
+    document.body.dataset.mode = mode;
+    $$('[data-mode]').forEach((el) => {
+      if (el === document.body) return;
+      const m = el.dataset.mode;
+      if (m !== 'both' && m !== mode) el.remove();
+    });
+  }
+
+  function switchView(key, animate = true) {
+    const info = (VIEW_INFO[state.mode] || {})[key];
+    if (!info) return;
+    if (state.view === key) return;
+    state.view = key;
+    $$('.view').forEach((view) => {
+      const active = view.dataset.view === key;
+      view.classList.toggle('active', active);
+      view.setAttribute('aria-hidden', active ? 'false' : 'true');
+    });
+    $$('.nav-item').forEach((btn) => {
+      const active = btn.dataset.nav === key;
+      btn.classList.toggle('active', active);
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+    const titleEl = $('#page-title');
+    const subEl = $('#page-subtitle');
+    if (titleEl && subEl) {
+      if (animate) {
+        titleEl.style.opacity = '0';
+        subEl.style.opacity = '0';
+        titleEl.style.transform = 'translateY(5px)';
+        subEl.style.transform = 'translateY(5px)';
+        setTimeout(() => {
+          titleEl.textContent = info.title;
+          subEl.textContent = info.subtitle;
+          titleEl.style.opacity = '';
+          subEl.style.opacity = '';
+          titleEl.style.transform = '';
+          subEl.style.transform = '';
+        }, 120);
+      } else {
+        titleEl.textContent = info.title;
+        subEl.textContent = info.subtitle;
+      }
+    }
+    if (key === 'journal') {
+      const list = $('#log-list');
+      if (list) list.scrollTop = list.scrollHeight;
+    }
+  }
+
+  function updateConnection() {
+    const card = $('#connection-card');
+    if (!card) return;
+    card.classList.remove('ok', 'warn', 'off');
+    if (state.hasToken) {
+      card.classList.add('ok');
+      $('#conn-title').textContent = 'Connecté';
+      $('#conn-sub').textContent =
+        state.mode === 'iso' ? state.repo.split('/').pop() || state.repo || 'Dépôt privé' : 'Jeton GitHub actif';
+    } else {
+      card.classList.add('warn');
+      $('#conn-title').textContent = 'Jeton requis';
+      $('#conn-sub').textContent = 'Ouvrir Réglages';
+    }
+    const feedbackSelector = state.mode === 'iso' ? '#iso-settings-feedback' : '#updates-token-feedback';
+    const feedback = $(feedbackSelector);
+    if (feedback) {
+      if (state.tokenSaved) {
+        feedback.textContent = 'Jeton enregistré localement (DPAPI).';
+        feedback.className = 'feedback ok';
+      } else {
+        feedback.textContent = 'Aucun jeton enregistré.';
+        feedback.className = 'feedback';
+      }
+    }
+  }
+
+  function setStatusText(elementId, text, tone = '') {
+    const el = $(elementId);
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = `status-text ${tone || ''}`.trim();
+  }
+
+  function applyProgress(kind, value, percent, status, tone) {
+    const progressEl = $(kind === 'publish' ? '#publish-progress' : '#iso-progress');
+    const barEl = $(kind === 'publish' ? '#publish-bar' : '#iso-bar');
+    const statusId = kind === 'publish' ? '#publish-status' : '#iso-status';
+    const percentId = kind === 'publish' ? '#publish-percent' : '#iso-percent';
+    const clamped = Math.max(0, Math.min(100, Number(value) || 0));
+    if (progressEl) {
+      progressEl.classList.remove('running', 'success', 'error');
+      if (tone === 'success') progressEl.classList.add('success');
+      else if (tone === 'danger') progressEl.classList.add('error');
+      else if (clamped > 0 && clamped < 100) progressEl.classList.add('running');
+    }
+    if (barEl) barEl.style.width = `${clamped}%`;
+    if (status) setStatusText(statusId, status.text, status.tone || '');
+    const pctEl = $(percentId);
+    if (pctEl) pctEl.textContent = percent === null || percent === undefined ? '' : `${Math.round(percent)} %`;
+  }
+
+  // ---------------------------------------------------------------------
+  // Timelines, bundle, approbations, ISO
+  // ---------------------------------------------------------------------
+
+  function setTimeline(states) {
+    const items = $$('#publish-timeline li');
+    items.forEach((li, index) => {
+      const raw = (states && states[index]) || 'idle';
+      const st = ['idle', 'active', 'done', 'error'].includes(raw) ? raw : 'idle';
+      li.classList.remove('idle', 'active', 'done', 'error');
+      li.classList.add(st);
+      const node = $('.node', li);
+      if (!node) return;
+      if (st === 'done') node.innerHTML = iconSvg('check', 'icon-sm');
+      else if (st === 'error') node.textContent = '!';
+      else node.textContent = String(index + 1);
+    });
+  }
+
+  function setPublishBusy(busy) {
+    state.publishing = !!busy;
+    const btn = $('#publish-btn');
+    if (btn) {
+      btn.disabled = !!busy;
+      const label = $('.btn-label', btn);
+      if (label) label.textContent = busy ? 'Envoi en cours…' : 'Envoyer le bundle';
+    }
+    const dz = $('#bundle-drop');
+    if (dz) dz.classList.toggle('busy', !!busy);
+  }
+
+  function applyBundleSelection(ev) {
+    const dz = $('#bundle-drop');
+    const title = $('#bundle-drop-title');
+    const sub = $('#bundle-drop-sub');
+    if (!dz || !title || !sub) return;
+    dz.classList.remove('valid', 'invalid', 'busy');
+    if (ev.valid) {
+      dz.classList.add('valid');
+      title.textContent = ev.name || 'Bundle sélectionné';
+      sub.textContent = ev.subtitle || '';
+      if (ev.version) {
+        const input = $('#bundle-version');
+        if (input) input.value = ev.version;
+      }
+      applyProgress('publish', 0, null, { text: 'Prêt à envoyer.', tone: '' }, '');
+    } else {
+      dz.classList.add('invalid');
+      title.textContent = ev.name || 'Fichier refusé';
+      sub.textContent = ev.subtitle || 'Nom attendu : miles-ab-X.Y.Z.raucb';
+      const input = $('#bundle-version');
+      if (input) input.value = '';
+      setStatusText('#publish-status', ev.subtitle || 'Nom de fichier invalide : miles-ab-X.Y.Z.raucb est attendu.', 'danger');
+    }
+  }
+
+  function updateDecisionButtons() {
+    const hasSel = state.selectedRunId !== null && state.pending.some((i) => i.run_id === state.selectedRunId);
+    const label = $('#selected-label');
+    if (label) {
+      label.textContent = hasSel
+        ? `Exécution #${state.selectedRunId} sélectionnée`
+        : 'Aucune publication sélectionnée';
+      label.classList.toggle('muted', !hasSel);
+    }
+    const disabled = !hasSel || state.decisionBusy;
+    const approve = $('#approve-btn');
+    const refuse = $('#refuse-btn');
+    if (approve) approve.disabled = disabled;
+    if (refuse) refuse.disabled = disabled;
+  }
+
+  function renderApprovals() {
+    const list = $('#approvals-list');
+    if (!list) return;
+    const scrollTop = list.scrollTop;
+    list.innerHTML = '';
+    if (!state.pending.length) {
+      const empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.innerHTML = `<div class="empty-orb">${iconSvg('check')}</div><strong>Tout est à jour</strong><span>Aucune mise à jour n’attend votre approbation.</span>`;
+      list.append(empty);
+      state.selectedRunId = null;
+      updateDecisionButtons();
+      return;
+    }
+    for (const item of state.pending) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'approval-row' + (item.run_id === state.selectedRunId ? ' selected' : '');
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', item.run_id === state.selectedRunId ? 'true' : 'false');
+
+      const top = document.createElement('div');
+      top.className = 'row-top';
+      const runId = document.createElement('span');
+      runId.className = 'run-id';
+      runId.textContent = `Exécution #${item.run_id}`;
+      const env = document.createElement('span');
+      env.className = 'chip gold';
+      env.textContent = item.environment || 'ota-production';
+      const date = document.createElement('span');
+      date.className = 'row-date';
+      date.textContent = item.created_text || '';
+      top.append(runId, env, date);
+
+      const title = document.createElement('div');
+      title.className = 'row-title';
+      title.textContent = item.title || `Exécution ${item.run_id}`;
+      const sub = document.createElement('div');
+      sub.className = 'row-sub';
+      sub.textContent = 'En attente de votre approbation ou de votre refus.';
+      row.append(top, title, sub);
+      row.addEventListener('click', () => {
+        if (state.selectedRunId === item.run_id) return;
+        state.selectedRunId = item.run_id;
+        renderApprovals();
+      });
+      list.append(row);
+    }
+    list.scrollTop = scrollTop;
+    updateDecisionButtons();
+  }
+
+  function updatePending(ev) {
+    state.pending = Array.isArray(ev.items) ? ev.items : [];
+    state.refreshInFlight = false;
+    const refreshBtn = $('#refresh-btn');
+    if (refreshBtn) refreshBtn.disabled = false;
+    const count = state.pending.length;
+    const newIds = Array.isArray(ev.new_ids) ? ev.new_ids : [];
+    setNavBadge(count, newIds.length > 0 && !ev.first);
+    const badge = $('#pending-badge');
+    if (badge) badge.textContent = String(count);
+    const syncState = $('#sync-state');
+    if (syncState) syncState.classList.remove('error');
+    const syncText = $('#approvals-sync');
+    if (syncText) syncText.textContent = `Synchronisé à ${ev.synced_at || nowTime()} · actualisation toutes les 15 s`;
+    if (state.selectedRunId !== null && !state.pending.some((i) => i.run_id === state.selectedRunId)) {
+      state.selectedRunId = null;
+    }
+    if (state.selectedRunId === null && state.pending.length) {
+      state.selectedRunId = state.pending[0].run_id;
+    }
+    renderApprovals();
+    if (newIds.length > 0 && !ev.first) playChime();
+  }
+
+  function playChime() {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      [
+        [880, 0],
+        [1174.6, 0.12],
+      ].forEach(([freq, delay]) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.0001, now + delay);
+        gain.gain.linearRampToValueAtTime(0.055, now + delay + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.36);
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(now + delay);
+        osc.stop(now + delay + 0.4);
+      });
+      setTimeout(() => {
+        try {
+          ctx.close();
+        } catch (_e) {
+          /* ignore */
+        }
+      }, 900);
+    } catch (_e) {
+      /* audio non critique */
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // ISO
+  // ---------------------------------------------------------------------
+
+  function makeChip(text, cls) {
+    const chip = document.createElement('span');
+    chip.className = `chip ${cls}`;
+    chip.textContent = text;
+    return chip;
+  }
+
+  function setIsoBusy(busy) {
+    state.isoSending = !!busy;
+    const btn = $('#iso-send-btn');
+    if (btn) {
+      btn.disabled = !!busy || !state.isoCurrentOk;
+      const label = $('.btn-label', btn);
+      if (label) label.textContent = busy ? 'Envoi en cours…' : 'Envoyer l’ISO au dépôt privé';
+    }
+  }
+
+  function renderIsoPlaceholder(title, subtitle, tone = '') {
+    const area = $('#iso-result');
+    if (!area) return;
+    area.innerHTML = '';
+    const box = document.createElement('div');
+    box.className = 'placeholder-box';
+    const strong = document.createElement('strong');
+    strong.textContent = title;
+    const span = document.createElement('span');
+    span.textContent = subtitle;
+    if (tone === 'accent') strong.style.color = 'var(--accent-soft)';
+    box.append(strong, span);
+    area.append(box);
+  }
+
+  function renderIsoResult(result, subtitle) {
+    const area = $('#iso-result');
+    if (!area) return;
+    area.innerHTML = '';
+    const ok = !!result.ok;
+    const box = document.createElement('div');
+    box.className = `result-box ${ok ? 'ok' : 'bad'}`;
+
+    const head = document.createElement('div');
+    head.className = 'result-head';
+    const orb = document.createElement('div');
+    orb.className = 'result-orb';
+    orb.innerHTML = iconSvg(ok ? 'check' : 'x');
+    const headText = document.createElement('div');
+    headText.className = 'result-head-text';
+    const strong = document.createElement('strong');
+    strong.textContent = ok ? 'ISO complète — prête à envoyer' : 'ISO refusée';
+    const span = document.createElement('span');
+    span.textContent = `${result.name || 'ISO'} · ${result.size_text || ''}`;
+    headText.append(strong, span);
+    head.append(orb, headText);
+    box.append(head);
+
+    const chips = document.createElement('div');
+    chips.className = 'chip-row';
+    chips.append(makeChip(`Version ${result.version_text || result.version || 'inconnue'}`, 'cyan'));
+    const checks = result.checks && typeof result.checks === 'object' ? result.checks : {};
+    const abPreseed = checks.ab_preseed !== undefined ? !!checks.ab_preseed : !!result.ab_install;
+    if (result.ab_install || checks.ab_preseed) {
+      const abOk = !!result.ab_install && abPreseed;
+      chips.append(makeChip(abOk ? 'A/B prêt' : 'A/B partiel', abOk ? 'green' : 'gold'));
+    }
+    if (checks.rauc) chips.append(makeChip('RAUC', 'green'));
+    if (checks.preseed) chips.append(makeChip('Preseed', 'green'));
+    if (checks.payload) chips.append(makeChip('Payload', 'green'));
+    box.append(chips);
+
+    if (result.sha256) {
+      const shaBlock = document.createElement('div');
+      shaBlock.className = 'sha-block';
+      const label = document.createElement('span');
+      label.className = 'sha-label';
+      label.textContent = 'SHA-256';
+      const shaBox = document.createElement('div');
+      shaBox.className = 'sha-box';
+      shaBox.textContent = result.sha256;
+      shaBlock.append(label, shaBox);
+      box.append(shaBlock);
+    }
+    if (Array.isArray(result.errors) && result.errors.length) {
+      const list = document.createElement('ul');
+      list.className = 'error-list';
+      for (const err of result.errors.slice(0, 6)) {
+        const li = document.createElement('li');
+        li.textContent = `• ${err}`;
+        list.append(li);
+      }
+      box.append(list);
+    }
+    area.append(box);
+    void subtitle;
+  }
+
+  function setIsoChecking(name) {
+    state.isoChecking = true;
+    state.isoCurrentOk = false;
+    const dz = $('#iso-drop');
+    if (dz) {
+      dz.classList.remove('valid', 'invalid');
+      dz.classList.add('busy');
+    }
+    const title = $('#iso-drop-title');
+    const sub = $('#iso-drop-sub');
+    if (title) title.textContent = name || 'Analyse de l’ISO…';
+    if (sub) sub.textContent = 'Analyse de l’ISO en cours…';
+    renderIsoPlaceholder('Analyse en cours', 'Lecture de la structure ISO et calcul de l’empreinte…', 'accent');
+    applyProgress('iso', 0, null, { text: `Analyse de ${name || 'l’ISO'}…`, tone: 'accent' }, 'accent');
+    setIsoBusy(false);
+  }
+
+  function applyIsoResult(result, subtitle) {
+    state.isoChecking = false;
+    state.isoCurrentOk = !!result.ok;
+    const dz = $('#iso-drop');
+    const title = $('#iso-drop-title');
+    const sub = $('#iso-drop-sub');
+    if (dz) {
+      dz.classList.remove('busy', 'valid', 'invalid');
+      dz.classList.add(result.ok ? 'valid' : 'invalid');
+    }
+    if (title) title.textContent = result.name || 'ISO';
+    if (sub) sub.textContent = subtitle || (result.ok ? 'Contrôles OK' : 'Contrôles refusés — voir le détail ci-dessous');
+    renderIsoResult(result, subtitle);
+    if (result.ok) {
+      applyProgress('iso', 0, null, { text: 'Vérifications terminées. Prête à envoyer.', tone: 'success' }, 'success');
+    } else {
+      applyProgress('iso', 0, null, { text: 'ISO refusée : corrigez le fichier avant l’envoi.', tone: 'danger' }, 'danger');
+    }
+    setIsoBusy(state.isoSending);
+  }
+
+  // ---------------------------------------------------------------------
+  // Modale
+  // ---------------------------------------------------------------------
+
+  function closeModal() {
+    if (!activeModal) return;
+    const { backdrop, keyHandler, prevFocus } = activeModal;
+    activeModal = null;
+    document.removeEventListener('keydown', keyHandler);
+    backdrop.classList.add('leaving');
+    setTimeout(() => backdrop.remove(), 190);
+    if (prevFocus && typeof prevFocus.focus === 'function') {
+      try {
+        prevFocus.focus();
+      } catch (_e) {
+        /* ignore */
+      }
+    }
+  }
+
+  function openModal({ title, message, details = [], confirmLabel, confirmClass = 'btn btn-primary', onConfirm }) {
+    if (activeModal) closeModal();
+    const root = $('#modal-root');
+    if (!root) return;
+    const prevFocus = document.activeElement;
+    const backdrop = document.createElement('div');
+    backdrop.className = 'modal-backdrop';
+    const modal = document.createElement('div');
+    modal.className = 'modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    modal.setAttribute('aria-labelledby', 'modal-title');
+
+    const h2 = document.createElement('h2');
+    h2.id = 'modal-title';
+    h2.textContent = title;
+    const p = document.createElement('p');
+    p.textContent = message || '';
+    modal.append(h2, p);
+
+    if (details.length) {
+      const box = document.createElement('div');
+      box.className = 'modal-details';
+      for (const detail of details) {
+        const el = document.createElement(detail.strong ? 'strong' : 'span');
+        el.textContent = detail.text;
+        box.append(el);
+      }
+      modal.append(box);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'modal-actions';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn-ghost';
+    cancelBtn.textContent = 'Annuler';
+    const confirmBtn = document.createElement('button');
+    confirmBtn.type = 'button';
+    confirmBtn.className = confirmClass;
+    confirmBtn.textContent = confirmLabel || 'Confirmer';
+
+    let busy = false;
+    cancelBtn.addEventListener('click', closeModal);
+    confirmBtn.addEventListener('click', async () => {
+      if (busy) return;
+      busy = true;
+      confirmBtn.disabled = true;
+      cancelBtn.disabled = true;
+      const original = confirmBtn.textContent;
+      confirmBtn.textContent = 'Envoi…';
+      try {
+        await onConfirm();
+        closeModal();
+      } catch (err) {
+        busy = false;
+        confirmBtn.disabled = false;
+        cancelBtn.disabled = false;
+        confirmBtn.textContent = original;
+        showToast('error', 'Action impossible', String(err && err.message ? err.message : err).slice(0, 160));
+      }
+    });
+    actions.append(cancelBtn, confirmBtn);
+    modal.append(actions);
+    backdrop.append(modal);
+
+    const keyHandler = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeModal();
+      } else if (event.key === 'Tab') {
+        const focusables = $$('button:not(:disabled)', modal);
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+    backdrop.addEventListener('mousedown', (event) => {
+      if (event.target === backdrop) closeModal();
+    });
+    document.addEventListener('keydown', keyHandler);
+    root.append(backdrop);
+    activeModal = { backdrop, keyHandler, prevFocus };
+    confirmBtn.focus();
+  }
+
+  // ---------------------------------------------------------------------
+  // Événements serveur (poll)
+  // ---------------------------------------------------------------------
+
+  function handleEvent(ev) {
+    if (!ev || typeof ev !== 'object') return;
+    switch (ev.type) {
+      case 'log':
+        appendLog(ev.level, ev.message, ev.time);
+        break;
+      case 'toast':
+        showToast(ev.kind, ev.title, ev.message);
+        break;
+      case 'bundle_selected':
+        applyBundleSelection(ev);
+        break;
+      case 'publish_busy':
+        setPublishBusy(ev.busy);
+        break;
+      case 'timeline':
+        setTimeline(ev.states);
+        break;
+      case 'publish_progress':
+        applyProgress('publish', ev.value, ev.percent, ev.status, ev.status ? ev.status.tone : '');
+        break;
+      case 'pending':
+        updatePending(ev);
+        break;
+      case 'pending_error': {
+        state.refreshInFlight = false;
+        const refreshBtn = $('#refresh-btn');
+        if (refreshBtn) refreshBtn.disabled = false;
+        const syncState = $('#sync-state');
+        if (syncState) syncState.classList.add('error');
+        const syncText = $('#approvals-sync');
+        if (syncText) syncText.textContent = 'Actualisation indisponible — nouvelle tentative dans 15 s';
+        break;
+      }
+      case 'decision_busy':
+        state.decisionBusy = !!ev.busy;
+        updateDecisionButtons();
+        break;
+      case 'decision_done':
+        state.decisionBusy = false;
+        if (ev.ok) state.selectedRunId = null;
+        updateDecisionButtons();
+        break;
+      case 'checking':
+        setIsoChecking(ev.name);
+        break;
+      case 'iso_result':
+        applyIsoResult(ev.result || {}, ev.subtitle || '');
+        break;
+      case 'iso_busy':
+        setIsoBusy(ev.busy);
+        break;
+      case 'iso_progress':
+        applyProgress('iso', ev.value, ev.percent, ev.status, ev.status ? ev.status.tone : '');
+        break;
+      case 'iso_sent':
+        if (ev.subtitle) {
+          const sub = $('#iso-drop-sub');
+          if (sub) sub.textContent = ev.subtitle;
+          const dz = $('#iso-drop');
+          if (dz) {
+            dz.classList.remove('busy', 'invalid');
+            dz.classList.add('valid');
+          }
+        }
+        break;
+      case 'iso_failed':
+        applyProgress('iso', 0, null, { text: ev.message || 'Envoi impossible', tone: 'danger' }, 'danger');
+        break;
+      default:
+        break;
+    }
+  }
+
+  async function pollOnce() {
+    if (state.polling || !state.api) return;
+    state.polling = true;
+    try {
+      const events = await state.api.poll();
+      if (Array.isArray(events)) events.forEach(handleEvent);
+    } catch (_err) {
+      /* la fenêtre se ferme ou API momentanément indisponible */
+    } finally {
+      state.polling = false;
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Actions
+  // ---------------------------------------------------------------------
+
+  async function requestRefresh() {
+    if (!state.api || !state.hasToken) return;
+    if (state.refreshInFlight) return;
+    state.refreshInFlight = true;
+    const refreshBtn = $('#refresh-btn');
+    if (refreshBtn) refreshBtn.disabled = true;
+    const syncText = $('#approvals-sync');
+    if (syncText) syncText.textContent = 'Actualisation en cours…';
+    try {
+      const res = await state.api.refresh_pending();
+      if (!res || res.ok === false) {
+        state.refreshInFlight = false;
+        if (refreshBtn) refreshBtn.disabled = false;
+      }
+    } catch (_err) {
+      state.refreshInFlight = false;
+      if (refreshBtn) refreshBtn.disabled = false;
+      const syncState = $('#sync-state');
+      if (syncState) syncState.classList.add('error');
+      if (syncText) syncText.textContent = 'Actualisation indisponible — nouvelle tentative dans 15 s';
+    }
+  }
+
+  function ensureRefreshLoop() {
+    if (state.mode !== 'updates') return;
+    if (state.refreshTimer !== null) {
+      requestRefresh();
+      return;
+    }
+    requestRefresh();
+    state.refreshTimer = setInterval(() => {
+      if (state.hasToken) requestRefresh();
+    }, 15000);
+  }
+
+  async function onSaveToken() {
+    const input = $('#updates-token-input');
+    const feedback = $('#updates-token-feedback');
+    if (!input) return;
+    const token = input.value.trim();
+    try {
+      const res = await state.api.save_token(token);
+      if (res && res.ok) {
+        if (token) input.value = '';
+        state.hasToken = !!res.has_token;
+        state.tokenSaved = !!res.token_saved;
+        updateConnection();
+        if (state.hasToken) {
+          ensureRefreshLoop();
+          switchView('publish', true);
+        } else if (feedback && !state.tokenSaved) {
+          feedback.textContent = 'Aucun jeton enregistré.';
+          feedback.className = 'feedback warn';
+        }
+      } else if (feedback) {
+        feedback.textContent = 'Enregistrement impossible.';
+        feedback.className = 'feedback error';
+      }
+    } catch (_err) {
+      showToast('error', 'Enregistrement impossible', 'Impossible de contacter le service local.');
+    }
+  }
+
+  async function onSaveIsoSettings() {
+    const repoInput = $('#iso-repo-input');
+    const tokenInput = $('#iso-token-input');
+    const feedback = $('#iso-settings-feedback');
+    if (!repoInput || !tokenInput) return;
+    const repo = repoInput.value.trim();
+    const token = tokenInput.value.trim();
+    try {
+      const res = await state.api.save_settings(repo, token);
+      if (res && res.ok) {
+        repoInput.value = res.repo || repo;
+        if (token) tokenInput.value = '';
+        state.repo = res.repo || repo;
+        state.hasToken = !!res.has_token;
+        state.tokenSaved = !!res.token_saved;
+        updateConnection();
+        switchView('send', true);
+      } else if (feedback) {
+        feedback.textContent = 'Enregistrement impossible.';
+        feedback.className = 'feedback error';
+      }
+    } catch (_err) {
+      showToast('error', 'Enregistrement impossible', 'Impossible de contacter le service local.');
+    }
+  }
+
+  async function onBundlePick() {
+    if (state.publishing) return;
+    try {
+      const res = await state.api.choose_bundle();
+      if (res && res.ok === false && res.error) {
+        showToast('warn', 'Sélection impossible', res.error);
+      }
+    } catch (_err) {
+      showToast('error', 'Sélection impossible', 'Impossible d’ouvrir le sélecteur de fichier.');
+    }
+  }
+
+  async function onPublish() {
+    if (state.publishing) return;
+    const versionInput = $('#bundle-version');
+    const notesInput = $('#bundle-notes');
+    const version = versionInput ? versionInput.value.trim() : '';
+    const notes = notesInput ? notesInput.value.trim() : '';
+    try {
+      const res = await state.api.publish(version, notes);
+      if (res && res.open_view) switchView(res.open_view);
+      else if (res && res.ok === false && res.error) {
+        showToast('warn', 'Publication impossible', res.error);
+      }
+    } catch (_err) {
+      showToast('error', 'Publication impossible', 'Impossible de contacter le service local.');
+    }
+  }
+
+  async function onRefreshClick() {
+    const refreshBtn = $('#refresh-btn');
+    if (refreshBtn) refreshBtn.disabled = true;
+    await requestRefresh();
+  }
+
+  function confirmDecision(approve) {
+    if (state.decisionBusy) return;
+    const item = state.pending.find((i) => i.run_id === state.selectedRunId);
+    if (!item) return;
+    openModal({
+      title: approve ? 'Approuver cette publication ?' : 'Refuser cette publication ?',
+      message: approve
+        ? 'Votre approbation autorise GitHub Actions à signer et publier le manifeste. Cette décision est définitive.'
+        : 'La demande sera refusée et aucun manifeste ne sera publié.',
+      details: [
+        { text: `Exécution #${item.run_id}`, strong: true },
+        { text: `Environnement ${item.environment || 'ota-production'}` },
+        { text: item.title || '' },
+        { text: item.created_text ? `Créée le ${item.created_text}` : '' },
+      ].filter((d) => d.text),
+      confirmLabel: approve ? 'Approuver' : 'Refuser',
+      confirmClass: approve ? 'btn btn-approve' : 'btn btn-danger',
+      onConfirm: async () => {
+        const res = await state.api.decide(approve, item.run_id);
+        if (res && res.ok === false) {
+          if (res.open_view) switchView(res.open_view);
+          if (res.error) showToast('warn', 'Décision impossible', res.error);
+        }
+      },
+    });
+  }
+
+  async function onIsoPick() {
+    if (state.isoChecking || state.isoSending) return;
+    try {
+      const res = await state.api.choose_iso();
+      if (res && res.ok === false && res.error) {
+        showToast('warn', 'Sélection impossible', res.error);
+      }
+    } catch (_err) {
+      showToast('error', 'Sélection impossible', 'Impossible d’ouvrir le sélecteur de fichier.');
+    }
+  }
+
+  async function onIsoSend() {
+    if (state.isoSending || !state.isoCurrentOk) return;
+    try {
+      const res = await state.api.send_iso();
+      if (res && res.open_view) switchView(res.open_view);
+      else if (res && res.ok === false && res.error) {
+        showToast('warn', 'Envoi impossible', res.error);
+      }
+    } catch (_err) {
+      showToast('error', 'Envoi impossible', 'Impossible de contacter le service local.');
+    }
+  }
+
+  function wireEvents() {
+    const wm = window.pywebview ? window.pywebview.api : null;
+    void wm;
+    const minBtn = $('#win-min');
+    const maxBtn = $('#win-max');
+    const closeBtn = $('#win-close');
+    if (minBtn) minBtn.addEventListener('click', () => state.api.window_minimize().catch(() => {}));
+    if (maxBtn) maxBtn.addEventListener('click', () => state.api.window_toggle_maximize().catch(() => {}));
+    if (closeBtn) closeBtn.addEventListener('click', () => state.api.window_close().catch(() => {}));
+
+    const conn = $('#connection-card');
+    if (conn) conn.addEventListener('click', () => switchView('settings'));
+
+    if (state.mode === 'updates') {
+      const dz = $('#bundle-drop');
+      if (dz) dz.addEventListener('click', onBundlePick);
+      const publishBtn = $('#publish-btn');
+      if (publishBtn) publishBtn.addEventListener('click', onPublish);
+      const refreshBtn = $('#refresh-btn');
+      if (refreshBtn) refreshBtn.addEventListener('click', onRefreshClick);
+      const approveBtn = $('#approve-btn');
+      if (approveBtn) approveBtn.addEventListener('click', () => confirmDecision(true));
+      const refuseBtn = $('#refuse-btn');
+      if (refuseBtn) refuseBtn.addEventListener('click', () => confirmDecision(false));
+      const saveTokenBtn = $('#updates-save-token-btn');
+      if (saveTokenBtn) saveTokenBtn.addEventListener('click', onSaveToken);
+      const tokenInput = $('#updates-token-input');
+      if (tokenInput) {
+        tokenInput.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') onSaveToken();
+        });
+      }
+      const versionInput = $('#bundle-version');
+      if (versionInput) {
+        versionInput.addEventListener('input', () => {
+          const status = $('#publish-status');
+          if (status && !state.publishing) {
+            status.textContent = 'Prêt à envoyer.';
+            status.className = 'status-text';
+          }
+        });
+      }
+    } else {
+      const dz = $('#iso-drop');
+      if (dz) dz.addEventListener('click', onIsoPick);
+      const sendBtn = $('#iso-send-btn');
+      if (sendBtn) sendBtn.addEventListener('click', onIsoSend);
+      const saveBtn = $('#iso-save-settings-btn');
+      if (saveBtn) saveBtn.addEventListener('click', onSaveIsoSettings);
+      const tokenInput = $('#iso-token-input');
+      if (tokenInput) {
+        tokenInput.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') onSaveIsoSettings();
+        });
+      }
+    }
+
+    const copyBtn = $('#copy-log-btn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', async () => {
+        const text = state.logLines.join('\n');
+        if (!text) {
+          showToast('info', 'Journal vide', 'Aucune ligne à copier.');
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(text);
+          showToast('success', 'Journal copié', 'Le contenu du journal est dans le presse-papiers.');
+        } catch (_err) {
+          const list = $('#log-list');
+          if (list) {
+            const range = document.createRange();
+            range.selectNodeContents(list);
+            const sel = window.getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+          showToast('warn', 'Copie manuelle', 'Le texte du journal est sélectionné : Ctrl+C pour copier.');
+        }
+      });
+    }
+  }
+
+  // ---------------------------------------------------------------------
+  // Initialisation
+  // ---------------------------------------------------------------------
+
+  async function init() {
+    state.api = await resolveApi();
+    const boot = await state.api.bootstrap();
+    state.mode = boot.mode === 'iso' ? 'iso' : 'updates';
+    state.hasToken = !!boot.has_token;
+    state.tokenSaved = !!boot.token_saved;
+    state.repo = boot.repo || '';
+
+    document.title =
+      state.mode === 'updates'
+        ? 'Miles Updates — publication et approbation'
+        : 'Miles ISO Drop — envoi privé des ISO MILES';
+    const titlebarTag = $('#titlebar-tag');
+    if (titlebarTag) titlebarTag.textContent = state.mode === 'updates' ? 'Updates' : 'ISO Drop';
+    const brandTag = $('#brand-tag');
+    if (brandTag) brandTag.textContent = state.mode === 'updates' ? 'UPDATES CONSOLE' : 'ISO DROP';
+
+    applyMode(state.mode);
+    buildNav(state.mode);
+    if (state.mode === 'iso') {
+      const repoInput = $('#iso-repo-input');
+      if (repoInput) repoInput.value = state.repo || 'Miles-corp/miles-iso-private';
+    }
+    wireEvents();
+    const initialView = boot.initial_view || (state.mode === 'iso' ? 'send' : 'settings');
+    switchView(initialView, false);
+    updateConnection();
+
+    if (boot.welcome && boot.welcome.title) {
+      setTimeout(() => showToast('info', boot.welcome.title, boot.welcome.message), 380);
+    }
+
+    if (state.mode === 'updates') {
+      if (state.hasToken) {
+        ensureRefreshLoop();
+      } else {
+        const syncText = $('#approvals-sync');
+        if (syncText) syncText.textContent = 'Enregistrez un jeton dans Réglages pour actualiser les approbations.';
+      }
+    }
+
+    setInterval(pollOnce, 120);
+    pollOnce();
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    init().catch((err) => {
+      const title = $('#page-title');
+      const sub = $('#page-subtitle');
+      if (title) title.textContent = 'Interface indisponible';
+      if (sub) sub.textContent = 'Impossible de démarrer le pont local : ' + String(err && err.message ? err.message : err).slice(0, 180);
+      showToast('error', 'Interface indisponible', 'Fermez puis relancez l’application.');
+    });
+  });
+})();

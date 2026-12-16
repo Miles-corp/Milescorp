@@ -1049,6 +1049,17 @@ def main() -> int:
         result = inspect_iso(args.check)
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result["ok"] else 1
+    if os.environ.get("MILES_UI", "").strip().lower() != "tk":
+        try:
+            from miles_web_apps import launch_iso_web
+
+            launch_iso_web()
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            print(
+                f"Interface web indisponible, repli Tkinter : {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
     import tkinter as tk
 
     try:

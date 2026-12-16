@@ -27,6 +27,7 @@ import os
 import pwd
 import grp
 import re
+import shutil
 import socket
 import ssl
 import stat
@@ -63,6 +64,17 @@ MAX_MANIFEST = 64 * 1024
 MAX_ARCHIVE = 50 * 1024 * 1024
 MAX_MEMBERS = 5000
 MAX_EXTRACT = 250 * 1024 * 1024
+SYSTEM_STATE_PATH = os.path.join(STATE_DIR, "system-state.json")
+SYSTEM_BACKUP_DIR = os.path.join(STATE_DIR, "system-backup")
+SYSTEM_STAGING_DIR = os.path.join(STATE_DIR, "system-staging")
+SYSTEM_SERVICE = "miles-keyboard.service"
+SYSTEM_ALLOWLIST = (
+    "etc/default/keyboard",
+    "etc/vconsole.conf",
+    "etc/systemd/system/miles-keyboard.service",
+)
+SYSTEM_MAX_ARCHIVE = 2 * 1024 * 1024
+SYSTEM_MAX_EXTRACT = 2 * 1024 * 1024
 ALLOWED_HOSTS = {
     "github.com",
     "objects.githubusercontent.com",
@@ -181,8 +193,13 @@ def load_config() -> bool:
     if not isinstance(data, dict):
         CONFIG = {}
         return False
+    manifest_url = str(data.get("manifest_url") or "")
+    system_manifest_url = str(data.get("system_manifest_url") or "")
+    if not system_manifest_url and manifest_url.endswith("latest.json"):
+        system_manifest_url = manifest_url[: -len("latest.json")] + "system-latest.json"
     CONFIG = {
-        "manifest_url": str(data.get("manifest_url") or ""),
+        "manifest_url": manifest_url,
+        "system_manifest_url": system_manifest_url,
         "public_key": str(data.get("public_key") or os.path.join(CONF_DIR, "update.pub")),
         "channel": str(data.get("channel") or "stable"),
         "allow_loopback": bool(data.get("allow_loopback", False)),
@@ -319,6 +336,356 @@ def fetch_manifest(installed: str) -> dict[str, Any]:
     except (UnicodeDecodeError, ValueError) as exc:
         raise BadRequest("manifeste illisible") from exc
     return validate_manifest(data, installed)
+
+
+def read_system_state() -> dict[str, Any]:
+    state: dict[str, Any] = {
+        "installed": "0.0.0",
+        "previous": None,
+        "available": None,
+        "checked_at": None,
+        "last_result": None,
+    }
+    try:
+        with open(SYSTEM_STATE_PATH, "r", encoding="utf-8") as handle:
+            loaded = json.load(handle)
+    except (OSError, ValueError):
+        return state
+    if isinstance(loaded, dict):
+        state.update(loaded)
+    if not SEMVER_RE.match(str(state.get("installed") or "0.0.0")):
+        state["installed"] = "0.0.0"
+    return state
+
+
+def write_system_state(state: dict[str, Any]) -> None:
+    write_json(SYSTEM_STATE_PATH, state, 0o600)
+
+
+def system_version() -> str:
+    return str(read_system_state().get("installed") or "0.0.0")
+
+
+def validate_system_manifest(data: Any, installed: str) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        raise BadRequest("manifeste systeme invalide")
+    if str(data.get("kind") or "") != "system":
+        raise BadRequest("type de manifeste systeme invalide")
+    version = str(data.get("version") or "")
+    digest = str(data.get("sha256") or "")
+    size = data.get("size")
+    tarball = str(data.get("tarball") or "")
+    notes = str(data.get("notes") or "")
+    files_raw = data.get("files")
+    if not SEMVER_RE.match(version):
+        raise BadRequest("version systeme invalide")
+    if version_tuple(version) <= version_tuple(installed):
+        raise BadRequest("aucune version systeme plus recente")
+    if not SHA_RE.match(digest):
+        raise BadRequest("empreinte systeme invalide")
+    if not isinstance(size, int) or size <= 0 or size > SYSTEM_MAX_ARCHIVE:
+        raise BadRequest("taille systeme invalide")
+    if not tarball:
+        raise BadRequest("archive systeme absente")
+    check_url(tarball)
+    if not isinstance(files_raw, list) or not files_raw:
+        raise BadRequest("liste de fichiers systeme absente")
+    files: list[str] = []
+    for item in files_raw:
+        name = str(item).replace("\\", "/")
+        if name.startswith("./"):
+            name = name[2:]
+        if name not in SYSTEM_ALLOWLIST or name in files:
+            raise BadRequest("fichier systeme non autorise")
+        files.append(name)
+    if "etc/default/keyboard" not in files and "etc/vconsole.conf" not in files:
+        raise BadRequest("correctif systeme sans configuration clavier")
+    return {
+        "kind": "system",
+        "version": version,
+        "created_at": str(data.get("created_at") or ""),
+        "sha256": digest,
+        "size": size,
+        "tarball": tarball,
+        "notes": notes[:2000],
+        "files": files,
+    }
+
+
+def fetch_system_manifest(installed: str) -> dict[str, Any]:
+    if not load_config() or not CONFIG.get("system_manifest_url"):
+        raise BadRequest("mise a jour systeme non configuree sur cette box")
+    url = str(CONFIG["system_manifest_url"])
+    manifest = fetch(url, MAX_MANIFEST)
+    signature = fetch(url + ".sig", MAX_MANIFEST)
+    verify_signature(manifest, signature)
+    try:
+        data = json.loads(manifest.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise BadRequest("manifeste systeme illisible") from exc
+    return validate_system_manifest(data, installed)
+
+
+def safe_extract_system(data: bytes, manifest: dict[str, Any], destination: str) -> None:
+    if os.path.exists(destination):
+        raise BadRequest("dossier systeme deja present")
+    os.makedirs(destination, mode=0o750)
+    expected = set(manifest["files"])
+    seen: set[str] = set()
+    total = 0
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+            members = archive.getmembers()
+            if len(members) > 50:
+                raise BadRequest("archive systeme trop nombreuse")
+            for member in members:
+                name = member.name.replace("\\", "/")
+                if name.startswith("/") or ".." in name.split("/"):
+                    raise BadRequest("chemin systeme interdit")
+                if member.issym() or member.islnk() or member.isdev():
+                    raise BadRequest("lien systeme interdit")
+                if member.isdir():
+                    continue
+                if not member.isfile():
+                    raise BadRequest("entree systeme interdite")
+                clean = name[2:] if name.startswith("./") else name
+                if clean not in expected or clean in seen:
+                    raise BadRequest("fichier systeme non autorise")
+                seen.add(clean)
+                total += int(member.size)
+                if total > SYSTEM_MAX_EXTRACT:
+                    raise BadRequest("archive systeme decompressee trop volumineuse")
+            if seen != expected:
+                raise BadRequest("archive systeme incomplete")
+            try:
+                archive.extractall(destination, filter="data")
+            except TypeError:
+                archive.extractall(destination)
+    except (tarfile.TarError, OSError) as exc:
+        raise BadRequest("archive systeme illisible") from exc
+    for relative in expected:
+        path = os.path.join(destination, relative)
+        if not os.path.isfile(path) or os.path.islink(path):
+            raise BadRequest("fichier systeme invalide")
+
+
+def preflight_system(staging: str, manifest: dict[str, Any]) -> None:
+    files = set(manifest["files"])
+    if "etc/default/keyboard" in files:
+        content = Path(staging, "etc/default/keyboard").read_text(encoding="utf-8", errors="replace")
+        if 'XKBLAYOUT="fr"' not in content or 'XKBMODEL="pc105"' not in content:
+            raise BadRequest("configuration clavier systeme invalide")
+    if "etc/vconsole.conf" in files:
+        content = Path(staging, "etc/vconsole.conf").read_text(encoding="utf-8", errors="replace")
+        if "KEYMAP=fr" not in content:
+            raise BadRequest("configuration console systeme invalide")
+    if "etc/systemd/system/miles-keyboard.service" in files:
+        content = Path(staging, "etc/systemd/system/miles-keyboard.service").read_text(
+            encoding="utf-8", errors="replace"
+        )
+        if "[Unit]" not in content or "ExecStart=" not in content:
+            raise BadRequest("unite clavier systeme invalide")
+
+
+def system_health(timeout: float = 15.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        code, _ = systemctl("is-active", SYSTEM_SERVICE, timeout=3.0)
+        if code == 0:
+            try:
+                keyboard = Path("/etc/default/keyboard").read_text(encoding="utf-8", errors="replace")
+                console = Path("/etc/vconsole.conf").read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                return False
+            if 'XKBLAYOUT="fr"' in keyboard and "KEYMAP=fr" in console:
+                return True
+        time.sleep(1.0)
+    return False
+
+
+def system_status() -> dict[str, Any]:
+    state = read_system_state()
+    configured = bool(load_config() and CONFIG.get("system_manifest_url"))
+    code, _ = systemctl("is-active", SYSTEM_SERVICE, timeout=3.0)
+    return {
+        "configured": configured,
+        "installed": state.get("installed"),
+        "previous": state.get("previous"),
+        "available": state.get("available"),
+        "checked_at": state.get("checked_at"),
+        "last_result": state.get("last_result"),
+        "service": "active" if code == 0 else "inactive",
+    }
+
+
+def system_check() -> dict[str, Any]:
+    state = read_system_state()
+    installed = str(state.get("installed") or "0.0.0")
+    manifest = fetch_system_manifest(installed)
+    state["available"] = {
+        "version": manifest["version"],
+        "notes": manifest["notes"],
+        "sha256": manifest["sha256"],
+        "size": manifest["size"],
+        "created_at": manifest["created_at"],
+        "files": manifest["files"],
+    }
+    state["checked_at"] = time.time()
+    state["last_result"] = {
+        "action": "system-check",
+        "version": manifest["version"],
+        "outcome": "available",
+    }
+    write_system_state(state)
+    append_history("system-check", manifest["version"], "available")
+    return system_status()
+
+
+def backup_system_files(files: list[str]) -> list[dict[str, Any]]:
+    if os.path.isdir(SYSTEM_BACKUP_DIR):
+        shutil.rmtree(SYSTEM_BACKUP_DIR)
+    os.makedirs(SYSTEM_BACKUP_DIR, mode=0o700)
+    entries: list[dict[str, Any]] = []
+    for relative in files:
+        target = os.path.join("/", relative)
+        if os.path.islink(target):
+            raise BadRequest("fichier systeme symbolique refuse")
+        existed = os.path.isfile(target)
+        mode = 0o644
+        if existed:
+            mode = stat.S_IMODE(os.stat(target).st_mode)
+            destination = os.path.join(SYSTEM_BACKUP_DIR, relative)
+            os.makedirs(os.path.dirname(destination), mode=0o700, exist_ok=True)
+            shutil.copy2(target, destination)
+        entries.append({"path": relative, "existed": existed, "mode": mode})
+    write_json(os.path.join(SYSTEM_BACKUP_DIR, "backup.json"), entries, 0o600)
+    return entries
+
+
+def write_system_file(source: str, relative: str) -> None:
+    target = os.path.join("/", relative)
+    parent = os.path.dirname(target)
+    os.makedirs(parent, mode=0o755, exist_ok=True)
+    data = Path(source, relative).read_bytes()
+    temporary = target + ".miles-new"
+    descriptor = os.open(
+        temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644
+    )
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(data)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, target)
+    os.chmod(target, 0o644)
+
+
+def restore_system_backup() -> None:
+    manifest_path = os.path.join(SYSTEM_BACKUP_DIR, "backup.json")
+    if not os.path.isfile(manifest_path):
+        raise CommandFailed("sauvegarde systeme absente")
+    with open(manifest_path, "r", encoding="utf-8") as handle:
+        entries = json.load(handle)
+    if not isinstance(entries, list):
+        raise CommandFailed("sauvegarde systeme invalide")
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        relative = str(entry.get("path") or "")
+        if relative not in SYSTEM_ALLOWLIST:
+            continue
+        target = os.path.join("/", relative)
+        if entry.get("existed"):
+            source = os.path.join(SYSTEM_BACKUP_DIR, relative)
+            if not os.path.isfile(source):
+                raise CommandFailed("fichier de sauvegarde systeme absent")
+            write_system_file(SYSTEM_BACKUP_DIR, relative)
+        else:
+            try:
+                os.unlink(target)
+            except FileNotFoundError:
+                pass
+    systemctl("daemon-reload")
+    if os.path.isfile(os.path.join("/", "etc/systemd/system/miles-keyboard.service")):
+        systemctl("enable", SYSTEM_SERVICE)
+        systemctl("restart", SYSTEM_SERVICE)
+    else:
+        systemctl("disable", SYSTEM_SERVICE)
+        systemctl("stop", SYSTEM_SERVICE)
+
+
+def apply_system_update(manifest: dict[str, Any]) -> dict[str, Any]:
+    state = read_system_state()
+    version = manifest["version"]
+    previous = str(state.get("installed") or "0.0.0")
+    staging = os.path.join(SYSTEM_STAGING_DIR, version)
+    if os.path.isdir(staging):
+        shutil.rmtree(staging)
+    os.makedirs(SYSTEM_STAGING_DIR, mode=0o750, exist_ok=True)
+    archive = fetch(manifest["tarball"], SYSTEM_MAX_ARCHIVE, timeout=60.0)
+    if len(archive) != manifest["size"]:
+        raise BadRequest("taille d'archive systeme incoherente")
+    if hashlib.sha256(archive).hexdigest() != manifest["sha256"]:
+        raise BadRequest("empreinte d'archive systeme invalide")
+    safe_extract_system(archive, manifest, staging)
+    preflight_system(staging, manifest)
+    backup_system_files(manifest["files"])
+    try:
+        for relative in manifest["files"]:
+            write_system_file(staging, relative)
+        systemctl("daemon-reload")
+        systemctl("enable", SYSTEM_SERVICE)
+        systemctl("restart", SYSTEM_SERVICE)
+        if not system_health():
+            raise CommandFailed("health check systeme en echec")
+    except Exception as exc:  # noqa: BLE001 - rollback obligatoire
+        log("correctif systeme en echec, rollback")
+        try:
+            restore_system_backup()
+        except Exception:  # noqa: BLE001
+            log(traceback.format_exc())
+        state["last_result"] = {
+            "action": "system-apply",
+            "version": version,
+            "outcome": "rolled_back",
+        }
+        write_system_state(state)
+        append_history("system-apply", version, "rolled_back", "health check")
+        raise CommandFailed("correctif systeme annule : rollback effectue") from exc
+    shutil.rmtree(staging, ignore_errors=True)
+    state.update(
+        {
+            "installed": version,
+            "previous": previous if previous != "0.0.0" else None,
+            "available": None,
+            "last_result": {"action": "system-apply", "version": version, "outcome": "ok"},
+        }
+    )
+    write_system_state(state)
+    append_history("system-apply", version, "ok")
+    return system_status()
+
+
+def rollback_system() -> dict[str, Any]:
+    state = read_system_state()
+    target = str(state.get("previous") or "")
+    if not SEMVER_RE.match(target):
+        raise BadRequest("aucune version systeme precedente disponible")
+    if not os.path.isfile(os.path.join(SYSTEM_BACKUP_DIR, "backup.json")):
+        raise BadRequest("aucune sauvegarde systeme disponible")
+    restore_system_backup()
+    if not system_health():
+        raise CommandFailed("rollback systeme : health check en echec")
+    state.update(
+        {
+            "installed": target,
+            "previous": None,
+            "available": None,
+            "last_result": {"action": "system-rollback", "version": target, "outcome": "ok"},
+        }
+    )
+    write_system_state(state)
+    append_history("system-rollback", target, "ok")
+    return system_status()
 
 
 def safe_extract(data: bytes, destination: str) -> None:
@@ -533,6 +900,7 @@ def status() -> dict[str, Any]:
             "miles": "active" if miles_code == 0 else "inactive",
             "companion": companion_out.strip().splitlines()[0] if companion_out.strip() else "inactive",
         },
+        "system": system_status(),
     }
 
 
@@ -577,6 +945,21 @@ def dispatch(request: Any, uid: int, gid: int) -> dict[str, Any]:
         return apply_update(manifest, uid, gid)
     if command == "rollback":
         return rollback(uid, gid)
+    if command == "system-status":
+        return system_status()
+    if command == "system-check":
+        return system_check()
+    if command == "system-apply":
+        state = read_system_state()
+        available = state.get("available")
+        if not isinstance(available, dict) or not available.get("version"):
+            raise BadRequest("aucun correctif systeme verifie ; lancez d'abord une verification")
+        manifest = fetch_system_manifest(str(state.get("installed") or "0.0.0"))
+        if manifest["version"] != available["version"]:
+            raise BadRequest("le correctif systeme disponible a change ; relancez la verification")
+        return apply_system_update(manifest)
+    if command == "system-rollback":
+        return rollback_system()
     raise BadRequest("commande inconnue")
 
 
@@ -655,7 +1038,7 @@ def serve(miles_uid: int, update_gid: int) -> int:
                     continue
                 command = request.get("cmd") if isinstance(request, dict) else "?"
                 try:
-                    if command == "status":
+                    if command in ("status", "system-status"):
                         result = dispatch(request, miles_uid, update_gid)
                     else:
                         with Lock():

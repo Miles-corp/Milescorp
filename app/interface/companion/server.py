@@ -1237,6 +1237,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._updates_reply("status")
             return
 
+        if suffix == "updates/system/status":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            self._updates_reply("system-status")
+            return
+
         if suffix == "accounts":
             if session["role"] != "admin":
                 self._error(403, "Action réservée aux administrateurs.")
@@ -1468,6 +1475,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
             action = suffix.split("/", 1)[1]
             audit.log_event("update." + action, account=session, outcome="ok")
             self._updates_reply(action)
+            return
+
+        if suffix in (
+            "updates/system/check",
+            "updates/system/apply",
+            "updates/system/rollback",
+        ):
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            action = suffix.rsplit("/", 1)[1]
+            audit.log_event("update.system." + action, account=session, outcome="ok")
+            self._updates_reply("system-" + action)
             return
 
         if suffix == "message":

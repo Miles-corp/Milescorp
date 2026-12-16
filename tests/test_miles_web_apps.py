@@ -1,0 +1,256 @@
+"""Tests de l'API locale pywebview (sans ouvrir de fenêtre)."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT / "tools"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+
+import miles_web_apps as web  # noqa: E402
+
+
+class FakeWindow:
+    def __init__(self, paths: list[str] | None = None) -> None:
+        self.paths = paths or []
+        self.destroyed = False
+        self.minimized = False
+        self.maximized = False
+        self.restored = False
+
+    def create_file_dialog(self, *args, **kwargs):
+        return self.paths
+
+    def minimize(self) -> None:
+        self.minimized = True
+
+    def maximize(self) -> None:
+        self.maximized = True
+
+    def restore(self) -> None:
+        self.restored = True
+
+    def destroy(self) -> None:
+        self.destroyed = True
+
+
+def wait_events(api, predicate, timeout: float = 3.0) -> list[dict]:
+    end = time.time() + timeout
+    events: list[dict] = []
+    while time.time() < end:
+        events.extend(api.poll())
+        if predicate(events):
+            return events
+        time.sleep(0.02)
+    return events
+
+
+PENDING = [
+    {
+        "run_id": 101,
+        "environment_id": 9,
+        "environment": "ota-production",
+        "title": "Publier",
+        "created_at": "2026-12-16T10:00:00Z",
+    }
+]
+
+
+class UpdatesWebApiTest(unittest.TestCase):
+    def test_bootstrap_sans_jeton_puis_enregistrement(self) -> None:
+        saved: list[dict] = []
+        with mock.patch.object(web.updates_mod, "load_config", return_value={}), mock.patch.object(
+            web.updates_mod, "save_config", side_effect=lambda c: saved.append(dict(c))
+        ):
+            api = web.UpdatesWebApi()
+            boot = api.bootstrap()
+            self.assertEqual(boot["mode"], "updates")
+            self.assertFalse(boot["has_token"])
+            self.assertEqual(boot["initial_view"], "settings")
+            res = api.save_token("demo-token")
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["has_token"])
+            self.assertTrue(saved and saved[-1]["token_enc"])
+            boot2 = api.bootstrap()
+            self.assertTrue(boot2["has_token"])
+            self.assertEqual(boot2["initial_view"], "publish")
+
+    def test_dossier_refuse_et_bundle_valide(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="miles-web-bundle-"))
+        bundle = tmp / "miles-ab-1.2.0.raucb"
+        bundle.write_bytes(b"x")
+        with mock.patch.object(web.updates_mod, "load_config", return_value={}):
+            api = web.UpdatesWebApi()
+            api._attach(FakeWindow([str(tmp)]))
+            res = api.choose_bundle()
+            self.assertFalse(res["ok"])
+            events = api.poll()
+            self.assertTrue(any(e["type"] == "bundle_selected" and not e["valid"] for e in events))
+            api._attach(FakeWindow([str(bundle)]))
+            res = api.choose_bundle()
+            self.assertTrue(res["ok"])
+            events = api.poll()
+            self.assertTrue(
+                any(
+                    e["type"] == "bundle_selected" and e["valid"] and e["version"] == "1.2.0"
+                    for e in events
+                )
+            )
+
+    def test_publication_simulee_emet_progression_et_fin(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="miles-web-pub-"))
+        bundle = tmp / "miles-ab-1.2.0.raucb"
+        bundle.write_bytes(b"x")
+        requests: list[tuple] = []
+        with mock.patch.object(web.updates_mod, "load_config", return_value={}), mock.patch.object(
+            web.updates_mod, "save_config"
+        ), mock.patch.object(web.updates_mod, "protect", return_value="enc"), mock.patch.object(
+            web.updates_mod, "unprotect", return_value="demo-token"
+        ), mock.patch.object(web.updates_mod, "sha256_file", lambda p, cb=None: "a" * 64), mock.patch.object(
+            web.updates_mod, "ensure_private_repo"
+        ), mock.patch.object(web.updates_mod, "ensure_release", return_value={"id": 1}), mock.patch.object(
+            web.updates_mod, "upload_asset", lambda t, r, p, cb=None: {"id": 2}
+        ), mock.patch.object(
+            web.updates_mod,
+            "request_publication",
+            lambda *args: requests.append(args),
+        ), mock.patch.object(web.updates_mod, "pending_approvals", return_value=[]):
+            api = web.UpdatesWebApi()
+            api._attach(FakeWindow([str(bundle)]))
+            api.save_token("demo-token")
+            api.choose_bundle()
+            api.poll()
+            res = api.publish("1.2.0", "notes")
+            self.assertTrue(res["ok"])
+            events = wait_events(
+                api,
+                lambda evs: any(e["type"] == "publish_busy" and e["busy"] is False for e in evs),
+            )
+            self.assertTrue(requests and requests[0][1] == "1.2.0")
+            self.assertTrue(any(e["type"] == "publish_progress" and e["value"] == 100 for e in events))
+
+    def test_publication_sans_jeton_renvoie_vers_reglages(self) -> None:
+        with mock.patch.object(web.updates_mod, "load_config", return_value={}):
+            api = web.UpdatesWebApi()
+            res = api.publish("1.2.0", "")
+            self.assertFalse(res["ok"])
+            self.assertEqual(res.get("open_view"), "settings")
+
+    def test_approbations_et_decision(self) -> None:
+        decisions: list[tuple] = []
+        with mock.patch.object(web.updates_mod, "load_config", return_value={}), mock.patch.object(
+            web.updates_mod, "save_config"
+        ), mock.patch.object(web.updates_mod, "protect", return_value="enc"), mock.patch.object(
+            web.updates_mod, "unprotect", return_value="demo-token"
+        ), mock.patch.object(web.updates_mod, "pending_approvals", return_value=PENDING), mock.patch.object(
+            web.updates_mod,
+            "decide",
+            lambda t, rid, env, approve: decisions.append((t, rid, env, approve)),
+        ):
+            api = web.UpdatesWebApi()
+            api.save_token("demo-token")
+            api.poll()
+            self.assertTrue(api.refresh_pending()["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "pending" for e in evs))
+            pending = [e for e in events if e["type"] == "pending"][-1]
+            self.assertEqual(pending["items"][0]["run_id"], 101)
+            self.assertTrue(pending["first"])
+            res = api.decide(True, 101)
+            self.assertTrue(res["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "decision_done" for e in evs))
+            self.assertEqual(decisions, [("demo-token", 101, 9, True)])
+            self.assertTrue(any(e["type"] == "decision_done" and e["ok"] for e in events))
+
+    def test_controles_fenetre(self) -> None:
+        api = web.UpdatesWebApi()
+        api._attach(FakeWindow())
+        self.assertTrue(api.window_minimize())
+        self.assertTrue(api.window_toggle_maximize())
+        self.assertFalse(api.window_toggle_maximize())
+        self.assertTrue(api.window_close())
+        self.assertTrue(api._window.destroyed)
+
+
+class IsoWebApiTest(unittest.TestCase):
+    def test_analyse_et_envoi_simules(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="miles-web-iso-"))
+        iso_file = tmp / "miles-test.iso"
+        iso_file.write_bytes(b"iso")
+        result = {
+            "ok": True,
+            "name": "miles-test.iso",
+            "path": str(iso_file),
+            "size": 2048,
+            "sha256": "b" * 64,
+            "version": "1.1.0",
+            "ab_install": True,
+            "checks": {"preseed": True, "payload": True, "rauc": True, "ab_preseed": True},
+            "errors": [],
+        }
+        published: list[tuple] = []
+        outcome = {
+            "repo": "Miles-corp/miles-iso-private",
+            "tag": "isos",
+            "asset": "miles-test.iso",
+            "sha256": "b" * 64,
+        }
+
+        def fake_publish(path, sha, repo, token, progress):
+            progress("iso", 50, 100)
+            progress("iso", 100, 100)
+            published.append((str(path), repo, token))
+            return outcome
+
+        with mock.patch.object(web.iso_mod, "load_config", return_value={}), mock.patch.object(
+            web.iso_mod, "save_config"
+        ), mock.patch.object(web.iso_mod, "inspect_iso", return_value=result), mock.patch.object(
+            web.iso_mod, "publish_iso", side_effect=fake_publish
+        ):
+            api = web.IsoWebApi()
+            api._attach(FakeWindow([str(iso_file)]))
+            boot = api.bootstrap()
+            self.assertEqual(boot["mode"], "iso")
+            self.assertEqual(boot["initial_view"], "settings")
+            saved = api.save_settings("Miles-corp/miles-iso-private", "iso-token")
+            self.assertTrue(saved["ok"])
+            self.assertTrue(saved["has_token"])
+            api.poll()
+            self.assertTrue(api.choose_iso().get("started"))
+            events = wait_events(api, lambda evs: any(e["type"] == "iso_result" for e in evs))
+            self.assertTrue(any(e["type"] == "iso_result" and e["result"]["ok"] for e in events))
+            self.assertTrue(api.send_iso()["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "iso_sent" for e in evs))
+            self.assertTrue(any(e["type"] == "iso_progress" and e["value"] == 100 for e in events))
+            self.assertEqual(published, [(str(iso_file), "Miles-corp/miles-iso-private", "iso-token")])
+
+    def test_dossier_refuse(self) -> None:
+        tmp = Path(tempfile.mkdtemp(prefix="miles-web-iso-dir-"))
+        with mock.patch.object(web.iso_mod, "load_config", return_value={}):
+            api = web.IsoWebApi()
+            api._attach(FakeWindow([str(tmp)]))
+            res = api.choose_iso()
+            self.assertFalse(res["ok"])
+            events = api.poll()
+            self.assertTrue(any(e["type"] == "toast" and e["kind"] == "warn" for e in events))
+
+
+class WebUiFilesTest(unittest.TestCase):
+    def test_fichiers_interface_presents(self) -> None:
+        for name in ("index.html", "styles.css", "app.js"):
+            path = TOOLS / "webui" / name
+            self.assertTrue(path.is_file(), path)
+            self.assertGreater(path.stat().st_size, 1000)
+        html = (TOOLS / "webui" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("pywebview-drag-region", html)
+        self.assertIn("../assets/miles-logo-128.png", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

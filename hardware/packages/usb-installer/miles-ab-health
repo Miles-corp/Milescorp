@@ -1,0 +1,26 @@
+#!/bin/sh
+# Confirme le slot après démarrage des services critiques; en cas d'échec
+# visible depuis systemd, demande à RAUC de revenir au slot précédemment sain.
+set -eu
+
+LOG_TAG=miles-ab-health
+tries=0
+while [ "$tries" -lt 36 ]; do
+    if mountpoint -q /var/lib/miles-data \
+        && systemctl is-active --quiet miles.service \
+        && systemctl is-active --quiet miles-companion.service; then
+        if /usr/bin/rauc status mark-good booted; then
+            logger -t "$LOG_TAG" "slot de démarrage confirmé"
+            exit 0
+        fi
+        logger -t "$LOG_TAG" "RAUC n'a pas pu confirmer le slot"
+        break
+    fi
+    tries=$((tries + 1))
+    sleep 5
+done
+
+/usr/bin/rauc status mark-bad booted || true
+logger -t "$LOG_TAG" "contrôle de santé en échec; retour au slot précédent"
+/usr/bin/systemctl reboot
+exit 1

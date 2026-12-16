@@ -1234,6 +1234,17 @@ def main() -> int:
     if "--version" in sys.argv:
         print("Miles Updates Console 1.0")
         return 0
+    if os.environ.get("MILES_UI", "").strip().lower() != "tk":
+        try:
+            from miles_web_apps import launch_updates_web
+
+            launch_updates_web()
+            return 0
+        except Exception as exc:  # noqa: BLE001
+            print(
+                f"Interface web indisponible, repli Tkinter : {type(exc).__name__}: {exc}",
+                file=sys.stderr,
+            )
     try:
         from tkinterdnd2 import TkinterDnD
 

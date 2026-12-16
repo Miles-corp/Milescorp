@@ -18,6 +18,10 @@ TIMEOUTS = {
     "check": 120.0,
     "apply": 300.0,
     "rollback": 180.0,
+    "system-status": 45.0,
+    "system-check": 120.0,
+    "system-apply": 300.0,
+    "system-rollback": 180.0,
 }
 
 

@@ -1,0 +1,15 @@
+[Unit]
+Description=MILES A/B - validation de santé du slot au démarrage
+After=local-fs.target rauc.service miles-provision.service miles.service miles-companion.service
+Wants=rauc.service
+RequiresMountsFor=/var/lib/miles-data /boot/efi
+ConditionPathExists=/var/lib/miles-data/system/miles-ab-configured
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/miles-ab-health
+TimeoutStartSec=240
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

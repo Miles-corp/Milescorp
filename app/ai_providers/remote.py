@@ -9,6 +9,10 @@ from typing import Any
 
 from app.ai_providers.base import AIProvider, AIProviderError
 
+#: User-Agent explicite : le User-Agent Python par defaut est bloque par
+#: Cloudflare (HTTP 403 / 1010) sur certains fournisseurs, dont Groq.
+MILES_USER_AGENT = "MILES/1.0"
+
 
 class RemoteProvider(AIProvider):
     """Fournisseur IA appelant un service distant compatible (OpenAI-like ou autre)."""
@@ -63,7 +67,12 @@ class RemoteProvider(AIProvider):
             url = f"{self._base_url}{chemin}"
             try:
                 req = urllib.request.Request(
-                    url, method="GET", headers={"Accept": "application/json"}
+                    url,
+                    method="GET",
+                    headers={
+                        "Accept": "application/json",
+                        "User-Agent": MILES_USER_AGENT,
+                    },
                 )
                 with urllib.request.urlopen(req, timeout=min(self._timeout, 5)) as resp:
                     if resp.status < 400:
@@ -104,6 +113,7 @@ class RemoteProvider(AIProvider):
         headers = {
             "Content-Type": "application/json",
             "Accept": "application/json",
+            "User-Agent": MILES_USER_AGENT,
         }
         if self._api_key:
             headers["Authorization"] = f"Bearer {self._api_key}"

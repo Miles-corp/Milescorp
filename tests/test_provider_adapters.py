@@ -133,7 +133,8 @@ class TestGeminiProtocol(unittest.TestCase):
         self.assertEqual(reponse, "Réponse Gemini")
         req = m.call_args[0][0]
         self.assertIn("/v1beta/models/gemini-test:generateContent", req.full_url)
-        self.assertIn(f"key={CLE_GEMINI}", req.full_url)
+        self.assertNotIn("key=", req.full_url)
+        self.assertEqual(req.get_header("X-goog-api-key"), CLE_GEMINI)
         corps_envoye = json.loads(req.data.decode())
         roles = [c["role"] for c in corps_envoye["contents"]]
         self.assertEqual(roles, ["user", "model"])  # assistant -> model
@@ -150,7 +151,7 @@ class TestGeminiProtocol(unittest.TestCase):
                         p.chat(MESSAGES)
                 message = str(ctx.exception)
                 self.assertIn(fragment, message)
-                # La clé passe en query : JAMAIS reprise dans un message.
+                # La clé passe en en-tête : JAMAIS reprise dans un message.
                 self.assertNotIn(CLE_GEMINI, message)
                 self.assertNotIn("key=", message)
 

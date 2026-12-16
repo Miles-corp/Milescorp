@@ -6,6 +6,7 @@ indication de chargement et traitement propre de Ctrl+C / fin de saisie.
 
 from __future__ import annotations
 
+import builtins
 import logging
 import sys
 from typing import Any, Optional
@@ -27,6 +28,8 @@ if not logger.handlers:
     # Handler neutre : l'application reste libre de configurer la
     # journalisation. N'écrit rien par défaut.
     logger.addHandler(logging.NullHandler())
+
+_INPUT_ORIGINAL = builtins.input
 
 HELP_TEXT = """\nCommandes disponibles :
   /help        Afficher l'aide
@@ -135,12 +138,40 @@ class CLI:
         print("=" * 50)
 
     def _read_input(self) -> str:
+        """Lire une ligne sans planter sur des octets UTF-8 invalides.
+
+        Sur un terminal interactif, on conserve ``input()`` (édition de ligne).
+        Sur une entrée redirigée, on lit les octets et on les décode avec
+        ``surrogateescape`` : un octet invalide est conservé sous forme de
+        surrogate au lieu de lever ``UnicodeDecodeError``. Les tests qui
+        remplacent ``builtins.input`` gardent leur comportement simulé.
+        """
+        prompt = "\n> "
+        if builtins.input is not _INPUT_ORIGINAL:
+            return builtins.input(prompt)
+
+        flux = getattr(sys.stdin, "buffer", None)
+        est_tty = bool(getattr(sys.stdin, "isatty", lambda: False)())
+        if flux is not None and not est_tty:
+            return self._lire_ligne_binaire(flux, prompt)
         try:
-            return input("\n> ")
-        except EOFError:
-            raise
-        except KeyboardInterrupt:
-            raise
+            return _INPUT_ORIGINAL(prompt)
+        except UnicodeDecodeError:
+            if flux is None:
+                raise
+            # Certains terminaux peuvent tout de même livrer des octets
+            # invalides : on bascule sur la lecture binaire pour la suite.
+            return self._lire_ligne_binaire(flux, prompt)
+
+    @staticmethod
+    def _lire_ligne_binaire(flux: Any, prompt: str) -> str:
+        """Lire une ligne d'octets et la décoder sans perdre les invalides."""
+        print(prompt, end="", flush=True)
+        brut = flux.readline()
+        if not brut:
+            raise EOFError
+        encodage = getattr(sys.stdin, "encoding", None) or "utf-8"
+        return brut.decode(encodage, errors="surrogateescape").rstrip("\r\n")
 
     def _process_input(self, text: str) -> None:
         # Les options de routeur /fast et /deep ne sont PAS des commandes

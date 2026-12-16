@@ -608,3 +608,18 @@ tion et les règles de collaboration.
 - **Alternatives écartées** : conserver le logo carré opaque ; dépendre de CustomTkinter/PySide (dépendances externes non nécessaires) ; interface web locale (moins simple à distribuer qu'un script Tkinter).
 - **Conséquences / limites** : les animations restent en Canvas Tkinter (pas de flou natif ni d'alpha par widget) ; le rendu est vérifié par captures et tests de fumée sur ce poste Windows, sans test visuel automatisé multi-DPI. Le test de la fenêtre réelle confirme la barre de titre sombre (attribut DWM 20 = 1).
 
+## DEC-048 - Interface desktop pywebview v2 et repli Tkinter
+
+- **Date** : 2026-12-16
+- **Décidé par** : Agent A, en appliquant la recommandation validée par l'utilisateur
+- **Contexte** : les animations Canvas Tkinter restaient limitées (pas de flou réel, pas d'alpha par widget, ~30 i/s). L'utilisateur a demandé un rendu professionnel, propre et fluide ; `pywebview` 6.2.1 + WebView2 était déjà disponible sur le poste.
+- **Décisions** :
+  1. **Frontend web local sans CDN** dans `tools/webui/` (`index.html`, `styles.css`, `app.js`), partagé entre Miles Updates et Miles ISO Drop ; logo et polices système uniquement.
+  2. **Backend Python inchangé** : `tools/miles_web_apps.py` enveloppe les fonctions métier existantes (`miles_updates_console.py`, `miles_iso_drop.py`), chiffre toujours les jetons par DPAPI et ne renvoie jamais un jeton à JavaScript. Les appels asynchrones publient des événements consommés par `poll()` ; le front interroge toutes les 120 ms.
+  3. **Fenêtre** `frameless=True`, `easy_drag=True`, barre de titre personnalisée `.pywebview-drag-region`, boutons réduire/agrandir/fermer via l'API locale ; `min_size=(1020, 700)`.
+  4. **Repli** : si `pywebview` ou WebView2 échoue, `main()` revient automatiquement à l'interface Tkinter existante (`MILES_UI=tk` force ce repli). Le paquet autonome embarque `webui\`, `miles_web_apps.py` et `requirements-webui.txt` ; l'installateur tente `pip install pywebview==6.2.1` s'il manque.
+  5. **Mouvement** : courbes `cubic-bezier(0.22, 1, 0.36, 1)`, durées 160–420 ms, respect de `prefers-reduced-motion`, toasts auto-masqués à 4,5 s, modale avec piège de focus et fermeture Échap.
+- **Alternatives écartées** : rester uniquement sur Tkinter ; PySide6/Qt Quick (dépendance plus lourde) ; Flet (non installé, runtime plus gros) ; Electron/Tauri (surdimensionné pour deux fondateurs).
+- **Conséquences / limites** : dépendance `pywebview` (Windows : pythonnet + WebView2) à installer sur le PC du collègue sinon repli Tkinter ; le glisser-déposer natif de fichiers n'est pas exposé par WebView2 (sélection via boîte de dialogue) ; rendu vérifié par Playwright/Chromium et pont pywebview réel sur ce poste.
+
+

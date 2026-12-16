@@ -1,16 +1,18 @@
-MILES UPDATES 2.0 - a installer sur le PC de chaque fondateur
+MILES UPDATES 3.0 - a installer sur le PC de chaque fondateur
 ==============================================================
 
 Miles Updates sert a envoyer un bundle de mise a jour signe dans le depot
 prive, puis a le faire approuver (ou refuser) par l'AUTRE fondateur avant
-publication du manifeste signe.
+publication du manifeste signe. L'interface est moderne (fenetre pywebview /
+WebView2, animations fluides).
 
 A NE PAS CONFONDRE avec « Miles ISO Drop », qui sert uniquement a envoyer
 les images ISO d'installation. Pour les mises a jour, c'est bien
 « Miles Updates » (celui-ci).
 
 1. PREREQUIS SUR CE PC
-   - Windows 11.
+   - Windows 11 (WebView2 est deja inclus ; sinon l'interface Tkinter de
+     secours est utilisee).
    - Python 3.12 (ou plus recent) installe depuis https://www.python.org/downloads/
      en cochant « Add python.exe to PATH ». Tkinter est inclus par defaut.
    - Un compte GitHub ajoute comme collaborateur (invitation a accepter) sur :
@@ -21,10 +23,11 @@ les images ISO d'installation. Pour les mises a jour, c'est bien
        https://github.com/Miles-corp/miles-iso-private/invitations
 
 2. INSTALLER
-   Garder tous les fichiers ensemble (dossier « assets » inclus), puis
-   double-cliquer sur « Installer Miles Updates.cmd » (ou clic droit sur
-   install-miles-updates.ps1 > Executer avec PowerShell).
-   Le raccourci « Miles Updates » apparait sur le Bureau.
+   Garder tous les fichiers ensemble (dossiers « assets » et « webui »
+   inclus), puis double-cliquer sur « Installer Miles Updates.cmd » (ou clic
+   droit sur install-miles-updates.ps1 > Executer avec PowerShell).
+   L'installateur installe pywebview s'il manque, puis cree le raccourci
+   « Miles Updates » sur le Bureau.
 
 3. CREER SON JETON GITHUB (fine-grained)
    https://github.com/settings/personal-access-tokens/new

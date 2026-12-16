@@ -43,6 +43,22 @@ if ($LASTEXITCODE -ne 0) {
     throw "Cette installation de Python ne contient pas Tkinter. Reinstallez Python depuis python.org (Tkinter est inclus par defaut)."
 }
 
+& $python -c "import webview" 2>$null
+if ($LASTEXITCODE -ne 0) {
+    $requirements = Join-Path $here 'requirements-webui.txt'
+    if (-not (Test-Path $requirements)) {
+        $requirements = Join-Path $here 'tools\requirements-webui.txt'
+    }
+    if (Test-Path $requirements) {
+        Write-Host "Installation de l'interface web (pywebview) - une seule fois..."
+        & $python -m pip install --user --disable-pip-version-check --quiet -r $requirements 2>$null
+    }
+    & $python -c "import webview" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "ATTENTION : pywebview n'a pas pu etre installe ; l'interface Tkinter de secours sera utilisee."
+    }
+}
+
 $desktop = [Environment]::GetFolderPath('Desktop')
 $lnk = Join-Path $desktop 'Miles Updates.lnk'
 $ws = New-Object -ComObject WScript.Shell

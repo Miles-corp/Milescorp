@@ -2,10 +2,11 @@
 
 Pas de fausse compatibilité OpenAI : l'API Gemini utilise ses propres
 chemins (``/v1beta/models/{model}:generateContent``), son authentification
-(clé en paramètre ``key=``) et ses corps/réponses (contents/parts).
+(en-tête ``x-goog-api-key``) et ses corps/réponses (contents/parts).
 
-Sécurité : la clé passe en query ; **aucune URL avec clé n'est jamais
-affichée, journalisée ou propagée** dans les messages d'erreur.
+Sécurité : la clé ne transite **jamais dans l'URL** ; elle reste dans
+l'en-tête HTTP et n'est jamais affichée, journalisée ni propagée dans les
+messages d'erreur.
 """
 
 from __future__ import annotations
@@ -70,12 +71,14 @@ class GeminiProvider(AIProvider):
         if systeme:
             corps["systemInstruction"] = {"parts": [{"text": systeme}]}
 
-        url = (f"{self._base_url}/v1beta/models/{self._model}:generateContent"
-               f"?key={self._api_key}")
+        url = f"{self._base_url}/v1beta/models/{self._model}:generateContent"
         req = urllib.request.Request(
             url,
             data=json.dumps(corps).encode("utf-8"),
-            headers={"content-type": "application/json"},
+            headers={
+                "content-type": "application/json",
+                "x-goog-api-key": self._api_key,
+            },
             method="POST",
         )
         try:
@@ -123,7 +126,8 @@ class GeminiProvider(AIProvider):
             return False
         try:
             req = urllib.request.Request(
-                f"{self._base_url}/v1beta/models?key={self._api_key}",
+                f"{self._base_url}/v1beta/models",
+                headers={"x-goog-api-key": self._api_key},
                 method="GET",
             )
             with urllib.request.urlopen(req, timeout=min(self._timeout, 5)) as resp:

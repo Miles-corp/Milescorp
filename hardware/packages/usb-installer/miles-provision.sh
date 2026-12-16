@@ -13,7 +13,7 @@ set -uo pipefail
 LOG=/var/log/miles-provision.log
 SRC=/opt/miles-install/miles-source.tar.gz
 DEST=/opt/Milescorp
-MARK=/var/lib/miles-provision.done
+MARK=/var/lib/miles-data/system/miles-provision.done
 SERVICE_USER=miles
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
@@ -130,6 +130,7 @@ cat > /etc/systemd/system/miles.service <<'EOF'
 Description=MILES - assistant personnel (interface locale)
 After=network-online.target
 Wants=network-online.target
+RequiresMountsFor=/var/lib/miles-data
 
 [Service]
 Type=simple
@@ -142,7 +143,7 @@ RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/opt/Milescorp/data /opt/Milescorp/.env
+ReadWritePaths=/var/lib/miles-data/miles/data /var/lib/miles-data/miles/.env
 ProtectHome=true
 
 [Install]
@@ -164,6 +165,7 @@ cat > /etc/systemd/system/miles-companion.service <<'EOF'
 Description=MILES Companion - site de controle local
 After=network-online.target miles.service
 Wants=network-online.target
+RequiresMountsFor=/var/lib/miles-data
 
 [Service]
 Type=simple
@@ -178,7 +180,7 @@ RestartSec=5
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/opt/Milescorp/data
+ReadWritePaths=/var/lib/miles-data/miles/data
 ProtectHome=true
 
 [Install]
@@ -275,6 +277,18 @@ fi
 install -m 0644 -o root -g root \
     "$DEST/hardware/packages/usb-installer/miles-update.conf" \
     /etc/miles-update/config.json
+
+# Bootstrap A/B, RAUC et le GRUB partagé. Le script contrôle le partitionnement
+# de l'installateur, clone uniquement le slot B encore inactif et refuse un
+# schéma inattendu.
+log "Initialisation des slots A/B"
+install -m 0755 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-ab-setup" \
+    /usr/local/sbin/miles-ab-setup
+if ! /usr/local/sbin/miles-ab-setup >>"$LOG" 2>&1; then
+    log "ERREUR : l'initialisation A/B a échoué ; mise en service refusée"
+    exit 1
+fi
 
 systemctl daemon-reload
 systemctl enable miles.service >>"$LOG" 2>&1 || log "ATTENTION : enable a echoue"

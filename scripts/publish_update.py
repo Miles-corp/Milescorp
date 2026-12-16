@@ -146,10 +146,15 @@ def main() -> int:
     parser.add_argument("--tag", default="updates")
     parser.add_argument("--dir", type=Path, default=Path("releases/updates"))
     parser.add_argument(
+        "--manifest",
+        default="latest.json",
+        help="manifeste à publier (latest.json ou system-latest.json)",
+    )
+    parser.add_argument(
         "--asset",
         action="append",
         default=[],
-        help="asset à publier (défaut : latest.json, latest.json.sig, archives)",
+        help="asset à publier (défaut : manifeste, signature, archive)",
     )
     args = parser.parse_args()
     if not args.dir.is_dir():
@@ -157,11 +162,12 @@ def main() -> int:
     if args.asset:
         assets = [args.dir / name for name in args.asset]
     else:
-        manifest = json.loads((args.dir / "latest.json").read_text(encoding="utf-8"))
+        manifest_path = args.dir / args.manifest
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         archive_name = Path(urllib.parse.urlparse(manifest["tarball"]).path).name
         assets = [
-            args.dir / "latest.json",
-            args.dir / "latest.json.sig",
+            manifest_path,
+            args.dir / (args.manifest + ".sig"),
             args.dir / archive_name,
         ]
     for path in assets:

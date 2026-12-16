@@ -8,11 +8,17 @@ faire approuver sa publication par l'autre fondateur.
 
 ## Interface
 
-Thème sombre néon MILES (`tools/miles_ui.py`) partagé avec Miles ISO Drop :
-barre latérale rétractable visuellement (Publier / Approbations / Réglages /
-Journal), en-tête animé, cartes arrondies, boutons et champs animés, frise
-d'étapes pulsée, zone de dépôt, notifications glissantes et badge animé sur
-les approbations en attente.
+L’interface principale est une application **pywebview** (WebView2 sous
+Windows 11) : `tools/webui/` (HTML/CSS/JS) et `tools/miles_web_apps.py`
+(API Python locale). Elle offre une fenêtre sombre sans cadre avec barre de
+titre personnalisée, flou/verre dépoli, dégradés animés, transitions
+fluides, progression lissée, timeline d’étapes animée, toasts auto-masqués
+(4,6 s), badge d’approbations et boîte de confirmation accessible. La
+logique métier et les tests restent dans `miles_updates_console.py`.
+
+Si pywebview n’est pas installé, l’application bascule automatiquement sur
+l’interface Tkinter (`tools/miles_ui.py`). Forcer Tkinter :
+`MILES_UI=tk`. Dépendance : `tools/requirements-webui.txt` (`pywebview==6.2.1`).
 
 L'icône est générée par `tools/build_miles_icons.py` (recadrage précis de la
 tuile arrondie, coins transparents, ICO 16→256 + PNG dans `tools/assets/`).
@@ -98,11 +104,12 @@ powershell -ExecutionPolicy Bypass -File tools/build_miles_updates_package.ps1 -
 ```
 
 Crée par défaut `Bureau\Miles Updates a donner\` et `Bureau\Miles Updates a donner.zip`
-avec l'application, `miles_ui.py`, l'installateur, le dossier `assets\` (logo
-détouré et icône), `LISEZ-MOI.txt` et `Installer Miles Updates.cmd`. Le
-collègue garde tous les fichiers ensemble, puis double-clique sur
-`Installer Miles Updates.cmd` après avoir accepté les invitations GitHub et
-installé Python 3.12.
+avec l'application, `miles_ui.py`, `miles_web_apps.py`, le dossier `webui\`
+(interface pywebview), l'installateur, le dossier `assets\` (logo détouré et
+icône), `requirements-webui.txt`, `LISEZ-MOI.txt` et
+`Installer Miles Updates.cmd`. Le collègue garde tous les fichiers ensemble,
+puis double-clique sur `Installer Miles Updates.cmd` après avoir accepté les
+invitations GitHub et installé Python 3.12.
 
 **Prérequis côté collègue** : accepter les invitations Write sur
 `Miles-corp/Milescorp` et `Miles-corp/miles-iso-private`. Sans cela il ne peut

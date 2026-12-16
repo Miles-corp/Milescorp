@@ -13,10 +13,12 @@ collègue.
 4. Envoie l'ISO et son empreinte `.sha256` dans la release `isos` d'un dépôt
    GitHub **privé**.
 
-L'interface utilise le thème sombre néon MILES (`tools/miles_ui.py`) : zone de
-dépôt animée, résultat sous forme de pastilles de contrôles, barre de
-progression lissée, notifications glissantes et vues Envoyer / Réglages /
-Journal.
+L'interface principale est une application **pywebview** (WebView2) :
+`tools/webui/` (HTML/CSS/JS) et `tools/miles_web_apps.py` (API Python locale),
+avec fenêtre sombre sans cadre, flou/dégradés animés, transitions fluides,
+toasts auto-masqués et résultat ISO en pastilles. Repli automatique sur
+l'interface Tkinter (`tools/miles_ui.py`) si pywebview est absent ; forcer
+Tkinter avec `MILES_UI=tk`.
 
 L'icône est générée depuis `tools/assets/miles-logo-source.png` par
 `tools/build_miles_icons.py` (détourage arrondi précis, coins transparents,

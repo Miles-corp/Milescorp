@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MILES</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body data-mode="updates">
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2.2" fill="currentColor" stroke="none"/><circle cx="8" cy="17" r="2.2" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><circle cx="6" cy="7" r="1.2" fill="currentColor" stroke="none"/><circle cx="6" cy="12" r="1.2" fill="currentColor" stroke="none"/><circle cx="6" cy="17" r="1.2" fill="currentColor" stroke="none"/><path d="M10 7h9M10 12h7M10 17h10"/></symbol>
+    <symbol id="i-iso" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none"/><path d="M5.5 15.5A8 8 0 0 0 14 6.4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.1M20 5v6h-6"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14m0 0-5-5m5 5-5 5"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.6 7 9.5 4.1-1.9 7-5.2 7-9.5V6l-7-3Z"/><path d="m9 12 2.2 2.2L15.2 10"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="10" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9 12 3.5Z"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="i-square" viewBox="0 0 24 24"><rect x="5.5" y="5.5" width="13" height="13" rx="2"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 3.6 19h16.8L12 4Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.6" r="0.9" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 10a6 6 0 1 1 12 0c0 4 1.5 5.2 2 6H4c.5-.8 2-2 2-6Z"/><path d="M10 19.5a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r="0.9" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+
+  <div class="app">
+    <header class="titlebar pywebview-drag-region">
+      <div class="titlebar-brand">
+        <img class="titlebar-logo" src="../assets/miles-logo-40.png" alt="" draggable="false">
+        <span class="titlebar-name">MILES</span>
+        <span class="titlebar-sep">/</span>
+        <span class="titlebar-tag" id="titlebar-tag">Updates</span>
+      </div>
+      <div class="titlebar-controls">
+        <button class="win-btn" id="win-min" type="button" title="Réduire" aria-label="Réduire">
+          <svg class="icon icon-sm"><use href="#i-minus"/></svg>
+        </button>
+        <button class="win-btn" id="win-max" type="button" title="Agrandir / restaurer" aria-label="Agrandir">
+          <svg class="icon icon-sm"><use href="#i-square"/></svg>
+        </button>
+        <button class="win-btn win-close" id="win-close" type="button" title="Fermer" aria-label="Fermer">
+          <svg class="icon icon-sm"><use href="#i-x"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="brand">
+          <img class="brand-logo" src="../assets/miles-logo-128.png" alt="MILES" draggable="false">
+          <div class="brand-text">
+            <span class="brand-name">MILES</span>
+            <span class="brand-tag" id="brand-tag">UPDATES CONSOLE</span>
+          </div>
+        </div>
+
+        <div class="nav-label">Navigation</div>
+        <nav id="nav" class="nav" aria-label="Navigation principale"></nav>
+
+        <button class="connection-card" id="connection-card" type="button" title="Ouvrir les réglages">
+          <span class="conn-dot-wrap"><span class="conn-dot" id="conn-dot"></span></span>
+          <span class="conn-text">
+            <span class="conn-title" id="conn-title">Connexion…</span>
+            <span class="conn-sub" id="conn-sub">Vérification du jeton</span>
+          </span>
+          <svg class="icon icon-sm conn-arrow"><use href="#i-sliders"/></svg>
+        </button>
+        <div class="sidebar-foot">MILES v2.9 · interface fluide</div>
+      </aside>
+
+      <main class="main">
+        <div class="aura" aria-hidden="true">
+          <span class="aura-blob aura-b1"></span>
+          <span class="aura-blob aura-b2"></span>
+          <span class="aura-blob aura-b3"></span>
+        </div>
+        <div class="content">
+          <header class="page-head">
+            <div class="kicker">MILES</div>
+            <h1 id="page-title">Chargement…</h1>
+            <p id="page-subtitle">Préparation de l’interface</p>
+          </header>
+
+          <div class="views" id="views">
+            <!-- ===================== UPDATES ===================== -->
+            <section class="view" data-view="publish" data-mode="updates">
+              <div class="grid grid-publish">
+                <article class="card card-publish">
+                  <div class="card-head">
+                    <div>
+                      <h2>Bundle RAUC signé</h2>
+                      <p class="muted">Fichier .raucb — uniquement pour proposer une mise à jour.</p>
+                    </div>
+                    <span class="chip cyan">Stockage privé</span>
+                  </div>
+
+                  <button id="bundle-drop" class="dropzone" type="button">
+                    <span class="drop-icon" id="bundle-drop-icon"><svg class="icon"><use href="#i-upload"/></svg></span>
+                    <span class="drop-title" id="bundle-drop-title">Sélectionnez le fichier .raucb</span>
+                    <span class="drop-sub" id="bundle-drop-sub">Cliquez pour parcourir vos fichiers (pas un dossier)</span>
+                  </button>
+
+                  <div class="form-row version-row">
+                    <label class="field field-version">
+                      <span>Version</span>
+                      <div class="input-wrap">
+                        <input id="bundle-version" type="text" inputmode="decimal" placeholder="1.0.1" autocomplete="off" spellcheck="false">
+                      </div>
+                    </label>
+                    <div class="hint mono version-hint">miles-ab-X.Y.Z.raucb</div>
+                  </div>
+
+                  <label class="field field-notes">
+                    <span>Notes pour l’autre fondateur</span>
+                    <div class="input-wrap">
+                      <input id="bundle-notes" type="text" maxlength="300" placeholder="Correctif clavier, sécurité, performances…" autocomplete="off">
+                    </div>
+                  </label>
+
+                  <button id="publish-btn" class="btn btn-primary btn-block btn-lg" type="button">
+                    <span class="btn-label">Envoyer le bundle</span>
+                    <svg class="icon"><use href="#i-arrow"/></svg>
+                  </button>
+
+                  <div class="progress-wrap">
+                    <div class="progress" id="publish-progress">
+                      <div class="progress-fill" id="publish-bar"></div>
+                    </div>
+                    <div class="progress-line">
+                      <span id="publish-status" class="status-text">Prêt à envoyer.</span>
+                      <span id="publish-percent" class="mono tiny muted"></span>
+                    </div>
+                  </div>
+                </article>
+
+                <aside class="side-col">
+                  <article class="card">
+                    <h2>Circuit de validation</h2>
+                    <p class="muted">Chaque étape est franchie automatiquement.</p>
+                    <ol class="timeline" id="publish-timeline">
+                      <li data-step="0" class="idle">
+                        <span class="node">1</span>
+                        <div><strong>Dépôt privé</strong><p>Le bundle signé reste dans le dépôt privé, jamais public.</p></div>
+                      </li>
+                      <li data-step="1" class="idle">
+                        <span class="node">2</span>
+                        <div><strong>Approbation</strong><p>L’autre fondateur valide ou refuse depuis son écran.</p></div>
+                      </li>
+                      <li data-step="2" class="idle">
+                        <span class="node">3</span>
+                        <div><strong>Signature</strong><p>Après accord, GitHub Actions signe le manifeste public.</p></div>
+                      </li>
+                      <li data-step="3" class="idle">
+                        <span class="node">4</span>
+                        <div><strong>Box MILES</strong><p>Installation dans le slot inactif, redémarrage planifié.</p></div>
+                      </li>
+                    </ol>
+                  </article>
+                  <article class="card card-note">
+                    <h3 class="accent">Sécurité</h3>
+                    <p>Le bundle n’est jamais publié. Seul le manifeste signé l’est, après approbation.</p>
+                  </article>
+                </aside>
+              </div>
+            </section>
+
+            <section class="view" data-view="approvals" data-mode="updates">
+              <div class="toolbar">
+                <div class="sync-state" id="sync-state">
+                  <span class="pulse-dot" id="sync-dot"></span>
+                  <span id="approvals-sync">Actualisation automatique toutes les 15 s</span>
+                </div>
+                <button id="refresh-btn" class="btn btn-ghost btn-sm" type="button">
+                  <svg class="icon icon-sm"><use href="#i-refresh"/></svg>
+                  <span>Actualiser</span>
+                </button>
+              </div>
+
+              <article class="card approvals-card">
+                <div class="card-head">
+                  <h2>Publications en attente</h2>
+                  <span id="pending-badge" class="chip cyan">0</span>
+                </div>
+                <p class="muted">Les demandes déclenchées par l’autre fondateur apparaissent ici en temps réel.</p>
+                <div id="approvals-list" class="approvals-list"></div>
+              </article>
+
+              <div class="approval-actions">
+                <span id="selected-label" class="muted small">Aucune publication sélectionnée</span>
+                <div class="action-group">
+                  <button id="refuse-btn" class="btn btn-danger" type="button" disabled>Refuser</button>
+                  <button id="approve-btn" class="btn btn-approve" type="button" disabled>
+                    <svg class="icon icon-sm"><use href="#i-check"/></svg>
+                    <span>Approuver</span>
+                  </button>
+                </div>
+              </div>
+            </section>
+
+            <section class="view" data-view="settings" data-mode="updates">
+              <div class="grid grid-settings">
+                <article class="card">
+                  <h2>Jeton GitHub</h2>
+                  <p class="muted">Jeton personnel fine-grained, chiffré localement avec DPAPI. Il n’est jamais affiché ni journalisé.</p>
+                  <label class="field field-gap">
+                    <span>Nouveau jeton</span>
+                    <div class="input-wrap">
+                      <input id="updates-token-input" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+                    </div>
+                  </label>
+                  <p class="hint">Laisser vide pour conserver le jeton déjà enregistré.</p>
+                  <button id="updates-save-token-btn" class="btn btn-primary" type="button">Enregistrer le jeton</button>
+                  <p id="updates-token-feedback" class="feedback">Aucun jeton enregistré.</p>
+                </article>
+                <article class="card">
+                  <h2>Dépôts &amp; permissions</h2>
+                  <p class="muted">Le jeton doit couvrir les deux dépôts suivants.</p>
+                  <div class="info-row">
+                    <code>Miles-corp/Milescorp</code>
+                    <span>Actions : lire et écrire · Contents : lire</span>
+                  </div>
+                  <div class="info-row">
+                    <code>Miles-corp/miles-iso-private</code>
+                    <span>Contents : lire et écrire</span>
+                  </div>
+                  <h3 class="accent small-title">Sécurité</h3>
+                  <ul class="bullets">
+                    <li>Aucune clé privée de signature dans l’application.</li>
+                    <li>Le bundle reste dans le dépôt privé.</li>
+                    <li>Publication du manifeste uniquement après approbation de l’autre fondateur.</li>
+                  </ul>
+                </article>
+              </div>
+            </section>
+
+            <!-- ===================== ISO DROP ===================== -->
+            <section class="view" data-view="send" data-mode="iso">
+              <div class="grid grid-publish">
+                <article class="card">
+                  <div class="card-head">
+                    <div>
+                      <h2>Image ISO MILES</h2>
+                      <p class="muted">Fichier .iso MILES avec preseed, payload et installation A/B.</p>
+                    </div>
+                    <span class="chip cyan">Dépôt privé</span>
+                  </div>
+
+                  <button id="iso-drop" class="dropzone" type="button">
+                    <span class="drop-icon" id="iso-drop-icon"><svg class="icon"><use href="#i-iso"/></svg></span>
+                    <span class="drop-title" id="iso-drop-title">Sélectionnez une image ISO MILES</span>
+                    <span class="drop-sub" id="iso-drop-sub">Cliquez pour parcourir vos fichiers (.iso)</span>
+                  </button>
+
+                  <div id="iso-result" class="result-area">
+                    <div class="placeholder-box">
+                      <strong>Aucun fichier sélectionné</strong>
+                      <span>Les contrôles s’affichent dès qu’une ISO est choisie.</span>
+                    </div>
+                  </div>
+
+                  <button id="iso-send-btn" class="btn btn-primary btn-block btn-lg" type="button" disabled>
+                    <span class="btn-label">Envoyer l’ISO au dépôt privé</span>
+                    <svg class="icon"><use href="#i-arrow"/></svg>
+                  </button>
+
+                  <div class="progress-wrap">
+                    <div class="progress" id="iso-progress">
+                      <div class="progress-fill" id="iso-bar"></div>
+                    </div>
+                    <div class="progress-line">
+                      <span id="iso-status" class="status-text">En attente d’une image ISO.</span>
+                      <span id="iso-percent" class="mono tiny muted"></span>
+                    </div>
+                  </div>
+                </article>
+
+                <aside class="side-col">
+                  <article class="card">
+                    <h2>Contrôles effectués</h2>
+                    <p class="muted">Chaque ISO est analysée avant tout envoi.</p>
+                    <ul class="check-list">
+                      <li><span class="check-dot"></span><div><strong>Preseed d’installation</strong><span>Présence du fichier preseed.cfg MILES.</span></div></li>
+                      <li><span class="check-dot"></span><div><strong>Payload MILES</strong><span>Archive source complète et miles.py présent.</span></div></li>
+                      <li><span class="check-dot"></span><div><strong>Version détectée</strong><span>Lecture de app/version.py dans la payload.</span></div></li>
+                      <li><span class="check-dot"></span><div><strong>Installation A/B</strong><span>Scripts et preseed compatibles slots A/B.</span></div></li>
+                      <li><span class="check-dot"></span><div><strong>Signature RAUC</strong><span>Certificat public RAUC embarqué.</span></div></li>
+                    </ul>
+                  </article>
+                  <article class="card card-note">
+                    <h3 class="accent">Stockage privé uniquement</h3>
+                    <p>L’ISO contient l’identité et le hash administrateur de la box. Tout dépôt non privé est refusé avant l’envoi.</p>
+                  </article>
+                </aside>
+              </div>
+            </section>
+
+            <section class="view" data-view="settings" data-mode="iso">
+              <div class="grid grid-settings">
+                <article class="card">
+                  <h2>Dépôt privé &amp; jeton</h2>
+                  <p class="muted">Le dépôt doit rester privé. Le jeton est chiffré localement par DPAPI Windows.</p>
+                  <label class="field">
+                    <span>Dépôt (owner/nom)</span>
+                    <div class="input-wrap">
+                      <input id="iso-repo-input" type="text" autocomplete="off" spellcheck="false">
+                    </div>
+                  </label>
+                  <label class="field field-gap">
+                    <span>Jeton GitHub</span>
+                    <div class="input-wrap">
+                      <input id="iso-token-input" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false">
+                    </div>
+                  </label>
+                  <p class="hint">Laisser vide pour conserver le jeton déjà enregistré.</p>
+                  <button id="iso-save-settings-btn" class="btn btn-primary" type="button">Enregistrer les réglages</button>
+                  <p id="iso-settings-feedback" class="feedback">Aucun jeton enregistré.</p>
+                </article>
+                <article class="card">
+                  <h2>Stockage privé &amp; sécurité</h2>
+                  <p class="muted">Les images MILES ne doivent jamais être publiées ouvertement.</p>
+                  <div class="info-row">
+                    <code>Miles-corp/miles-iso-private</code>
+                    <span>Release isos · dépôt privé partagé</span>
+                  </div>
+                  <div class="info-row">
+                    <code>Contrôle avant envoi</code>
+                    <span>Refus explicite si le dépôt n’est pas privé</span>
+                  </div>
+                  <div class="info-row">
+                    <code>Jeton local</code>
+                    <span>Chiffré DPAPI Windows, jamais affiché ni journalisé</span>
+                  </div>
+                  <div class="info-row">
+                    <code>Clé de signature</code>
+                    <span>Aucune clé privée OTA n’est stockée dans cet outil</span>
+                  </div>
+                </article>
+              </div>
+            </section>
+
+            <!-- ===================== JOURNAL (partagé) ===================== -->
+            <section class="view" data-view="journal" data-mode="both">
+              <article class="card journal-card">
+                <div class="card-head">
+                  <div>
+                    <h2>Journal d’activité</h2>
+                    <p class="muted">Historique des actions de cette session.</p>
+                  </div>
+                  <button id="copy-log-btn" class="btn btn-ghost btn-sm" type="button">
+                    <svg class="icon icon-sm"><use href="#i-copy"/></svg>
+                    <span>Copier</span>
+                  </button>
+                </div>
+                <div class="log-list" id="log-list" tabindex="0" role="log" aria-live="polite">
+                  <div class="log-empty" id="log-empty">Aucune activité pour le moment.</div>
+                </div>
+              </article>
+            </section>
+          </div>
+        </div>
+        <div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+      </main>
+    </div>
+  </div>
+
+  <div id="modal-root"></div>
+  <script src="app.js"></script>
+</body>
+</html>

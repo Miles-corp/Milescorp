@@ -522,4 +522,13 @@ Aucun blocage à ce jour.
 
 - **Clarification « bundle RAUC »** : l'app Miles Updates demande un **fichier** `miles-ab-X.Y.Z.raucb` uniquement pour **proposer** une mise à jour ; aucun bundle n'est nécessaire pour **approuver** une demande (onglet Approbations) et rien de tel n'est demandé par l'installation de l'ISO. Au premier lancement sans jeton, l'app s'ouvre désormais sur **Réglages** avec un toast explicatif ; textes de l'écran Publier clarifiés (`fichier .raucb`, pas un dossier) et `LISEZ-MOI.txt` mis à jour. Paquet `Bureau\Miles Updates a donner\` et `.zip` régénérés ; **44 tests OK** ; première ouverture vérifiée par capture.
 
+## Interface pywebview v2 et préparation ISO ab7 - 2026-12-16 (Agent A)
+
+- **Choix utilisateur** : appliquer la recommandation UI (`pywebview`) et construire **ab7** comme gros correctif importable en ligne.
+- **Interface pywebview v2** : `tools/miles_web_apps.py` expose l'API locale (file d'événements thread-safe, `poll()`, jeton DPAPI jamais renvoyé au front, sélecteurs de fichiers natifs, publication/approbation/ISO asynchrones) ; `tools/webui/` contient l'interface HTML/CSS/JS sans CDN (fenêtre sombre sans cadre avec barre de titre déplaçable `.pywebview-drag-region`, aurore animée, cartes en verre dépoli, timeline pulsée, modale de confirmation accessible, toasts auto-masqués, badge animé, journal copiable, `prefers-reduced-motion`). `miles_updates_console.py` et `miles_iso_drop.py` lancent pywebview par défaut et retombent sur Tkinter si absent (`MILES_UI=tk` pour forcer Tkinter).
+- **Vérifications UI** : 9 tests `tests/test_miles_web_apps.py` ; smoke API publication/approbation/ISO simulées ; **pont pywebview réel testé** (WebView2) sur les deux apps (titres, navigation, mode, API `bootstrap` fonctionnels, aucune erreur de récursion pythonnet) ; **captures Playwright** des vues Publier, Approbations, modale, Réglages, Journal, Envoyer ISO, résultat ISO, envoi et Réglages ISO vérifiées visuellement. Total tests ciblés UI + métier : **53 OK** ; tests providers/CLI liés aux correctifs en attente : OK.
+- **Paquet installateur** : `Bureau\Miles Updates a donner\` et `.zip` régénérés avec `miles_web_apps.py`, `webui\`, `requirements-webui.txt` (`pywebview==6.2.1`) ; l'installateur installe pywebview s'il manque puis crée le raccourci ; `LISEZ-MOI.txt` et docs mis à jour.
+- **ISO ab7** : version système portée à **1.1.0** (`miles-system-version`) ; premier lancement de build WSL corrigé (`MILES_ISO_WORK=$HOME/miles-iso-work`, l'utilisateur WSL n'a pas accès à `/root`) ; construction relancée en arrière-plan avec `MILES_ISO_DATE=20261216-ab7`. Suite : vérifier payload/hash/boot, déposer l'ISO + `.sha256` dans la release privée `isos`.
+
+
 

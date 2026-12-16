@@ -121,6 +121,11 @@ LISTE="$WORK/payload-files.txt"
 grep -vE '(^|/)(\.env$|\.env\.(local|prod|production|dev|test|backup|bak|old)$|auth\.json$|[^/]+\.pem$|[^/]+\.key$|config/config\.json$)' \
     "$LISTE" > "$LISTE.f"
 grep -E '(^|/)(\.env\.example|config\.json\.example)$' "$LISTE" >> "$LISTE.f" 2>/dev/null || true
+# Seul certificat public RAUC (clé de vérification) : aucune clé privée n'est
+# réintroduite dans la payload.
+if [ -f "$REPO_ROOT/hardware/packages/updates/rauc-cert.pem" ]; then
+    echo "hardware/packages/updates/rauc-cert.pem" >> "$LISTE.f"
+fi
 sort -u "$LISTE.f" > "$LISTE"
 rm -f "$LISTE.f"
 
@@ -454,6 +459,7 @@ fi
 echo "=== 6/6 — Regeneration de l'ISO hybride ==="
 ISO_DATE="${MILES_ISO_DATE:-$(date +%Y%m%d)}"
 OUTISO="$OUTDIR/miles-debian13-autoinstall-$ISO_DATE.iso"
+ISO_HASH_NAME="${MILES_ISO_HASH_NAME:-SHA256-ISO-SUMS}"
 rm -f "$OUTISO"
 
 XORRISO_ARGS=(
@@ -540,16 +546,16 @@ if [ -f "$WORK/verify-md5.txt" ]; then
     echo "md5sum.txt verifie dans l'ISO de sortie (initrd texte + graphique)."
 fi
 
-( cd "$OUTDIR" && sha256sum "$(basename "$OUTISO")" > SHA256-ISO-SUMS )
+( cd "$OUTDIR" && sha256sum "$(basename "$OUTISO")" > "$ISO_HASH_NAME" )
 echo
 echo "=============================================================="
 echo "ISO PRETE : $OUTISO"
 echo "Taille    : $(du -h "$OUTISO" | cut -f1)"
-echo "SHA256    : $(cut -d' ' -f1 "$OUTDIR/SHA256-ISO-SUMS")"
+echo "SHA256    : $(cut -d' ' -f1 "$OUTDIR/$ISO_HASH_NAME")"
 echo "--------------------------------------------------------------"
 mkdir -p "$REPO_ROOT/releases"
 cp -f "$OUTISO" "$REPO_ROOT/releases/"
-cp -f "$OUTDIR/SHA256-ISO-SUMS" "$REPO_ROOT/releases/"
+cp -f "$OUTDIR/$ISO_HASH_NAME" "$REPO_ROOT/releases/$ISO_HASH_NAME"
 echo "Copie vers Windows : OK"
 echo "Suite : ecrire sur la cle USB avec Rufus (voir README.md),"
 echo "puis TEST VirtualBox AVANT de la brancher sur le mini-PC."
