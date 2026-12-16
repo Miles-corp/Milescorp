@@ -599,3 +599,10 @@ Aucun blocage à ce jour.
 - **Approbations** : details du fichier (nom, taille, version, SHA-256) charges depuis la release privee ; boutons **Telecharger et verifier**, **Telecharger en sandbox** (dossier isole `%LOCALAPPDATA%/MilesUpdates/sandbox`, jamais execute, analyse Windows Defender, Windows Sandbox en lecture seule si disponible), **Ouvrir le dossier**, **Annuler le telechargement**.
 - **Mises a jour automatiques du logiciel** : version 3.4.0 ; verification au demarrage du manifeste public `updates/miles-updates-app.json`, carte Reglages avec **Installer la version X**, telechargement verifie SHA-256, script PowerShell de remplacement au redemarrage et relance. Paquet 3.4.0 et manifeste publies dans la release publique `updates`.
 - **Tests** : nouveaux tests details/telechargement/sandbox + mise a jour logiciel ; captures Playwright verifiees (details approbation, sandbox, carte mise a jour).
+
+
+## Guide interactif MILES et renommage Miles Update 1.0 - 2026-12-16 (Agent A)
+
+- **Guide** : dossier `guide/` cree (`index.html`, `styles.css`, `app.js`, `knowledge.js`, `README.md`) : 14 fiches (vue d'ensemble, installation/jeton, MAJ logiciel des collegues, publier ISO, publier bundle OTA, approuver/telecharger/sandbox, suivi/Ranger, SSH box et `/etc/miles-ab-update/github.token`, MAJ box en ligne, ab8, Miles Update 1.0, depannage 89 %, depannage installateur/video, jetons, intro video). Assistant local a barre de chat (recherche lexicale + synonymes + intentions, 100 % hors ligne), verifie par Playwright sur 8 questions cles + `tests/test_guide.py`.
+- **Renommage** : prochaine version systeme = **Miles Update 1.0** (ex-ab9) ; ab8 conservee si stable. A cadrer avant construction.
+- **Recherche intro** : `docs/design/INTRO_REALISTE_RECHERCHE.md` contient l'analyse des photos/boite, la synthese sound design et la synthese stabilite WebView2 ; la recherche rendu photorealiste Blender est encore en attente avant entrainement/creation de la video.

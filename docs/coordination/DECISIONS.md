@@ -670,3 +670,14 @@ tion et les règles de collaboration.
 - **Décidé par** : Agent A, à la demande utilisateur.
 - **Décisions** : l'application ne charge plus aucune vidéo au lancement (WebView2 instable) ; le paquet fondateurs est reconstruit sans `webui/media` et avec une fenêtre redimensionnable normale. La future intro ne sera recréée qu'après une phase de recherche documentée (références photo de la boîte, rendu photoréaliste type caméra réelle, sound design) consignée dans `docs/design/INTRO_REALISTE_RECHERCHE.md`.
 - **Conséquences** : le logiciel est utilisable immédiatement par les deux fondateurs ; les sources Blender restent disponibles mais désactivées.
+
+
+## DEC-054 - Renommage Miles Update 1.0 (ex-ab9) et guide interactif avec assistant local
+
+- **Date** : 2026-12-16
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Décisions** :
+  1. **Nommage** : la prochaine grande version systeme s'appellera **Miles Update 1.0** (au lieu du nom de travail `ab9`). Elle doit contenir de grosses corrections et de nombreux ajouts pour donner vie au projet, au-dela de l'envoi de mises a jour. Elle ne sera construite qu'apres cadrage/validation ; **ab8** reste la base de reference si elle ne montre pas de bug (provisionnement, services, Companion, jeton box).
+  2. **Guide** : ajout du dossier `guide/` dans le depot : page autonome (`index.html`) avec fiches par categories, recherche et **assistant local a barre de chat**. L'assistant est un petit moteur de recherche lexicale avec synonymes/intentions qui lit uniquement `knowledge.js`, sans appel reseau ni secret.
+  3. **Intro video** : pas de nouvelle video tant que la documentation de recherche n'est pas terminee et integree (`docs/design/INTRO_REALISTE_RECHERCHE.md`), puis entrainement/maquette avant creation.
+- **Consequences** : documentation utilisateur consultable hors ligne ; les prochaines livraisons systeme utiliseront le nom Miles Update 1.0 (ISO + bundle OTA).
