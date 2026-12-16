@@ -541,6 +541,8 @@ class WebUiFilesTest(unittest.TestCase):
         self.assertIn("nav-maj-badge", js)
         self.assertIn("Mise à jour du logiciel", js)
         self.assertIn("renderAppUpdateUI", js)
+        self.assertIn("Deployments", html)
+        self.assertIn("poll_timeout", js)
 
 
 if __name__ == "__main__":

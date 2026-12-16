@@ -633,3 +633,14 @@ Aucun blocage à ce jour.
 - **Controles** : 83 tests OK ; `node --check` OK ; apercu Playwright `?preview=updates&update=1` verifie (badge MAJ, onglet, statut, notes, clic Installer -> progression, 0 erreur JS) ; verification du zip (version 3.4.2 et onglet `maj` presents).
 - **Publication** : `MilesUpdatesApp.zip` 365 763 o (SHA-256 `4e7cae04120ffdb8fc18524fbfd78e0276c9e5b997ee61505b707309893a3e00`) et `miles-updates-app.json` version **3.4.2** publies dans la release publique `updates` ; paquet Bureau `Miles Updates a donner.zip` reconstruit.
 - **Reste** : le collegue doit installer une derniere fois le paquet 3.4.2 (ou utiliser l'auto-update depuis 3.4.0/3.4.1) ; ensuite les versions suivantes s'installent directement depuis l'onglet Mise a jour. Il doit aussi telecharger l'ISO ab8 depuis la demande visible et approuver le run #49882451822.
+
+
+## Erreur 403 d'approbation (permission Deployments) et fiabilite longue session - v3.4.3 - 2026-12-16 (Agent A)
+
+- **Cause du 403 confirmee** : un POST sur `/actions/runs/{id}/pending_deployments` avec un jeton fine-grained sans permission Deployments renvoie `403 Resource not accessible by personal access token`. L'en-tete de reponse GitHub `x-accepted-github-permissions: deployments=write` prouve que la permission fine-grained **Deployments: Read and write** (sur `Miles-corp/Milescorp`) est requise en plus d'Actions et Contents. Le guide ne la mentionnait pas ; les jetons des deux fondateurs (dont celui de DripMind) ne l'ont pas.
+- **Correctifs v3.4.3** :
+  - `decide` detecte ce 403 et renvoie un message explicite : ajouter `Deployments: Read and write` au jeton ou approuver via **Ouvrir sur GitHub** (bouton deja present dans les details de la demande) ;
+  - carte Reglages « Depots & permissions » et guide (fiches installation, jetons, depannage 403) mis a jour avec cette permission ;
+  - fiabilite longue session : `pollOnce` passe a 250 ms avec delai de securite 4 s (evite qu'un appel pywebview bloque ne gele les evenements), `refresh_tracking` reinitialise son verrou dans un `finally` meme en cas d'erreur reseau.
+- **Publication** : `MilesUpdatesApp.zip` 366 203 o (SHA-256 `769931d8a09cc60819d9104687321c0f1740cab405d60eae7fb9264d0632ebec`) et manifeste **3.4.3** dans la release `updates` ; paquet Bureau reconstruit ; 84 tests OK.
+- **Reste** : le collegue modifie son jeton (Repository permissions > Deployments > Read and write ; le jeton existant reste valable) ou approuve directement sur GitHub via « Ouvrir sur GitHub », puis approuve le run #49882451822 (toujours `waiting`). Pour l'app qui « bug au bout d'un moment » : redemarrer l'application apres mise a jour 3.4.3 ; si le probleme persiste, noter le message du Journal et le symptome exact (fenetre figee, page blanche, erreur).

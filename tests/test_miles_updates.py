@@ -190,6 +190,17 @@ class UpdatesConsoleTest(unittest.TestCase):
         self.assertTrue(diag["private_access"] and diag["private_read"])
         self.assertTrue(diag["iso_release_ok"] and diag["bundle_release_ok"])
 
+    def test_approbation_403_explique_permission_deployments(self) -> None:
+        def fake_api(method, url, token, payload=None):
+            return 403, {"message": "Resource not accessible by personal access token"}
+
+        with mock.patch.object(updates, "api", side_effect=fake_api):
+            with self.assertRaises(RuntimeError) as ctx:
+                updates.decide("t", 11, 5, True)
+        message = str(ctx.exception)
+        self.assertIn("Deployments", message)
+        self.assertIn("403", message)
+
     def test_approbation_envoie_state_approved(self) -> None:
         calls = []
 

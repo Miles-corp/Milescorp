@@ -39,7 +39,7 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.4.2"
+APP_VERSION = "3.4.3"
 APP_UPDATE_MANIFEST_URL = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
 )
@@ -1066,7 +1066,7 @@ class UpdatesWebApi(_WebApiBase):
         box_configured = bool(box_url and box_token)
         first_startup = not self._startup_tracking_done
 
-        def worker() -> None:
+        def _run() -> None:
             box: Optional[dict[str, Any]] = None
             reachable = False
             if box_configured:
@@ -1153,7 +1153,6 @@ class UpdatesWebApi(_WebApiBase):
                     tracking_mod.save_tracking(current_items)
                 except OSError:
                     pass
-            self._tracking_refresh_inflight = False
             self._startup_tracking_done = True
             formatted = tracking_mod.format_entries(current_items)
             has_active = bool(tracking_mod.active_entries(current_items))
@@ -1174,6 +1173,14 @@ class UpdatesWebApi(_WebApiBase):
                         str(notification.get("title") or "Miles Updates"),
                         str(notification.get("message") or ""),
                     )
+
+        def worker() -> None:
+            try:
+                _run()
+            except Exception as exc:  # noqa: BLE001
+                self._log("Suivi : actualisation impossible (" + str(exc)[:120] + ").", "warn")
+            finally:
+                self._tracking_refresh_inflight = False
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}

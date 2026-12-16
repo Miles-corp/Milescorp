@@ -129,7 +129,7 @@
     downloadRunId: null,
     downloadResult: null,
     downloadInfo: '',
-    appVersion: '3.4.2',
+    appVersion: '3.4.3',
     appUpdate: null,
     appUpdateBusy: false,
     appUpdateStatus: '',
@@ -326,7 +326,7 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.4.2',
+          version: '3.4.3',
         };
       },
       async check_token() {
@@ -586,7 +586,7 @@
             push({
               type: 'app_update',
               available: true,
-              current: '3.4.2',
+              current: '3.4.3',
               latest: '3.5.0',
               notes: 'Correctifs et améliorations du suivi et des approbations.',
               size: 4123456,
@@ -595,7 +595,7 @@
               sha256: 'a'.repeat(64),
             });
           } else {
-            push({ type: 'app_update', available: false, current: '3.4.2', latest: '3.4.2', notes: '', size: 0, size_text: '', url: '', sha256: '' });
+            push({ type: 'app_update', available: false, current: '3.4.3', latest: '3.4.3', notes: '', size: 0, size_text: '', url: '', sha256: '' });
           }
         }, 220);
         return { ok: true };
@@ -2523,10 +2523,13 @@
     if (state.polling || !state.api) return;
     state.polling = true;
     try {
-      const events = await state.api.poll();
+      const events = await Promise.race([
+        state.api.poll(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('poll_timeout')), 4000)),
+      ]);
       if (Array.isArray(events)) events.forEach(handleEvent);
     } catch (_err) {
-      /* la fenêtre se ferme ou API momentanément indisponible */
+      /* la fenêtre se ferme, API momentanément indisponible ou pont occupé : on réessaiera */
     } finally {
       state.polling = false;
     }
@@ -2973,7 +2976,7 @@
       }
     }
 
-    setInterval(pollOnce, 120);
+    setInterval(pollOnce, 250);
     pollOnce();
   }
 

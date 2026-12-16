@@ -68,7 +68,7 @@
           </span>
           <svg class="icon icon-sm conn-arrow"><use href="#i-sliders"/></svg>
         </button>
-        <div class="sidebar-foot">MILES v3.4.2 · interface fluide</div>
+        <div class="sidebar-foot">MILES v3.4.3 · interface fluide</div>
       </aside>
 
       <main class="main">
@@ -292,7 +292,7 @@
                       <h2>Mise à jour du logiciel</h2>
                       <p class="muted">Installez la dernière version de Miles Updates directement depuis le logiciel, sans renvoyer de zip.</p>
                     </div>
-                    <span id="app-update-chip" class="chip cyan">v3.4.2</span>
+                    <span id="app-update-chip" class="chip cyan">v3.4.3</span>
                   </div>
                   <div class="info-row">
                     <code>Version installée</code>
@@ -353,8 +353,9 @@
                   <p class="muted">Le jeton doit couvrir les deux dépôts suivants (ISO et bundles OTA).</p>
                   <div class="info-row">
                     <code>Miles-corp/Milescorp</code>
-                    <span>Actions : lire et écrire · Contents : lire</span>
+                    <span>Actions : lire et écrire · Deployments : lire et écrire · Contents : lire</span>
                   </div>
+                  <p class="hint">La permission <strong>Deployments: Read and write</strong> sur Milescorp est nécessaire pour approuver une demande (sinon GitHub répond 403).</p>
                   <div class="info-row">
                     <code>Miles-corp/miles-iso-private</code>
                     <span>Contents : lire et écrire</span>

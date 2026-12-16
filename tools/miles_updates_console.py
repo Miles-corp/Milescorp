@@ -511,6 +511,20 @@ def decide(token: str, run_id: int, environment_id: int, approve: bool) -> None:
     )
     if code not in (200, 201):
         detail = payload.get("message") if isinstance(payload, dict) else payload
+        text = str(detail or "")
+        lowered = text.lower()
+        if code == 403 and ("personal access token" in lowered or "not accessible" in lowered):
+            raise RuntimeError(
+                "Permission refusée par GitHub (403) : le jeton fine-grained n'a pas la permission "
+                "« Deployments: Read and write » sur Miles-corp/Milescorp. Ajoutez-la au jeton "
+                "(Repository permissions > Deployments) ou approuvez sur GitHub via « Ouvrir sur GitHub »."
+            )
+        if code == 403:
+            raise RuntimeError(
+                "Approbation refusée (403) : "
+                + (text or "compte non autorisé")
+                + " — vérifiez que le compte connecté est reviewer (IopjklAd) et que le jeton a Deployments: Read and write."
+            )
         raise RuntimeError(f"decision refusee (HTTP {code} : {detail})")
 
 
