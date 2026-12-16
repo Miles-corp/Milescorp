@@ -1248,3 +1248,10 @@ body.intro-active .brand-logo { opacity: 0 !important; animation: none !importan
   .btn:hover:not(:disabled), .dropzone:hover, .approval-row:hover, .connection-card:hover { transform: none; }
   .progress.running .progress-fill::after { animation: none; }
 }
+
+/* ------------------------------ Onglet Mise à jour ------------------------------ */
+.nav-badge.maj { background: linear-gradient(135deg, #4fd1ff, #2b8cff); color: #04111f; box-shadow: 0 0 14px rgba(79, 209, 255, 0.35); }
+.view[data-view="maj"] .grid-settings { grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); }
+.view[data-view="maj"] .card-app-update { grid-column: auto; }
+#app-update-install-btn { min-width: 220px; }
+@media (max-width: 900px) { .view[data-view="maj"] .grid-settings { grid-template-columns: 1fr; } }

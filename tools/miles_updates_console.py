@@ -376,7 +376,62 @@ def find_run_for_entry(
     return best[1] if best else None
 
 
+def github_user(token: str) -> dict[str, Any]:
+    """Compte GitHub associé au jeton (login uniquement, jamais le jeton)."""
+    code, payload = api("GET", f"{API}/user", token)
+    if code != 200 or not isinstance(payload, dict):
+        raise RuntimeError(f"compte GitHub illisible (HTTP {code})")
+    return {
+        "login": str(payload.get("login") or ""),
+        "id": payload.get("id"),
+        "name": str(payload.get("name") or ""),
+    }
+
+
+def token_diagnostics(token: str) -> dict[str, Any]:
+    """Vérifie le compte GitHub et les accès aux dépôts sans exposer le jeton."""
+    info: dict[str, Any] = {
+        "ok": False,
+        "login": "",
+        "public_repo": PUBLIC_REPO,
+        "private_repo": PRIVATE_REPO,
+        "public_access": False,
+        "private_access": False,
+        "private_read": False,
+        "iso_release_ok": False,
+        "bundle_release_ok": False,
+        "error": "",
+    }
+    try:
+        user = github_user(token)
+    except Exception as exc:  # noqa: BLE001
+        info["error"] = str(exc)[:160]
+        return info
+    info["login"] = str(user.get("login") or "")
+    info["ok"] = True
+    code, _payload = api("GET", f"{API}/repos/{PUBLIC_REPO}", token)
+    info["public_access"] = code == 200
+    code, payload = api("GET", f"{API}/repos/{PRIVATE_REPO}", token)
+    if code == 200 and isinstance(payload, dict):
+        perms = payload.get("permissions") if isinstance(payload.get("permissions"), dict) else {}
+        info["private_access"] = True
+        info["private_read"] = bool(
+            payload.get("private") is True
+            and (perms.get("pull") or perms.get("push") or perms.get("admin") or perms.get("maintain"))
+        )
+    for tag, key in (("isos", "iso_release_ok"), ("bundles", "bundle_release_ok")):
+        code, _payload = api("GET", f"{API}/repos/{PRIVATE_REPO}/releases/tags/{tag}", token)
+        info[key] = code == 200
+    return info
+
+
 def pending_approvals(token: str) -> list[dict[str, Any]]:
+    """Liste toutes les demandes en attente, même si le compte ne peut pas approuver.
+
+    `can_approve` indique si le compte du jeton peut décider (reviewer et pas
+    d'auto-approbation). Les détails et le téléchargement restent accessibles
+    pour toute demande listée, y compris en lecture seule.
+    """
     result: list[dict[str, Any]] = []
     seen_runs: set[int] = set()
     for workflow_file in APPROVAL_WORKFLOWS:
@@ -398,20 +453,47 @@ def pending_approvals(token: str) -> list[dict[str, Any]]:
                 "GET", f"{API}/repos/{PUBLIC_REPO}/actions/runs/{run_id}/pending_deployments", token
             )
             if code != 200 or not isinstance(deployments, list):
+                raise RuntimeError(f"lecture des approbations impossible (HTTP {code})")
+            entries = [env for env in deployments if isinstance(env, dict)]
+            if not entries:
                 continue
-            for env in deployments:
-                if isinstance(env, dict) and env.get("current_user_can_approve"):
-                    result.append(
-                        {
-                            "run_id": run["id"],
-                            "title": run.get("display_title") or f"execution {run['id']}",
-                            "created_at": run.get("created_at", ""),
-                            "environment_id": env.get("id"),
-                            "environment": (env.get("environment") or {}).get("name", ""),
-                            "workflow": workflow_file,
-                        }
-                    )
-                    break
+            approvable = [env for env in entries if env.get("current_user_can_approve")]
+            if approvable:
+                env = approvable[0]
+                can_approve = True
+            else:
+                env = next(
+                    (
+                        item
+                        for item in entries
+                        if str((item.get("environment") or {}).get("name") or "") == "ota-production"
+                    ),
+                    entries[0],
+                )
+                can_approve = False
+            environment = env.get("environment") if isinstance(env.get("environment"), dict) else {}
+            reviewers: list[str] = []
+            for reviewer in env.get("reviewers") or []:
+                if not isinstance(reviewer, dict):
+                    continue
+                user = reviewer.get("reviewer") if isinstance(reviewer.get("reviewer"), dict) else {}
+                login = str(user.get("login") or "").strip()
+                if login and login not in reviewers:
+                    reviewers.append(login)
+            actor = run.get("actor") if isinstance(run.get("actor"), dict) else {}
+            result.append(
+                {
+                    "run_id": run["id"],
+                    "title": run.get("display_title") or f"execution {run['id']}",
+                    "created_at": run.get("created_at", ""),
+                    "environment_id": environment.get("id") or env.get("id"),
+                    "environment": environment.get("name", ""),
+                    "workflow": workflow_file,
+                    "can_approve": can_approve,
+                    "reviewers": reviewers,
+                    "actor": str(actor.get("login") or ""),
+                }
+            )
     result.sort(key=lambda item: str(item.get("created_at") or ""), reverse=True)
     return result
 

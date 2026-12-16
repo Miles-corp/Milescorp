@@ -113,6 +113,83 @@ class UpdatesConsoleTest(unittest.TestCase):
         self.assertEqual(by_run[11]["workflow"], "publish-ab-update.yml")
         self.assertEqual(by_run[22]["workflow"], "publish-iso.yml")
 
+    def test_approbations_incluent_demande_non_approuvable(self) -> None:
+        def fake_api(method, url, token, payload=None):
+            if "publish-iso.yml/runs" in url:
+                return 200, {
+                    "workflow_runs": [
+                        {
+                            "id": 33,
+                            "status": "waiting",
+                            "display_title": "iso",
+                            "created_at": "2026-12-16T19:17:20Z",
+                            "actor": {"login": "DripMind"},
+                        }
+                    ]
+                }
+            if "publish-ab-update.yml/runs" in url:
+                return 200, {"workflow_runs": []}
+            if url.endswith("/runs/33/pending_deployments"):
+                return 200, [
+                    {
+                        "environment": {"id": 77, "name": "ota-production"},
+                        "current_user_can_approve": False,
+                        "reviewers": [
+                            {"type": "User", "reviewer": {"login": "DripMind"}},
+                            {"type": "User", "reviewer": {"login": "IopjklAd"}},
+                        ],
+                    }
+                ]
+            raise AssertionError(url)
+
+        with mock.patch.object(updates, "api", side_effect=fake_api):
+            items = updates.pending_approvals("t")
+        self.assertEqual(len(items), 1)
+        item = items[0]
+        self.assertFalse(item["can_approve"])
+        self.assertEqual(item["reviewers"], ["DripMind", "IopjklAd"])
+        self.assertEqual(item["environment_id"], 77)
+        self.assertEqual(item["actor"], "DripMind")
+
+    def test_approbations_erreur_pending_deployments_signalee(self) -> None:
+        def fake_api(method, url, token, payload=None):
+            if "publish-iso.yml/runs" in url:
+                return 200, {
+                    "workflow_runs": [
+                        {"id": 44, "status": "waiting", "display_title": "iso", "created_at": "t"}
+                    ]
+                }
+            if "publish-ab-update.yml/runs" in url:
+                return 200, {"workflow_runs": []}
+            if url.endswith("/runs/44/pending_deployments"):
+                return 403, {"message": "Forbidden"}
+            raise AssertionError(url)
+
+        with mock.patch.object(updates, "api", side_effect=fake_api):
+            with self.assertRaises(RuntimeError) as ctx:
+                updates.pending_approvals("t")
+        self.assertIn("403", str(ctx.exception))
+
+    def test_diagnostics_jeton_et_compte(self) -> None:
+        def fake_api(method, url, token, payload=None):
+            if url.endswith("/user"):
+                return 200, {"login": "IopjklAd", "id": 5}
+            if url.endswith("/repos/Miles-corp/Milescorp"):
+                return 200, {"private": False}
+            if url.endswith("/repos/Miles-corp/miles-iso-private"):
+                return 200, {"private": True, "permissions": {"pull": True, "push": True}}
+            if url.endswith("/releases/tags/isos") or url.endswith("/releases/tags/bundles"):
+                return 200, {"assets": []}
+            raise AssertionError(url)
+
+        with mock.patch.object(updates, "api", side_effect=fake_api):
+            diag = updates.token_diagnostics("t")
+        self.assertTrue(diag["ok"])
+        self.assertEqual(diag["login"], "IopjklAd")
+        self.assertTrue(diag["public_access"])
+        self.assertTrue(diag["private_access"] and diag["private_read"])
+        self.assertTrue(diag["iso_release_ok"] and diag["bundle_release_ok"])
+
     def test_approbation_envoie_state_approved(self) -> None:
         calls = []
 

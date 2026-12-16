@@ -68,7 +68,7 @@
           </span>
           <svg class="icon icon-sm conn-arrow"><use href="#i-sliders"/></svg>
         </button>
-        <div class="sidebar-foot">MILES v3.4 · interface fluide</div>
+        <div class="sidebar-foot">MILES v3.4.2 · interface fluide</div>
       </aside>
 
       <main class="main">
@@ -215,6 +215,7 @@
                   <span id="pending-badge" class="chip cyan">0</span>
                 </div>
                 <p class="muted">Les demandes déclenchées par l’autre fondateur apparaissent ici en temps réel.</p>
+                <p id="approvals-account" class="muted small">Compte GitHub : vérification…</p>
                 <div id="approvals-list" class="approvals-list"></div>
               </article>
 
@@ -229,6 +230,7 @@
                 <div id="approval-details" class="approval-details-grid">
                   <div class="approval-details-placeholder">Sélectionnez une demande pour charger les détails…</div>
                 </div>
+                <p id="approval-approve-note" class="hint" hidden></p>
                 <div class="approval-download-actions">
                   <button id="approval-download-btn" class="btn btn-primary" type="button" disabled>
                     Télécharger et vérifier
@@ -241,6 +243,9 @@
                   </button>
                   <button id="approval-cancel-download-btn" class="btn btn-danger" type="button" hidden>
                     Annuler le téléchargement
+                  </button>
+                  <button id="approval-github-btn" class="btn btn-ghost" type="button" hidden>
+                    Ouvrir sur GitHub
                   </button>
                 </div>
                 <p class="hint sandbox-note">« Télécharger en sandbox » enregistre le fichier dans un dossier isolé, ne l’exécute jamais et ne le monte pas ; Windows Defender l’analyse, puis Windows Sandbox (si disponible) l’ouvre en lecture seule.</p>
@@ -279,7 +284,55 @@
               <div id="tracking-list" class="tracking-list"></div>
             </section>
 
-            <section class="view" data-view="settings" data-mode="updates">
+                        <section class="view" data-view="maj" data-mode="updates">
+              <div class="grid grid-settings">
+                <article class="card card-app-update">
+                  <div class="card-head">
+                    <div>
+                      <h2>Mise à jour du logiciel</h2>
+                      <p class="muted">Installez la dernière version de Miles Updates directement depuis le logiciel, sans renvoyer de zip.</p>
+                    </div>
+                    <span id="app-update-chip" class="chip cyan">v3.4.2</span>
+                  </div>
+                  <div class="info-row">
+                    <code>Version installée</code>
+                    <span id="app-version">—</span>
+                  </div>
+                  <div class="info-row">
+                    <code>Statut</code>
+                    <span id="app-update-status">Vérification non effectuée.</span>
+                  </div>
+                  <div class="progress-wrap" id="app-update-progress-wrap" hidden>
+                    <div class="progress" id="app-update-progress">
+                      <div class="progress-fill" id="app-update-bar"></div>
+                    </div>
+                    <div class="progress-line">
+                      <span id="app-update-progress-status" class="status-text"></span>
+                      <span id="app-update-percent" class="mono tiny muted"></span>
+                    </div>
+                  </div>
+                  <div class="approval-download-actions">
+                    <button id="app-update-install-btn" class="btn btn-primary btn-lg" type="button" hidden>Installer la mise à jour</button>
+                    <button id="app-update-check-btn" class="btn btn-ghost" type="button">Vérifier les mises à jour</button>
+                  </div>
+                  <p id="app-update-notes" class="hint"></p>
+                  <p class="hint">Après l’installation, le logiciel redémarre automatiquement. Les jetons GitHub et le suivi local sont conservés.</p>
+                </article>
+                <article class="card">
+                  <h2>Comment ça marche</h2>
+                  <p class="muted">Une seule installation manuelle suffit : les versions suivantes arrivent par cet onglet.</p>
+                  <ul class="bullets">
+                    <li>Au démarrage, Miles Updates vérifie le manifeste public de la dernière version publiée (sans jeton).</li>
+                    <li>Si une version plus récente existe, un badge « MAJ » apparaît sur l’onglet et le bouton Installer devient disponible.</li>
+                    <li>Le téléchargement est vérifié par empreinte SHA-256, puis les fichiers sont remplacés et le logiciel redémarre.</li>
+                    <li>La version installée et les notes de version sont affichées en haut de cette page.</li>
+                  </ul>
+                  <p class="hint">En cas de doute, cliquez sur « Vérifier les mises à jour » : la comparaison se fait avec la version publiée sur GitHub.</p>
+                </article>
+              </div>
+            </section>
+
+<section class="view" data-view="settings" data-mode="updates">
               <div class="grid grid-settings">
                 <article class="card">
                   <h2>Jeton GitHub</h2>
@@ -293,6 +346,7 @@
                   <p class="hint">Laisser vide pour conserver le jeton déjà enregistré.</p>
                   <button id="updates-save-token-btn" class="btn btn-primary" type="button">Enregistrer le jeton</button>
                   <p id="updates-token-feedback" class="feedback">Aucun jeton enregistré.</p>
+                  <p id="token-account" class="hint">Compte GitHub : —</p>
                 </article>
                 <article class="card">
                   <h2>Dépôts &amp; permissions</h2>
@@ -333,32 +387,7 @@
                   <button id="save-box-btn" class="btn btn-primary" type="button">Enregistrer le suivi box</button>
                   <p id="box-settings-feedback" class="feedback">Suivi box non configuré.</p>
                 </article>
-                <article class="card card-app-update">
-                  <h2>Mises à jour du logiciel</h2>
-                  <p class="muted">Miles Updates vérifie automatiquement s’il existe une version plus récente au démarrage. Vous pouvez l’installer en un clic : le logiciel redémarre ensuite avec la nouvelle version.</p>
-                  <div class="info-row">
-                    <code>Version installée</code>
-                    <span id="app-version">—</span>
-                  </div>
-                  <div class="info-row">
-                    <code>Statut</code>
-                    <span id="app-update-status">Vérification non effectuée.</span>
-                  </div>
-                  <div class="progress-wrap" id="app-update-progress-wrap" hidden>
-                    <div class="progress" id="app-update-progress">
-                      <div class="progress-fill" id="app-update-bar"></div>
-                    </div>
-                    <div class="progress-line">
-                      <span id="app-update-progress-status" class="status-text"></span>
-                      <span id="app-update-percent" class="mono tiny muted"></span>
-                    </div>
-                  </div>
-                  <div class="approval-download-actions">
-                    <button id="app-update-check-btn" class="btn btn-ghost" type="button">Vérifier les mises à jour</button>
-                    <button id="app-update-install-btn" class="btn btn-primary" type="button" hidden>Installer la mise à jour</button>
-                  </div>
-                  <p id="app-update-notes" class="hint"></p>
-                </article>
+                
               </div>
             </section>
 

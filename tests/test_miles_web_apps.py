@@ -286,6 +286,8 @@ class UpdatesWebApiTest(unittest.TestCase):
                 "title": "Demande ISO",
                 "workflow": web.updates_mod.ISO_WORKFLOW_FILE,
                 "kind": "iso",
+                "can_approve": False,
+                "reviewers": ["IopjklAd"],
             }
         ]
         details = {
@@ -330,6 +332,64 @@ class UpdatesWebApiTest(unittest.TestCase):
                 self.assertTrue(api.open_download_folder(501)["ok"])
                 popen.assert_called_once()
             self.assertFalse(api.cancel_download()["ok"])
+
+    def test_approbation_lecture_seule_reste_telechargeable(self) -> None:
+        decisions: list[tuple] = []
+        pending = [
+            {
+                "run_id": 303,
+                "environment_id": 11,
+                "environment": "ota-production",
+                "title": "Demande ISO",
+                "workflow": web.updates_mod.ISO_WORKFLOW_FILE,
+                "can_approve": False,
+                "reviewers": ["DripMind", "IopjklAd"],
+                "actor": "DripMind",
+            }
+        ]
+        with mock.patch.object(web.updates_mod, "load_config", return_value={}), mock.patch.object(
+            web.updates_mod, "save_config"
+        ), mock.patch.object(web.updates_mod, "protect", return_value="enc"), mock.patch.object(
+            web.updates_mod, "unprotect", return_value="demo-token"
+        ), mock.patch.object(web.updates_mod, "pending_approvals", return_value=pending), mock.patch.object(
+            web.updates_mod, "decide", side_effect=lambda *args: decisions.append(args)
+        ):
+            api = web.UpdatesWebApi()
+            api.save_token("demo-token")
+            api.poll()
+            self.assertTrue(api.refresh_pending()["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "pending" for e in evs))
+            item = [e for e in events if e["type"] == "pending"][-1]["items"][0]
+            self.assertFalse(item["can_approve"])
+            self.assertEqual(item["reviewers"], ["DripMind", "IopjklAd"])
+            res = api.decide(True, 303)
+            self.assertFalse(res["ok"])
+            self.assertIn("IopjklAd", res.get("error", ""))
+            self.assertEqual(decisions, [])
+            self.assertTrue(api.fetch_request_details(303, web.updates_mod.ISO_WORKFLOW_FILE)["ok"])
+
+    def test_verification_compte_jeton(self) -> None:
+        api = self._api({"token_enc": "enc"})
+        diag = {
+            "ok": True,
+            "login": "IopjklAd",
+            "public_repo": "Miles-corp/Milescorp",
+            "private_repo": "Miles-corp/miles-iso-private",
+            "public_access": True,
+            "private_access": True,
+            "private_read": True,
+            "iso_release_ok": True,
+            "bundle_release_ok": True,
+            "error": "",
+        }
+        with mock.patch.object(web.updates_mod, "token_diagnostics", return_value=diag):
+            self.assertTrue(api.check_token()["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "token_info" for e in evs))
+        info = [e for e in events if e["type"] == "token_info"][-1]
+        self.assertEqual(info["login"], "IopjklAd")
+        self.assertTrue(info["has_token"])
+        self.assertTrue(info["private_access"])
+        self.assertTrue(info["iso_release_ok"])
 
     def test_mise_a_jour_logiciel(self) -> None:
         api = self._api({"token_enc": "enc"})
@@ -471,6 +531,16 @@ class WebUiFilesTest(unittest.TestCase):
         self.assertIn("save_box_settings", js)
         self.assertIn("onApprovalDownload", js)
         self.assertIn("onInstallAppUpdate", js)
+        self.assertIn("approval-approve-note", html)
+        self.assertIn("check_token", js)
+        self.assertIn("applyTokenInfo", js)
+        self.assertIn("onOpenRequestOnGitHub", js)
+        # Onglet dédié Mise à jour (mise à jour directe sans renvoyer de zip).
+        self.assertIn('data-view="maj"', html)
+        self.assertIn("app-update-chip", html)
+        self.assertIn("nav-maj-badge", js)
+        self.assertIn("Mise à jour du logiciel", js)
+        self.assertIn("renderAppUpdateUI", js)
 
 
 if __name__ == "__main__":

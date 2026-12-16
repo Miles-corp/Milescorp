@@ -33,21 +33,21 @@ window.MILES_KB = {
         "Accepter les invitations Write sur Miles-corp/Milescorp et Miles-corp/miles-iso-private (compte IopjklAd pour le collègue).",
         "Créer un jeton fine-grained sur https://github.com/settings/personal-access-tokens/new : Resource owner Miles-corp, dépôts Miles-corp/Milescorp et Miles-corp/miles-iso-private, permissions Contents: Read and write, Actions: Read and write, Metadata: Read-only.",
         "Ouvrir Miles Updates, aller dans Réglages et coller le jeton dans Nouveau jeton puis Enregistrer le jeton. Le jeton est chiffré localement par DPAPI Windows et n’est jamais affiché ni journalisé.",
-        "Vérifier dans Approbations que la synchronisation fonctionne (ligne « Synchronisé à … ») et que le jeton appartient bien au bon compte GitHub."
+        "Vérifier dans Réglages et Approbations le compte GitHub affiché (ex. IopjklAd) et la mention « dépôt privé OK » ; la ligne « Synchronisé à … » confirme que les approbations se chargent. Depuis la v3.4.1, une demande en attente reste visible et téléchargeable même si le compte connecté ne peut pas approuver (badge « Téléchargement seul »)."
       ],
-      note: "Le collègue doit avoir sa propre version du paquet (3.4.0 ou plus) pour recevoir ensuite les mises à jour automatiques du logiciel.",
+      note: "Le collègue doit avoir sa propre version du paquet (3.4.2 recommandée ; 3.4.0+ reçoit la mise à jour automatique) pour recevoir ensuite les mises à jour du logiciel depuis l’onglet Mise à jour.",
       related: ["maj-logiciel-collegues", "tokens-github", "depannage-app"]
     },
     {
       id: "maj-logiciel-collegues",
       category: "Logiciel",
       title: "Mettre à jour le logiciel des collègues",
-      tags: ["mettre", "mise", "jour", "maj", "update", "logiciel", "application", "app", "collegue", "collegues", "fondateur", "recevoir", "automatique", "auto", "version", "3.4.0", "paquet", "release updates", "miles-updates-app.json"],
-      summary: "Depuis la version 3.4.0, Miles Updates vérifie seul au démarrage s’il existe une version plus récente et propose de l’installer en un clic : téléchargement, contrôle SHA-256, remplacement des fichiers au redémarrage et relance. Le collègue reçoit donc les nouvelles versions sans rien réinstaller.",
+      tags: ["mettre", "mise", "jour", "maj", "update", "logiciel", "application", "app", "collegue", "collegues", "fondateur", "recevoir", "automatique", "auto", "version", "3.4.2", "onglet", "paquet", "release updates", "miles-updates-app.json"],
+      summary: "Depuis la version 3.4.2, un onglet dédié « Mise à jour » dans Miles Updates vérifie la dernière version publiée et l’installe en un clic : téléchargement, contrôle SHA-256, remplacement des fichiers au redémarrage et relance. Le collègue reçoit donc les nouvelles versions sans zip à renvoyer.",
       steps: [
         "Côté collègue : ouvrir Miles Updates normalement. Au démarrage, le logiciel lit le manifeste public https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json.",
-        "S’il existe une version plus récente, un toast « Mise à jour disponible » apparaît et Réglages > Mises à jour du logiciel affiche le bouton « Installer la version X ».",
-        "Cliquer sur ce bouton : le logiciel télécharge MilesUpdatesApp.zip, vérifie son empreinte SHA-256, prépare les fichiers puis un script PowerShell remplace l’application et la relance automatiquement. Les jetons et le suivi local sont conservés.",
+        "S’il existe une version plus récente, un toast « Mise à jour disponible » apparaît, l’onglet « Mise à jour » reçoit un badge « MAJ » et affiche la version installée, la version disponible et le bouton « Installer la version X ».",
+        "Cliquer sur « Installer la version X » dans l’onglet Mise à jour : le logiciel télécharge MilesUpdatesApp.zip, vérifie son empreinte SHA-256, prépare les fichiers puis un script PowerShell remplace l’application et la relance automatiquement. Les jetons et le suivi local sont conservés.",
         "Côté développeur (toi) pour publier une nouvelle version : incrémenter APP_VERSION dans tools/miles_web_apps.py, reconstruire le paquet avec powershell -ExecutionPolicy Bypass -File tools/build_miles_updates_package.ps1 -Zip.",
         "Déposer le zip sous le nom MilesUpdatesApp.zip dans la release publique updates (dépôt Miles-corp/Milescorp) avec un fichier miles-updates-app.json contenant version, url, sha256, size et notes.",
         "Le collègue n’a besoin de récupérer le zip manuellement qu’une seule fois (version 3.4.0 minimum) : ensuite les mises à jour arrivent toutes seules à l’ouverture du logiciel."
@@ -182,7 +182,7 @@ window.MILES_KB = {
         "Prérequis : valider d’abord ab8 sur la box physique (provisionnement, services, Companion, jeton box) ; si ab8 est stable, elle sert de base de départ.",
         "Contenu prévu : corrections importantes et nouvelles fonctionnalités du projet MILES (à cadrer ensemble avant construction), puis construction d’une ISO et d’un bundle OTA signé.",
         "Diffusion : ISO Miles Update 1.0 pour les installations/flashs manuels, et bundle OTA .raucb pour la mise à jour en ligne des box déjà installées (via approbation à deux).",
-        "Ne pas confondre les numéros : l’application Windows Miles Updates est en v3.4.0 ; le système de la box est en 1.1.0 (ab8) et passera à Miles Update 1.0."
+        "Ne pas confondre les numéros : l’application Windows Miles Updates est en v3.4.2 ; le système de la box est en 1.1.0 (ab8) et passera à Miles Update 1.0."
       ],
       note: "Miles Update 1.0 ne doit pas être construit avant d’avoir cadré et validé les corrections/ajouts à intégrer.",
       related: ["vue-ensemble", "flash-ab8", "maj-box-en-ligne", "maj-logiciel-collegues"]
@@ -197,7 +197,7 @@ window.MILES_KB = {
         "Pendant l’envoi, la barre passe par « Assemblage et vérification SHA-256 sur GitHub… » (84–90 %) : c’est normal, les parties sont concaténées et vérifiées dans le dépôt privé avant de lancer la demande d’approbation.",
         "Une ancienne demande en attente (ex. ab7) peut bloquer une nouvelle demande si les workflows partagent le même groupe de concurrence : c’était le cas avant le correctif. Les workflows utilisent maintenant un groupe unique par fichier ; on peut annuler une vieille exécution en attente depuis GitHub.",
         "Vérifier l’état du workflow : https://github.com/Miles-corp/Milescorp/actions — l’exécution doit être en waiting avec l’environnement ota-production et une revue en attente.",
-        "Côté collègue : ouvrir la dernière version de Miles Updates (3.4.0+), vérifier Réglages (jeton du compte IopjklAd, Actions: Read and write sur Milescorp), puis Approbations > Actualiser.",
+        "Côté collègue : ouvrir la dernière version de Miles Updates (3.4.2+), vérifier Réglages (compte GitHub affiché IopjklAd, « dépôt privé OK »), puis Approbations > Actualiser. Depuis la v3.4.1, la demande en attente s’affiche même en lecture seule avec le badge « Téléchargement seul » et le bouton Télécharger reste actif ; l’onglet Mise à jour installe directement les versions suivantes.",
         "Si la demande reste invisible, approuver directement sur GitHub : ouvrir l’exécution en attente puis Review deployments > ota-production > Approve and deploy.",
         "Ne pas renvoyer l’ISO inutilement : vérifier d’abord la release privée isos et l’état de l’exécution."
       ],

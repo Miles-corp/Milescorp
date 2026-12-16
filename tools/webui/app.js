@@ -45,6 +45,10 @@
         title: 'Suivi des demandes',
         subtitle: 'Progression de l’envoi, de l’approbation et de l’installation sur la box.',
       },
+      maj: {
+        title: 'Mise à jour du logiciel',
+        subtitle: 'Installez la dernière version de Miles Updates directement depuis le logiciel.',
+      },
       settings: {
         title: 'Réglages',
         subtitle: 'Compte GitHub, stockage privé et sécurité locale du jeton.',
@@ -75,6 +79,7 @@
       { key: 'publish', label: 'Publier', icon: 'upload' },
       { key: 'approvals', label: 'Approbations', icon: 'check', badge: true },
       { key: 'suivi', label: 'Suivi', icon: 'clock' },
+      { key: 'maj', label: 'Mise à jour', icon: 'refresh' },
       { key: 'settings', label: 'Réglages', icon: 'sliders' },
       { key: 'journal', label: 'Journal', icon: 'log' },
     ],
@@ -92,6 +97,8 @@
     hasToken: false,
     tokenSaved: false,
     repo: '',
+    tokenInfo: null,
+    tokenCheckBusy: false,
     pending: [],
     selectedRunId: null,
     decisionBusy: false,
@@ -122,7 +129,7 @@
     downloadRunId: null,
     downloadResult: null,
     downloadInfo: '',
-    appVersion: '3.4.0',
+    appVersion: '3.4.2',
     appUpdate: null,
     appUpdateBusy: false,
     appUpdateStatus: '',
@@ -143,6 +150,7 @@
     let saved = params.get('token') !== '0';
     const now = () => new Date().toLocaleTimeString('fr-FR', { hour12: false });
     const push = (ev) => queue.push(ev);
+    const canApprovePreview = params.get('cannot') !== '1';
     const samples = [
       {
         run_id: 2147483001,
@@ -153,6 +161,9 @@
         title: 'Demande de mise à jour ISO',
         created_at: '2026-12-16T09:42:10Z',
         created_text: '16/12/2026 10:42',
+        can_approve: canApprovePreview,
+        reviewers: ['DripMind', 'IopjklAd'],
+        actor: 'DripMind',
       },
       {
         run_id: 2147482944,
@@ -163,6 +174,9 @@
         title: 'Bundle OTA 1.1.1',
         created_at: '2026-12-15T09:12:00Z',
         created_text: '15/12/2026 10:12',
+        can_approve: canApprovePreview,
+        reviewers: ['DripMind', 'IopjklAd'],
+        actor: 'DripMind',
       },
     ];
     let firstRefresh = true;
@@ -312,8 +326,32 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.4.0',
+          version: '3.4.2',
         };
+      },
+      async check_token() {
+        setTimeout(() => {
+          if (!saved) {
+            push({ type: 'token_info', ok: false, has_token: false, login: '', error: 'Aucun jeton enregistré.' });
+            return;
+          }
+          push({
+            type: 'token_info',
+            ok: true,
+            has_token: true,
+            login: params.get('account') || (canApprovePreview ? 'IopjklAd' : 'DripMind'),
+            public_access: true,
+            private_access: params.get('no_private') !== '1',
+            private_read: params.get('no_private') !== '1',
+            iso_release_ok: params.get('no_private') !== '1',
+            bundle_release_ok: params.get('no_private') !== '1',
+            error: '',
+          });
+        }, 120);
+        return { ok: true };
+      },
+      async open_external_url(url) {
+        return { ok: true, url };
       },
       async poll() {
         return queue.splice(0);
@@ -469,7 +507,7 @@
             status: 'waiting',
             created_at: item.created_at,
             created_text: item.created_text,
-            html_url: '',
+            html_url: 'https://github.com/Miles-corp/Milescorp/actions/runs/' + runId,
             asset_id: isIso ? 482026009 : 482026010,
             asset_name: isIso ? 'miles-debian13-autoinstall-20261216-ab8.iso' : 'miles-ab-1.1.1.raucb',
             size: isIso ? 872742912 : 937366757,
@@ -548,7 +586,7 @@
             push({
               type: 'app_update',
               available: true,
-              current: '3.4.0',
+              current: '3.4.2',
               latest: '3.5.0',
               notes: 'Correctifs et améliorations du suivi et des approbations.',
               size: 4123456,
@@ -557,7 +595,7 @@
               sha256: 'a'.repeat(64),
             });
           } else {
-            push({ type: 'app_update', available: false, current: '3.4.0', latest: '3.4.0', notes: '', size: 0, size_text: '', url: '', sha256: '' });
+            push({ type: 'app_update', available: false, current: '3.4.2', latest: '3.4.2', notes: '', size: 0, size_text: '', url: '', sha256: '' });
           }
         }, 220);
         return { ok: true };
@@ -757,6 +795,13 @@
       const label = document.createElement('span');
       label.textContent = item.label;
       btn.append(label);
+      if (item.key === 'maj') {
+        const majBadge = document.createElement('span');
+        majBadge.className = 'nav-badge maj hidden';
+        majBadge.id = 'nav-maj-badge';
+        majBadge.textContent = 'MAJ';
+        btn.append(majBadge);
+      }
       if (item.badge) {
         const badge = document.createElement('span');
         badge.className = 'nav-badge hidden';
@@ -777,6 +822,8 @@
         navBadgeEl.classList.add('hidden');
       }
     }
+    const majBadge = document.getElementById('nav-maj-badge');
+    if (majBadge) majBadge.classList.toggle('hidden', !(state.appUpdate && state.appUpdate.available));
   }
 
   function applyMode(mode) {
@@ -828,6 +875,10 @@
     if (key === 'suivi') {
       renderTracking();
     }
+    if (key === 'maj') {
+      renderAppUpdateUI();
+      if (!state.appUpdateBusy) onCheckAppUpdate();
+    }
     if (prevView === 'suivi' && key !== 'suivi' && !state.hasActiveTracking) {
       // Rien à suivre : l'onglet Suivi se masque en quittant sa vue.
       state.forceSuiviTab = false;
@@ -839,11 +890,13 @@
     const card = $('#connection-card');
     if (!card) return;
     card.classList.remove('ok', 'warn', 'off');
+    const info = state.mode === 'updates' && state.tokenInfo && state.tokenInfo.ok ? state.tokenInfo : null;
     if (state.hasToken) {
       card.classList.add('ok');
       $('#conn-title').textContent = 'Connecté';
+      const login = info && info.login ? ` · ${info.login}` : '';
       $('#conn-sub').textContent =
-        state.mode === 'iso' ? state.repo.split('/').pop() || state.repo || 'Dépôt privé' : 'Jeton GitHub actif';
+        state.mode === 'iso' ? state.repo.split('/').pop() || state.repo || 'Dépôt privé' : 'Jeton GitHub actif' + login;
     } else {
       card.classList.add('warn');
       $('#conn-title').textContent = 'Jeton requis';
@@ -852,7 +905,19 @@
     const feedbackSelector = state.mode === 'iso' ? '#iso-settings-feedback' : '#updates-token-feedback';
     const feedback = $(feedbackSelector);
     if (feedback) {
-      if (state.tokenSaved) {
+      if (state.mode === 'updates' && state.tokenInfo) {
+        if (state.tokenInfo.has_token === false) {
+          feedback.textContent = 'Aucun jeton enregistré.';
+          feedback.className = 'feedback';
+        } else if (state.tokenInfo.ok) {
+          const okPrivate = !!(state.tokenInfo.private_access && state.tokenInfo.private_read && state.tokenInfo.iso_release_ok);
+          feedback.textContent = `Connecté : ${state.tokenInfo.login} — ` + (okPrivate ? 'dépôt privé et releases accessibles.' : 'accès au dépôt privé incomplet (vérifiez le jeton).');
+          feedback.className = 'feedback ' + (okPrivate ? 'ok' : 'error');
+        } else {
+          feedback.textContent = 'Jeton invalide : ' + (state.tokenInfo.error || 'vérification impossible');
+          feedback.className = 'feedback error';
+        }
+      } else if (state.tokenSaved) {
         feedback.textContent = 'Jeton enregistré localement (DPAPI).';
         feedback.className = 'feedback ok';
       } else {
@@ -860,6 +925,70 @@
         feedback.className = 'feedback';
       }
     }
+    const tokenAccount = $('#token-account');
+    if (tokenAccount && state.mode === 'updates') {
+      if (!state.hasToken) tokenAccount.textContent = 'Compte GitHub : aucun jeton enregistré.';
+      else if (state.tokenInfo && state.tokenInfo.ok) {
+        tokenAccount.textContent =
+          `Compte GitHub : ${state.tokenInfo.login}` +
+          (state.tokenInfo.private_access && state.tokenInfo.private_read && state.tokenInfo.iso_release_ok
+            ? ' · dépôt privé OK'
+            : ' · accès dépôt privé incomplet');
+      } else if (state.tokenInfo && state.tokenInfo.error) {
+        tokenAccount.textContent = 'Compte GitHub : ' + state.tokenInfo.error;
+      } else {
+        tokenAccount.textContent = 'Compte GitHub : vérification…';
+      }
+    }
+  }
+
+  function selectedPendingItem() {
+    if (state.selectedRunId === null) return null;
+    return state.pending.find((item) => item.run_id === state.selectedRunId) || null;
+  }
+
+  function updateApproveNote(item) {
+    const note = $('#approval-approve-note');
+    if (!note) return;
+    if (!item) {
+      note.hidden = true;
+      note.textContent = '';
+      return;
+    }
+    if (item.can_approve === false) {
+      const reviewers = Array.isArray(item.reviewers) && item.reviewers.length ? item.reviewers.join(' ou ') : 'l’autre fondateur';
+      const login = state.tokenInfo && state.tokenInfo.login ? ` (connecté : ${state.tokenInfo.login})` : '';
+      note.hidden = false;
+      note.textContent = `Approbation réservée à ${reviewers}${login}. Le fichier reste téléchargeable ci-dessous ; vous pouvez aussi ouvrir la demande sur GitHub.`;
+    } else {
+      note.hidden = true;
+      note.textContent = '';
+    }
+  }
+
+  function applyTokenInfo(ev) {
+    if (state.mode !== 'updates') return;
+    state.tokenInfo = ev || null;
+    const accountEl = $('#approvals-account');
+    if (accountEl) {
+      if (ev && ev.has_token === false) {
+        accountEl.textContent = 'Compte GitHub : aucun jeton enregistré.';
+      } else if (ev && ev.login) {
+        const bits = [`Compte GitHub : ${ev.login}`];
+        if (ev.ok === false) bits.push('vérification impossible');
+        else if (!(ev.private_access && ev.private_read && ev.iso_release_ok)) bits.push('accès dépôt privé incomplet');
+        else bits.push('dépôt privé OK');
+        accountEl.textContent = bits.join(' · ');
+      } else if (ev && ev.error) {
+        accountEl.textContent = 'Compte GitHub : ' + ev.error;
+      } else {
+        accountEl.textContent = 'Compte GitHub : vérification…';
+      }
+    }
+    updateConnection();
+    const selected = selectedPendingItem();
+    updateApproveNote(selected);
+    if (state.selectedRunId === null) renderApprovals();
   }
 
   function setStatusText(elementId, text, tone = '') {
@@ -1120,19 +1249,25 @@
   }
 
   function updateDecisionButtons() {
-    const hasSel = state.selectedRunId !== null && state.pending.some((i) => i.run_id === state.selectedRunId);
+    const selected = selectedPendingItem();
+    const hasSel = !!selected;
+    const canApprove = !!(selected && selected.can_approve !== false);
     const label = $('#selected-label');
     if (label) {
-      label.textContent = hasSel
-        ? `Exécution #${state.selectedRunId} sélectionnée`
-        : 'Aucune publication sélectionnée';
-      label.classList.toggle('muted', !hasSel);
+      if (!hasSel) label.textContent = 'Aucune publication sélectionnée';
+      else if (canApprove) label.textContent = `Exécution #${selected.run_id} sélectionnée`;
+      else {
+        const reviewers = Array.isArray(selected.reviewers) && selected.reviewers.length ? selected.reviewers.join(' ou ') : 'l’autre fondateur';
+        label.textContent = `Exécution #${selected.run_id} — approbation réservée à ${reviewers} · téléchargement possible`;
+      }
+      label.classList.toggle('muted', !hasSel || !canApprove);
     }
-    const disabled = !hasSel || state.decisionBusy;
+    const disabled = !hasSel || state.decisionBusy || !canApprove;
     const approve = $('#approve-btn');
     const refuse = $('#refuse-btn');
     if (approve) approve.disabled = disabled;
     if (refuse) refuse.disabled = disabled;
+    updateApproveNote(selected);
     updateApprovalDownloadButtons();
   }
 
@@ -1157,6 +1292,8 @@
   function renderApprovalDetailsPlaceholder(text, tone = '') {
     const card = $('#approval-details-card');
     if (card) card.hidden = false;
+    const ghBtn = $('#approval-github-btn');
+    if (ghBtn) ghBtn.hidden = true;
     const grid = $('#approval-details');
     if (!grid) return;
     grid.innerHTML = '';
@@ -1205,6 +1342,9 @@
       row.append(lab, val);
       grid.append(row);
     }
+    const ghBtn = $('#approval-github-btn');
+    if (ghBtn) ghBtn.hidden = !details.html_url;
+    updateApproveNote(selectedPendingItem());
     updateApprovalDownloadButtons();
   }
 
@@ -1238,6 +1378,13 @@
     state.downloadInfo = '';
     const card = $('#approval-details-card');
     if (card) card.hidden = true;
+    const ghBtn = $('#approval-github-btn');
+    if (ghBtn) ghBtn.hidden = true;
+    const note = $('#approval-approve-note');
+    if (note) {
+      note.hidden = true;
+      note.textContent = '';
+    }
     const wrap = $('#approval-download-progress-wrap');
     if (wrap) wrap.hidden = true;
     const info = $('#approval-download-info');
@@ -1352,6 +1499,21 @@
     }
   }
 
+  async function onOpenRequestOnGitHub() {
+    const url = state.approvalDetails && state.approvalDetails.html_url;
+    if (!url) return;
+    try {
+      if (state.api && state.api.open_external_url) {
+        const res = await state.api.open_external_url(url);
+        if (res && res.ok === false && res.error) showToast('warn', 'Ouverture impossible', res.error);
+      } else {
+        window.open(url, '_blank', 'noopener');
+      }
+    } catch (_err) {
+      showToast('error', 'Ouverture impossible', 'Impossible d’ouvrir le navigateur.');
+    }
+  }
+
   function renderApprovals() {
     const list = $('#approvals-list');
     if (!list) return;
@@ -1360,7 +1522,12 @@
     if (!state.pending.length) {
       const empty = document.createElement('div');
       empty.className = 'empty-state';
-      empty.innerHTML = `<div class="empty-orb">${iconSvg('check')}</div><strong>Tout est à jour</strong><span>Aucune mise à jour n’attend votre approbation.</span>`;
+      empty.innerHTML = `<div class="empty-orb">${iconSvg('check')}</div><strong>Tout est à jour</strong><span></span>`;
+      const emptyText = empty.querySelector('span');
+      if (emptyText) {
+        const login = state.tokenInfo && state.tokenInfo.login ? ` pour le compte ${state.tokenInfo.login}` : '';
+        emptyText.textContent = `Aucune mise à jour n’attend votre approbation${login}.`;
+      }
       list.append(empty);
       state.selectedRunId = null;
       resetApprovalSelectionState();
@@ -1389,14 +1556,26 @@
       const date = document.createElement('span');
       date.className = 'row-date';
       date.textContent = item.created_text || '';
-      top.append(runId, kindChip, env, date);
+      top.append(runId, kindChip, env);
+      if (item.can_approve === false) {
+        const readOnlyChip = document.createElement('span');
+        readOnlyChip.className = 'chip gold';
+        readOnlyChip.textContent = 'Téléchargement seul';
+        top.append(readOnlyChip);
+      }
+      top.append(date);
 
       const title = document.createElement('div');
       title.className = 'row-title';
       title.textContent = item.title || `Exécution ${item.run_id}`;
       const sub = document.createElement('div');
       sub.className = 'row-sub';
-      sub.textContent = 'En attente de votre approbation ou de votre refus.';
+      if (item.can_approve === false) {
+        const reviewers = Array.isArray(item.reviewers) && item.reviewers.length ? item.reviewers.join(' ou ') : 'un autre compte';
+        sub.textContent = `En attente d’approbation par ${reviewers} — fichier téléchargeable dès maintenant.`;
+      } else {
+        sub.textContent = 'En attente de votre approbation ou de votre refus.';
+      }
       row.append(top, title, sub);
       row.addEventListener('click', () => {
         if (state.selectedRunId === item.run_id) return;
@@ -1711,6 +1890,10 @@
   function renderAppUpdateUI() {
     const versionEl = $('#app-version');
     if (versionEl) versionEl.textContent = `v${state.appVersion}`;
+    const chipEl = $('#app-update-chip');
+    if (chipEl) chipEl.textContent = `v${state.appVersion}`;
+    const majBadge = document.getElementById('nav-maj-badge');
+    if (majBadge) majBadge.classList.toggle('hidden', !(state.appUpdate && state.appUpdate.available));
     const statusEl = $('#app-update-status');
     const installBtn = $('#app-update-install-btn');
     const checkBtn = $('#app-update-check-btn');
@@ -1722,8 +1905,8 @@
         statusEl.textContent = state.appUpdateStatus;
       } else if (update) {
         statusEl.textContent = update.available
-          ? `Mise à jour disponible : v${update.latest}`
-          : 'Le logiciel est à jour.';
+          ? `Mise à jour disponible : v${update.latest} (installée : v${state.appVersion})`
+          : `Le logiciel est à jour (v${state.appVersion}).`;
       } else {
         statusEl.textContent = 'Vérification non effectuée.';
       }
@@ -2187,6 +2370,9 @@
         if (syncText) syncText.textContent = 'Actualisation indisponible — nouvelle tentative dans 15 s';
         break;
       }
+      case 'token_info':
+        applyTokenInfo(ev);
+        break;
       case 'decision_busy':
         state.decisionBusy = !!ev.busy;
         updateDecisionButtons();
@@ -2271,7 +2457,7 @@
           showToast(
             'info',
             'Mise à jour disponible',
-            `Miles Updates v${ev.latest} est prête à être installée depuis Réglages.`
+            `Miles Updates v${ev.latest} est prête : ouvrez l’onglet Mise à jour pour l’installer.`
           );
         }
         renderAppUpdateUI();
@@ -2411,6 +2597,7 @@
         state.hasToken = !!res.has_token;
         state.tokenSaved = !!res.token_saved;
         updateConnection();
+        if (state.api && state.api.check_token) state.api.check_token().catch(() => {});
         if (state.hasToken) {
           ensureRefreshLoop();
           switchView('publish', true);
@@ -2635,6 +2822,8 @@
       if (approvalOpenFolderBtn) approvalOpenFolderBtn.addEventListener('click', onOpenApprovalFolder);
       const approvalCancelDownloadBtn = $('#approval-cancel-download-btn');
       if (approvalCancelDownloadBtn) approvalCancelDownloadBtn.addEventListener('click', onCancelApprovalDownload);
+      const approvalGithubBtn = $('#approval-github-btn');
+      if (approvalGithubBtn) approvalGithubBtn.addEventListener('click', onOpenRequestOnGitHub);
       const saveTokenBtn = $('#updates-save-token-btn');
       if (saveTokenBtn) saveTokenBtn.addEventListener('click', onSaveToken);
       const tokenInput = $('#updates-token-input');
@@ -2776,9 +2965,11 @@
     if (state.mode === 'updates') {
       if (state.hasToken) {
         ensureRefreshLoop();
+        if (state.api && state.api.check_token) state.api.check_token().catch(() => {});
       } else {
         const syncText = $('#approvals-sync');
         if (syncText) syncText.textContent = 'Enregistrez un jeton dans Réglages pour actualiser les approbations.';
+        applyTokenInfo({ ok: false, has_token: false, login: '', error: 'Aucun jeton enregistré.' });
       }
     }
 

@@ -24,6 +24,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import webbrowser
 import zipfile
 from pathlib import Path
 from typing import Any, Optional
@@ -38,7 +39,7 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.4.0"
+APP_VERSION = "3.4.2"
 APP_UPDATE_MANIFEST_URL = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
 )
@@ -174,6 +175,8 @@ class UpdatesWebApi(_WebApiBase):
         self._download_cancel: Optional[threading.Event] = None
         self._downloads: dict[int, dict[str, Any]] = {}
         self._update_busy = False
+        self._token_info: dict[str, Any] = {}
+        self._token_check_inflight = False
 
     # -- Jeton / configuration ---------------------------------------------
 
@@ -225,6 +228,57 @@ class UpdatesWebApi(_WebApiBase):
             ),
             "version": APP_VERSION,
         }
+
+    def check_token(self) -> dict[str, Any]:
+        """Vérifie en arrière-plan le compte GitHub et les accès (événement token_info)."""
+        token = self._token()
+        if not token:
+            self._token_info = {}
+            self._emit("token_info", ok=False, has_token=False, login="", error="Aucun jeton enregistré.")
+            return {"ok": False, "reason": "no_token"}
+        if self._token_check_inflight:
+            return {"ok": True, "skipped": True}
+        self._token_check_inflight = True
+
+        def worker() -> None:
+            try:
+                diag = updates_mod.token_diagnostics(token)
+            except Exception as exc:  # noqa: BLE001
+                diag = {
+                    "ok": False,
+                    "login": "",
+                    "public_access": False,
+                    "private_access": False,
+                    "private_read": False,
+                    "iso_release_ok": False,
+                    "bundle_release_ok": False,
+                    "error": str(exc)[:160],
+                }
+            finally:
+                self._token_check_inflight = False
+            payload = dict(diag)
+            payload["has_token"] = True
+            self._token_info = payload
+            self._emit("token_info", **payload)
+            if not payload.get("ok"):
+                self._log(
+                    "Vérification du jeton impossible : " + str(payload.get("error") or "erreur inconnue"),
+                    "warn",
+                )
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+    def open_external_url(self, url: Any) -> dict[str, Any]:
+        """Ouvre une page GitHub du dépôt dans le navigateur par défaut."""
+        text = str(url or "").strip()
+        if not text.startswith("https://github.com/Miles-corp/"):
+            return {"ok": False, "error": "URL non autorisée."}
+        try:
+            webbrowser.open(text)
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)[:120]}
 
     def _box_token(self) -> str:
         encrypted = str(self._config.get("box_token_enc") or "")
@@ -316,6 +370,8 @@ class UpdatesWebApi(_WebApiBase):
             updates_mod.save_config(self._config)
             self._first_refresh = True
             self._known_runs = set()
+            self._token_info = {}
+            self._details_cache.clear()
             self._log("Réglages enregistrés : jeton chiffré localement (DPAPI).", "success")
             self._toast("success", "Jeton enregistré", "Chiffré localement avec DPAPI Windows.")
             return {"ok": True, "saved": True, "has_token": True, "token_saved": True}
@@ -1566,7 +1622,15 @@ class UpdatesWebApi(_WebApiBase):
                     f"$targetPid = {os.getpid()}\n"
                     "try { Wait-Process -Id $targetPid -Timeout 45 -ErrorAction SilentlyContinue } catch {}\n"
                     "Start-Sleep -Milliseconds 700\n"
-                    f"Copy-Item -Path (Join-Path {psq(staging_str)} '*') -Destination {psq(dest)} -Recurse -Force\n"
+                    "$copied = $false\n"
+                    "for ($i = 0; $i -lt 15; $i++) {\n"
+                    "  try {\n"
+                    f"    Copy-Item -Path (Join-Path {psq(staging_str)} '*') -Destination {psq(dest)} -Recurse -Force\n"
+                    "    $copied = $true\n"
+                    "    break\n"
+                    "  } catch { Start-Sleep -Milliseconds 400 }\n"
+                    "}\n"
+                    "if (-not $copied) { exit 1 }\n"
                     f"Start-Process -FilePath {psq(python_exe)} -ArgumentList {psq('\"' + launch_script + '\"')} -WorkingDirectory {psq(dest)}\n",
                     encoding="utf-8-sig",
                 )
@@ -1644,6 +1708,9 @@ class UpdatesWebApi(_WebApiBase):
                         "kind": "iso" if workflow == updates_mod.ISO_WORKFLOW_FILE else "bundle",
                         "created_at": str(item.get("created_at") or ""),
                         "created_text": self._format_date(str(item.get("created_at") or "")),
+                        "can_approve": bool(item.get("can_approve", True)),
+                        "reviewers": [str(r) for r in (item.get("reviewers") or []) if str(r)],
+                        "actor": str(item.get("actor") or ""),
                     }
                 )
             self._emit(
@@ -1653,6 +1720,7 @@ class UpdatesWebApi(_WebApiBase):
                 first=first,
                 new_ids=sorted(new_ids),
                 synced_at=time.strftime("%H:%M:%S"),
+                account=str(self._token_info.get("login") or ""),
             )
             if first and formatted:
                 self._toast(
@@ -1689,6 +1757,12 @@ class UpdatesWebApi(_WebApiBase):
         if item is None:
             self._log("Sélectionne une demande en attente.", "warn")
             return {"ok": False}
+        if item.get("can_approve") is False:
+            reviewers = ", ".join(str(r) for r in (item.get("reviewers") or []) if str(r)) or "l’autre fondateur"
+            message = f"Ce compte GitHub ne peut pas approuver cette demande (compte reviewer requis : {reviewers})."
+            self._log(message, "warn")
+            self._toast("warn", "Approbation réservée", message)
+            return {"ok": False, "error": message}
         if self._deciding:
             return {"ok": False}
         decision = bool(approve)

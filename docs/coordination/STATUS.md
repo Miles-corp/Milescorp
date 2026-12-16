@@ -606,3 +606,30 @@ Aucun blocage à ce jour.
 - **Guide** : dossier `guide/` cree (`index.html`, `styles.css`, `app.js`, `knowledge.js`, `README.md`) : 14 fiches (vue d'ensemble, installation/jeton, MAJ logiciel des collegues, publier ISO, publier bundle OTA, approuver/telecharger/sandbox, suivi/Ranger, SSH box et `/etc/miles-ab-update/github.token`, MAJ box en ligne, ab8, Miles Update 1.0, depannage 89 %, depannage installateur/video, jetons, intro video). Assistant local a barre de chat (recherche lexicale + synonymes + intentions, 100 % hors ligne), verifie par Playwright sur 8 questions cles + `tests/test_guide.py`.
 - **Renommage** : prochaine version systeme = **Miles Update 1.0** (ex-ab9) ; ab8 conservee si stable. A cadrer avant construction.
 - **Recherche intro** : `docs/design/INTRO_REALISTE_RECHERCHE.md` contient l'analyse des photos/boite, la synthese sound design et la synthese stabilite WebView2 ; la recherche rendu photorealiste Blender est encore en attente avant entrainement/creation de la video.
+
+
+## ISO ab8 chez le collegue : demandes visibles en lecture seule, compte GitHub affiche et v3.4.1 - 2026-12-16 (Agent A)
+
+- **Diagnostic verifie** : l'ISO `miles-debian13-autoinstall-20261216-ab8.iso` (872 742 912 o, SHA-256 `dae33cd2a3aad1129a11b5e5b818b4a720272cdc1249e252b1600d247d0fdfca`) est bien dans la release privee `isos` et telechargeable (test HTTP Range 206 OK) ; `IopjklAd` a acces admin aux deux depots et est reviewer `ota-production`. Le run #49882451822 est toujours `waiting` (acteur `DripMind`, auto-approbation interdite) donc `iso-latest.json` n'est pas encore publie.
+- **Cause cote application** : `pending_approvals` ne gardait que les runs ou `current_user_can_approve` etait vrai et le compte GitHub du jeton n'etait jamais affiche ; si le compte connecte n'est pas le reviewer attendu (ou jeton different), la demande restait invisible et aucun fichier n'etait telechargeable. Les erreurs de `pending_deployments` etaient ignorees silencieusement.
+- **Correctif v3.4.1** :
+  - `pending_approvals` liste toutes les demandes `waiting` avec `can_approve`, `reviewers` et `actor` ; une demande non approuvable s'affiche avec le badge **Telechargement seul**, les boutons **Telecharger et verifier** / **Telecharger en sandbox** restent actifs, les boutons Approuver/Refuser sont desactives et `decide` refuse cote serveur.
+  - `token_diagnostics` verifie `/user`, l'acces a `Milescorp` et `miles-iso-private` et la lecture des releases `isos`/`bundles` ; le compte GitHub et l'etat des acces s'affichent dans Reglages et Approbations.
+  - Bouton **Ouvrir sur GitHub** dans les details de la demande (`open_external_url`, restreint a `https://github.com/Miles-corp/`).
+  - Erreurs `pending_deployments` (403, etc.) desormais signalees au lieu d'une liste vide.
+- **Publication** : `MilesUpdatesApp.zip` 364 902 o (SHA-256 `890579723d8669a1b65a006e13452913d1b354e331ba9eff61f20c1908b56d18`) et `miles-updates-app.json` version **3.4.1** publies dans la release publique `updates` ; paquet Bureau `Miles Updates a donner.zip` reconstruit ; guide mis a jour.
+- **Controles** : 83 tests OK (`test_guide`, `test_miles_tracking`, `test_miles_web_apps`, `test_miles_updates`, `test_miles_iso_drop`, `test_miles_ui`, `test_ab_controller`, `test_miles_fast_upload`) ; verification API reelle avec le jeton DripMind (demande #49882451822 visible en `can_approve=false`, details ab8 OK, `token_info` DripMind OK) ; apercu Playwright en mode lecture seule verifie (0 erreur JS, telechargement demarre).
+- **Reste** : le collegue doit passer en v3.4.1 (mise a jour automatique depuis Reglages s'il a deja 3.4.0, sinon nouveau zip), telecharger l'ISO depuis la demande visible (ou le lien direct GitHub) puis approuver le run #49882451822 pour publier `iso-latest.json`.
+
+
+## Onglet « Mise a jour » dans Miles Updates et publication v3.4.2 - 2026-12-16 (Agent A)
+
+- **Objectif** : ne plus renvoyer le zip a chaque version ; le collegue met a jour le logiciel directement depuis l'application.
+- **Implementation** :
+  - nouvel onglet **Mise a jour** dans la navigation (icone refresh, badge **MAJ** quand une version plus recente est publiee) avec carte version installee / statut / notes de version / barre de progression / bouton **Installer la version X** et bouton **Verifier les mises a jour** ;
+  - verification automatique au demarrage (manifeste public `updates/miles-updates-app.json`, sans jeton) et a chaque ouverture de l'onglet ; toast « Mise a jour disponible » orientant vers l'onglet ;
+  - ancienne carte Reglages deplacee dans l'onglet dedie ; script PowerShell de remplacement fiabilise (15 tentatives de copie puis relance automatique de `miles_updates_console.py`) ; jetons et suivi local conserves ;
+  - version `APP_VERSION = 3.4.2` ; guide mis a jour.
+- **Controles** : 83 tests OK ; `node --check` OK ; apercu Playwright `?preview=updates&update=1` verifie (badge MAJ, onglet, statut, notes, clic Installer -> progression, 0 erreur JS) ; verification du zip (version 3.4.2 et onglet `maj` presents).
+- **Publication** : `MilesUpdatesApp.zip` 365 763 o (SHA-256 `4e7cae04120ffdb8fc18524fbfd78e0276c9e5b997ee61505b707309893a3e00`) et `miles-updates-app.json` version **3.4.2** publies dans la release publique `updates` ; paquet Bureau `Miles Updates a donner.zip` reconstruit.
+- **Reste** : le collegue doit installer une derniere fois le paquet 3.4.2 (ou utiliser l'auto-update depuis 3.4.0/3.4.1) ; ensuite les versions suivantes s'installent directement depuis l'onglet Mise a jour. Il doit aussi telecharger l'ISO ab8 depuis la demande visible et approuver le run #49882451822.
