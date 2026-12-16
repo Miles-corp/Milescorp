@@ -546,13 +546,15 @@ class IsoDropApp:
         tk.Label(
             head, text="Image ISO MILES", bg=BG_CARD, fg=TEXT, font=theme.font("card")
         ).grid(row=0, column=0, sticky="w")
-        tk.Label(
+        iso_head_sub = tk.Label(
             head,
             text="Fichier .iso MILES avec preseed, payload et installation A/B",
             bg=BG_CARD,
             fg=TEXT_MUTED,
             font=theme.font("small"),
-        ).grid(row=1, column=0, sticky="w", pady=(2, 0))
+        )
+        iso_head_sub.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+        autowrap(iso_head_sub)
         make_chip(head, theme, "Dépôt privé", fg=ACCENT).grid(row=0, column=1, sticky="e")
 
         self.dropzone = DropZone(

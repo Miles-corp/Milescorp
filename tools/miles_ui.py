@@ -1515,6 +1515,7 @@ class MilesShell:
         toast = Toast(self.root, self.theme, title, message, kind, self._dismiss_toast)
         self._toasts.append(toast)
         self._place_toast(toast, animate_in=True)
+        toast._dismiss_job = toast.after(4500, lambda t=toast: self._dismiss_toast(t))
 
     def _toast_y(self, toast: Toast) -> int:
         return 18 + self._toasts.index(toast) * (Toast.HEIGHT + 10)
@@ -1541,6 +1542,13 @@ class MilesShell:
     def _dismiss_toast(self, toast: Toast, animate: bool = True) -> None:
         if toast not in self._toasts:
             return
+        job = getattr(toast, "_dismiss_job", None)
+        if job is not None:
+            try:
+                toast.after_cancel(job)
+            except Exception:  # noqa: BLE001
+                pass
+            toast._dismiss_job = None
         index = self._toasts.index(toast)
         self._toasts.pop(index)
         self._reflow_toasts()

@@ -408,13 +408,15 @@ class ConsoleApp:
         tk.Label(
             head, text="Bundle RAUC signé", bg=BG_CARD, fg=TEXT, font=theme.font("card")
         ).grid(row=0, column=0, sticky="w")
-        tk.Label(
+        head_sub = tk.Label(
             head,
-            text="Fichier .raucb signé — pour proposer une mise à jour uniquement.",
+            text="Fichier .raucb — uniquement pour proposer une mise à jour.",
             bg=BG_CARD,
             fg=TEXT_MUTED,
             font=theme.font("small"),
-        ).grid(row=1, column=0, sticky="w", pady=(2, 0))
+        )
+        head_sub.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(2, 0))
+        autowrap(head_sub)
         make_chip(head, theme, "Stockage privé", fg=ACCENT).grid(row=0, column=1, sticky="e")
 
         self.dropzone = DropZone(
