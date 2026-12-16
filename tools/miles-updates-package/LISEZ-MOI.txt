@@ -42,10 +42,9 @@ configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
    - Copier le jeton (il ne sera plus affiche).
 
 4. UTILISER
-   Ouvrir « Miles Updates » sur le Bureau. Une courte animation 3D d'ouverture
-   (environ 10 s) se joue a chaque lancement ; appuyer sur Echap ou cliquer
-   pour la passer. Au premier lancement, l'onglet « Reglages » s'ouvre :
-   coller le jeton dans « Nouveau jeton » puis « Enregistrer le jeton ».
+   Ouvrir « Miles Updates » sur le Bureau. Au premier lancement, l'onglet
+   « Reglages » s'ouvre : coller le jeton dans « Nouveau jeton » puis
+   « Enregistrer le jeton ».
 
    - PROPOSER UNE MISE A JOUR : onglet « Publier », glisser-deposer (ou
      cliquer pour choisir) une ISO (.iso) ou un bundle (.raucb). L'ISO est

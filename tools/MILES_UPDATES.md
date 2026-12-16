@@ -19,7 +19,12 @@ fluides, progression lissée, timeline d’étapes animée, toasts auto-masqués
 (4,6 s), badge d’approbations et boîte de confirmation accessible. La
 logique métier et les tests restent dans `miles_updates_console.py`.
 
-**Animation d’ouverture** : à chaque lancement, une vidéo 3D de 10 s
+**Animation d’ouverture (DÉSACTIVÉE temporairement dans l’application)** :
+la lecture vidéo WebView2 provoquait des plantages ; l’application démarre
+directement sur l’interface sans charger de vidéo. Les sources ci-dessous
+restent dans le dépôt pour la future version photoréaliste.
+
+Ancienne note : à chaque lancement, une vidéo 3D de 10 s
 (`tools/webui/media/miles-intro.mp4`, H.264 1920×1080 60 i/s + AAC) montre la
 boîte MILES dans un studio réaliste (sol brillant avec reflets, podium pierre
 et liseré laiton, plantes vernissées, claustra bois, faisceau lumineux doux et

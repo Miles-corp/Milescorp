@@ -1450,11 +1450,6 @@ def _register_drop_handler(window: Any, api: _WebApiBase) -> None:
 
 
 def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int = 790) -> bool:
-    # Autorise la lecture audio de l'animation d'intro (WebView2).
-    os.environ.setdefault(
-        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
-        "--autoplay-policy=no-user-gesture-required",
-    )
     import webview
 
     index = WEBUI_DIR / "index.html"
@@ -1467,7 +1462,7 @@ def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int 
         width=width,
         height=height,
         min_size=(1020, 700),
-        resizable=False,
+        resizable=True,
         frameless=True,
         easy_drag=True,
         background_color="#050912",

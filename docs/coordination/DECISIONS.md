@@ -662,3 +662,11 @@ tion et les règles de collaboration.
   2. **Installateur** : `install-miles-updates.ps1` encapsule tous les appels Python de vérification dans `Invoke-PythonQuiet` (EAP `Continue` local, redirection `*> $null`) pour ne plus transformer un traceback `ModuleNotFoundError` de `import webview` en `NativeCommandError` bloquant sous PowerShell 5.1. pywebview est tenté via pip puis repli Tkinter.
   3. **Flux ISO vs OTA** : l'approbation d'une ISO publie uniquement `iso-latest.json` ; elle ne flashe jamais la box automatiquement. L'ISO se flashe manuellement (Rufus DD). Seul un bundle `.raucb` approuvé est installé en ligne par une box déjà provisionnée disposant de son jeton lecture seule.
 - **Conséquences** : toute nouvelle version de l'application/installateur doit être redonnée au collègue sous forme du paquet `Miles Updates a donner.zip` mis à jour.
+
+
+## DEC-052 - Retrait temporaire de l'intro vidéo (stabilité) et recherche préalable
+
+- **Date** : 2026-12-16
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Décisions** : l'application ne charge plus aucune vidéo au lancement (WebView2 instable) ; le paquet fondateurs est reconstruit sans `webui/media` et avec une fenêtre redimensionnable normale. La future intro ne sera recréée qu'après une phase de recherche documentée (références photo de la boîte, rendu photoréaliste type caméra réelle, sound design) consignée dans `docs/design/INTRO_REALISTE_RECHERCHE.md`.
+- **Conséquences** : le logiciel est utilisable immédiatement par les deux fondateurs ; les sources Blender restent disponibles mais désactivées.

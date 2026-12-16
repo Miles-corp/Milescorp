@@ -24,11 +24,7 @@ New-Item -ItemType Directory -Path $webui -Force | Out-Null
 foreach ($name in @('index.html', 'styles.css', 'app.js')) {
     Copy-Item -LiteralPath (Join-Path $here "webui\$name") -Destination (Join-Path $webui $name)
 }
-$media = Join-Path $webui 'media'
-New-Item -ItemType Directory -Path $media -Force | Out-Null
-$introVideo = Join-Path $here 'webui\media\miles-intro.mp4'
-if (-not (Test-Path -LiteralPath $introVideo)) { throw "Vidéo d'intro manquante : $introVideo" }
-Copy-Item -LiteralPath $introVideo -Destination (Join-Path $media 'miles-intro.mp4')
+# Vidéo d'intro temporairement exclue du paquet (stabilité WebView2).
 $assets = Join-Path $dest 'assets'
 New-Item -ItemType Directory -Path $assets -Force | Out-Null
 foreach ($name in @('miles-logo.ico', 'miles-logo-256.png', 'miles-logo-128.png', 'miles-logo-64.png', 'miles-logo-48.png', 'miles-logo-32.png', 'miles-logo-24.png')) {

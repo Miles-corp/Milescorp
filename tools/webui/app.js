@@ -2130,97 +2130,6 @@
   // Animation d'ouverture (vidéo 3D, passable avec Échap ou un clic)
   // ---------------------------------------------------------------------
 
-  function startIntro() {
-    const overlay = $('#intro-overlay');
-    const video = $('#intro-video');
-    if (!overlay || !video) {
-      state.introDone = true;
-      return;
-    }
-    state.introDone = false;
-    document.body.classList.add('intro-active');
-    overlay.hidden = false;
-    const maxBtn = $('#win-max');
-    if (maxBtn) maxBtn.disabled = true;
-    let finished = false;
-    const timeouts = [];
-    const cleanup = () => {
-      document.removeEventListener('keydown', onKey, true);
-      video.removeEventListener('ended', onEnded);
-      video.removeEventListener('error', onError);
-      overlay.removeEventListener('click', onClick);
-      timeouts.forEach((id) => clearTimeout(id));
-    };
-    const finish = () => {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      state.introDone = true;
-      try {
-        if (state.api && state.api.intro_done) state.api.intro_done();
-      } catch (_e) {
-        /* ignore */
-      }
-      document.body.classList.remove('intro-active');
-      if (maxBtn) maxBtn.disabled = false;
-      overlay.classList.add('leaving');
-      setTimeout(() => {
-        overlay.hidden = true;
-        overlay.remove();
-      }, 460);
-    };
-    const onKey = (event) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        finish();
-      }
-    };
-    const onEnded = () => finish();
-    const onError = () => finish();
-    const onClick = () => finish();
-    video.addEventListener('ended', onEnded);
-    video.addEventListener('error', onError);
-    overlay.addEventListener('click', onClick);
-    document.addEventListener('keydown', onKey, true);
-    try {
-      video.currentTime = 0;
-      video.muted = false;
-      video.volume = 0.85;
-    } catch (_e) {
-      /* ignore */
-    }
-    let playPromise = null;
-    try {
-      playPromise = video.play();
-    } catch (_e) {
-      finish();
-      return;
-    }
-    if (playPromise && playPromise.catch) {
-      playPromise.catch(() => {
-        // Lecture avec son refusée : on tente en muet, sinon on passe l'intro.
-        try {
-          video.muted = true;
-          const retry = video.play();
-          if (retry && retry.catch) retry.catch(() => finish());
-        } catch (_e) {
-          finish();
-        }
-      });
-    }
-    timeouts.push(
-      setTimeout(() => {
-        if (!finished && (video.readyState < 2 || video.error)) finish();
-      }, 4500)
-    );
-    timeouts.push(
-      setTimeout(() => {
-        if (!finished) finish();
-      }, 14000)
-    );
-  }
-
   // ---------------------------------------------------------------------
   // Initialisation
   // ---------------------------------------------------------------------
@@ -2265,9 +2174,6 @@
     updateConnection();
     if (state.mode === 'updates') {
       renderTracking();
-      if (state.introDone && state.api && state.api.intro_done) {
-        try { state.api.intro_done(); } catch (_e) { /* ignore */ }
-      }
     }
 
     if (boot.welcome && boot.welcome.title) {
@@ -2288,11 +2194,7 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
-    const wantIntro =
-      urlParams.get('intro') === '1' ||
-      (!urlParams.has('preview') && !urlParams.has('nointro'));
-    if (wantIntro) startIntro();
-    else state.introDone = true;
+    state.introDone = true;
     init().catch((err) => {
       const title = $('#page-title');
       const sub = $('#page-subtitle');
