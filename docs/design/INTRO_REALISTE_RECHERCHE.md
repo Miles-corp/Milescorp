@@ -47,11 +47,46 @@ Photos fournies par l’utilisateur (7 vues, `WhatsApp Image 2026-12-16 at 13.45
 
 ---
 
-## 4. Recherche rendu photoréaliste (à consolider)
+## 4. Recherche rendu photoréaliste — synthèse (rapport complet du sous-agent)
 
-> Synthèse des recherches web + sous-agents à intégrer ici : moteur de rendu (Cycles GPU vs EEVEE), color management (AgX), éclairage studio/HDRI, matériaux PBR, caméra/optique, set design, post-production, références.
+**Verdict** : le look « CG/cartoon » vient d’abord du moteur (EEVEE + view transform **Standard** qui coupe les hautes lumières et sature à mort), d’un éclairage plat sans vraie GI/réflexions et de surfaces trop propres. Le passage à **Cycles GPU (OptiX) + AgX ou Khronos PBR Neutral + éclairage softbox hiérarchisé** résout l’essentiel de l’écart.
 
-*(section en cours de rédaction — résultats de recherche en attente)*
+### 4.1 Moteur et budget de rendu (RTX 3050 Ti 4 Go)
+- **Préviz en EEVEE 5.3** (rapide, 1–3 s/image) mais **final en Cycles GPU OptiX** : la scène cumule sol brillant, verre/acrylique, feuilles translucides et volume — les points faibles d’EEVEE (effets screen-space, un seul événement de réfraction, volume en diffusion simple).
+- **Réglages Cycles** : 96–128 échantillons adaptatifs (seuil 0,02–0,04), **OpenImageDenoise** (Albedo + Normal, Balanced/High), Seed animée, Blue-Noise ; bounces 8 / diffus 3 / glossy 4 / transmission 8 / volume 1 / transparent 8 ; caustiques off ; clamp indirect 10 ; Filter Glossy 1,0 ; **tuiles 1024** (512 si OOM) ; Texture Cache 5.2+ ; textures ≤ 2K (4K seulement boîte/logo).
+- **Temps estimé** : 10–20 s/image en 1080p → **1 h 40 – 3 h 20 pour 600 images** (+10 %), à confirmer par un **test de 3 images clés** (plan large, plan héros, transition) et mesure VRAM (< 3,2 Go). Sortie en **séquence PNG 16 bits**, jamais MP4 direct.
+- Si le final reste en EEVEE : 64–128 TAA, raytracing Screen-Trace 1:1, Fast GI, sondes Volume/Plane/Sphere rebakées, overscan, volumetric shadows.
+
+### 4.2 Color management et raccord UI
+- Rendu 3D : **AgX** (cinéma, rolloff des highlights) ou **Khronos PBR Neutral** (fidélité couleur produit, à tester en priorité pour le bleu de marque) ; **jamais Standard pour la 3D**. Display sRGB, Look Medium High Contrast ou Base Contrast, exposition réglée dans le color management.
+- **Raccord UI** : ne pas chercher à faire correspondre un hex UI à travers AgX. Rendre le 3D sur **fond transparent RGBA** ou terminer par un **flash lumineux du médaillon**, puis composer en **sRGB pur** (Blender VSE/Compositor, Resolve ou FFmpeg) avec le fond `#050912` et le logo UI exacts ; prévoir ~10–12 images de recouvrement (0,2 s).
+- Textures : Base Color en sRGB ; Roughness/Metallic/Normal/Bump/Height en **Non-Color**.
+
+### 4.3 Éclairage studio
+- **Key** softbox 90×60 cm, 5600 K, 35–45° à gauche, 1,1–1,4 m (~200 W à l’échelle 1) ; **Fill** 120×80 cm à 30–40 % (6000–6500 K) ; **Rim strip** 30×120 cm à 80–100 % derrière ; **Top** 60×60 cm à 25–35 % ; **Fond/wash** 1–2 areas pour le cyclorama ; **HDRI** Poly Haven `studio_small_08` (ou `monochrome_studio_02/03/04`, `white_studio_03`, `cyclorama_hard_light`) en 4K EXR, strength 0,15–0,35, rotation Z pour orienter les reflets.
+- **Light linking** : rim → boîte + médaillon seulement ; key → exclure le fond ; spill médaillon → podium/boîte ; fond → cyclorama/claustra. Light Tree activé.
+- Températures : contraste léger 300–700 K, pas de split orange/bleu caricatural. Le reflet des softbox sur la boîte, le podium et l’acrylique est le vrai marqueur « photo ».
+- **Volume** : en Cycles, cube **Principled Volume** très peu dense (0,003–0,012, anisotropie 0,4–0,6, volume bounces 1) + **vrai spot** motivé + quelques particules ; supprimer les cônes émissifs semi-transparents actuels (signature « fake 3D »).
+
+### 4.4 Matériaux PBR et imperfections
+- **PLA bleu imprimé 3D** : same material body/lid, teinte cible mesurée sur photos ≈ `#0C45EC` (H 225–232°, S ≥ 85 %, V ≥ 80 %, ombres vers `#1C2CD7`) ; roughness 0,24–0,55 modulée, coat 0,05–0,12 max, IOR 1,46, SSS 0,05–0,15 ; **stries de couches 0,2 mm** (bump 0,15–0,35, parois verticales seulement), **infill diagonal ±45°** sur le dessus (pas 0,8–1,2 mm), warp 0,15–0,3 mm, blanchiment de tension sur arêtes/cadre/fentes, poussière dans les creux, micro-rayures, Z-seam.
+- **Aluminium brossé/anodisé** : metallic 1, roughness 0,25–0,42, anisotropie 0,4–0,7, bump brossage léger, smudges.
+- **Verre/acrylique fumé** : transmission 1, IOR 1,49–1,52, roughness 0–0,04, dispersion 0–0,01, smudges, chanfreins ; ombres transparentes via Light Path.
+- **Bois** : textures scannées (Poly Haven/ambientCG) + variation par latte ; **pierre/céramique** : roughness 0,12–0,25 + coat ou version mate ; **sol résine** : roughness variable 0,18–0,35 + coat 0,3–0,8 + traces de pas/poussière ; **feuilles** : textures scannées, Thin Wall + SSS/translucide 15–35 %, nervures, variation par feuille.
+- **Ressources CC0** : Poly Haven (HDRIs, `potted_plant_01/04`, `calathea_orbifolia_01`, `anthurium_botany_01`, bois, `smooth_concrete_floor`, `terrazzo_tiles`) ; ambientCG (`Metal009/010/011/012`, `Plastic013A`, `SurfaceImperfections003/014/015/016` à brancher sur roughness/coat, `WoodFloor051`, `Terrazzo013`).
+
+### 4.5 Caméra, optique, montage
+- Plein format 36 mm ; **50 mm f/5,6–f/8** pour le plan héros produit entier (DOF ~13–18 cm), **85 mm f/4** pour le plan serré (fond fondu, boîte nette), 35 mm seulement pour l’ouverture large ; **jamais f/2,3–2,8 à 45 mm sur boîte de 25 cm** (DOF ~3,4 cm = moitié floue, tell majeur du rendu v3).
+- **Obturateur 180°** = Shutter 0,5 frame à 60 i/s (1/120 s), Center on Frame ; bokeh 7–9 lames.
+- **Mouvements lents** (motion control) : push-in 15–25 cm sur 8–10 s, arc 5–10°, < 10°/s et < 3 cm/s ; micro-drift très discret (0,2–0,5 Hz, ±0,2–0,5 cm, ±0,02–0,06°) sans shake handheld marqué ; **2–3 plans coupés** sur 10 s (large 0–3,5 s, héros 3,5–7,5 s, macro/transition 7,5–10 s) plutôt qu’un long fly-through.
+- **Post** : Lens Distortion 0,005–0,015, dispersion 0,005–0,015, vignette 0,15–0,3, **Fog Glow/Bloom** seuil 1,0–1,5, taille 0,6–0,8, force 0,05–0,2, halation discrète, **Film Grain** Super 35 mm 0,1–0,25 animé, courbe en S légère, noirs 2–4 IRE, protection du bleu de marque. Rendu : Resolve gratuit ou compositor Blender 5.3 ; encodage **FFmpeg libx264 CRF 15, preset slow, High@L4.2, BT.709 tagué, faststart**.
+
+### 4.6 Set design et erreurs à bannir
+- Ajouter : imperfections boîte (stries, Z-seam, warp, chanfreins 0,4–0,8 mm, poussière), podium chanfreiné à l’échelle (~Ø 32–36 cm), plantes scannées avec variation/une feuille abîmée, claustra bois à 1–2 m avec variation, pratiques visibles/floues en fond, premier plan flou, haze fine, contact physique boîte/podium.
+- Retirer : symétrie parfaite, sol/fond infinis, monde noir absolu, arêtes vives, rugosité constante, lumières égales, ombres dures, glow sans source, logo flottant, cône de faisceau émissif, plantes clonées, focale < 28 mm, orbite rapide, bloom/grain/CA excessifs.
+- **Validation** : test aveugle sur 3–5 images clés (≥ 80 % « photo/plausible ») + test de pause toutes les 0,5 s (aucun bord rail CAO, feuille caoutchouc, fond de fente beige, moitié floue, tache émissive, boîte coupée).
+
+**Sources principales** : doc Blender 5.3/5.2/5.0 (Cycles sampling/GPU/performance/light paths, AgX/Khronos, compositor, EEVEE limites, Principled, Light Linking) ; Open Data (RTX 3050 Ti ≈ 1 267 samples/min vs 4060 Laptop 3 276) ; Poly Haven / ambientCG (CC0) ; tutoriels produit Apple/Nothing/AirPods (BrokenEdge, Kaizen, Derek Elliott, JAYANT) ; articles StudioBinder/Cambridge in Colour/Bevelfish ; FFmpeg filters ; DaVinci Resolve.
 
 ---
 
@@ -109,6 +144,8 @@ Photos fournies par l’utilisateur (7 vues, `WhatsApp Image 2026-12-16 at 13.45
 ---
 
 ## 7. Plan de production proposé (à valider avant exécution)
+
+> Recherche terminée (photos/boîte, son, WebView2, rendu photoréaliste). Étape suivante : maquette/pratique sur 3 images clés Cycles + tests son, puis création de la vidéo seulement une fois le rendu validé.
 
 1. **Spécification visuelle** : figer la direction (studio réaliste, boîte fidèle aux photos, médaillon, palette, durées, plans).
 2. **Assets** : textures PBR libres (Poly Haven / ambientCG), modélisation boîte creuse + détails impression 3D, props studio, médaillon.
