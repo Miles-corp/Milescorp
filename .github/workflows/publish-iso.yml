@@ -36,7 +36,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: iso-publication
+  # Groupe unique par fichier : une ancienne demande en attente d'approbation
+  # (ex. ab7) ne bloque plus les nouvelles demandes (ex. ab8).
+  group: iso-publication-${{ inputs.asset_name }}
   cancel-in-progress: false
 
 jobs:

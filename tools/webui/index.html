@@ -68,7 +68,7 @@
           </span>
           <svg class="icon icon-sm conn-arrow"><use href="#i-sliders"/></svg>
         </button>
-        <div class="sidebar-foot">MILES v3.2 · interface fluide</div>
+        <div class="sidebar-foot">MILES v3.4 · interface fluide</div>
       </aside>
 
       <main class="main">
@@ -218,6 +218,44 @@
                 <div id="approvals-list" class="approvals-list"></div>
               </article>
 
+              <article class="card approval-details-card" id="approval-details-card" hidden>
+                <div class="card-head">
+                  <div>
+                    <h2>Détails du fichier à approuver</h2>
+                    <p class="muted">Inspectez le fichier et son empreinte avant d’approuver.</p>
+                  </div>
+                  <span id="approval-detail-kind" class="chip cyan">ISO</span>
+                </div>
+                <div id="approval-details" class="approval-details-grid">
+                  <div class="approval-details-placeholder">Sélectionnez une demande pour charger les détails…</div>
+                </div>
+                <div class="approval-download-actions">
+                  <button id="approval-download-btn" class="btn btn-primary" type="button" disabled>
+                    Télécharger et vérifier
+                  </button>
+                  <button id="approval-sandbox-btn" class="btn btn-ghost" type="button" disabled>
+                    Télécharger en sandbox
+                  </button>
+                  <button id="approval-open-folder-btn" class="btn btn-ghost" type="button" hidden>
+                    Ouvrir le dossier
+                  </button>
+                  <button id="approval-cancel-download-btn" class="btn btn-danger" type="button" hidden>
+                    Annuler le téléchargement
+                  </button>
+                </div>
+                <p class="hint sandbox-note">« Télécharger en sandbox » enregistre le fichier dans un dossier isolé, ne l’exécute jamais et ne le monte pas ; Windows Defender l’analyse, puis Windows Sandbox (si disponible) l’ouvre en lecture seule.</p>
+                <div class="progress-wrap" id="approval-download-progress-wrap" hidden>
+                  <div class="progress" id="approval-download-progress">
+                    <div class="progress-fill" id="approval-download-bar"></div>
+                  </div>
+                  <div class="progress-line">
+                    <span id="approval-download-status" class="status-text"></span>
+                    <span id="approval-download-percent" class="mono tiny muted"></span>
+                  </div>
+                </div>
+                <p id="approval-download-info" class="feedback"></p>
+              </article>
+
               <div class="approval-actions">
                 <span id="selected-label" class="muted small">Aucune publication sélectionnée</span>
                 <div class="action-group">
@@ -294,6 +332,32 @@
                   <p class="hint">Laisser vide pour conserver le jeton box existant. Il est chiffré localement (DPAPI) et n’est jamais affiché.</p>
                   <button id="save-box-btn" class="btn btn-primary" type="button">Enregistrer le suivi box</button>
                   <p id="box-settings-feedback" class="feedback">Suivi box non configuré.</p>
+                </article>
+                <article class="card card-app-update">
+                  <h2>Mises à jour du logiciel</h2>
+                  <p class="muted">Miles Updates vérifie automatiquement s’il existe une version plus récente au démarrage. Vous pouvez l’installer en un clic : le logiciel redémarre ensuite avec la nouvelle version.</p>
+                  <div class="info-row">
+                    <code>Version installée</code>
+                    <span id="app-version">—</span>
+                  </div>
+                  <div class="info-row">
+                    <code>Statut</code>
+                    <span id="app-update-status">Vérification non effectuée.</span>
+                  </div>
+                  <div class="progress-wrap" id="app-update-progress-wrap" hidden>
+                    <div class="progress" id="app-update-progress">
+                      <div class="progress-fill" id="app-update-bar"></div>
+                    </div>
+                    <div class="progress-line">
+                      <span id="app-update-progress-status" class="status-text"></span>
+                      <span id="app-update-percent" class="mono tiny muted"></span>
+                    </div>
+                  </div>
+                  <div class="approval-download-actions">
+                    <button id="app-update-check-btn" class="btn btn-ghost" type="button">Vérifier les mises à jour</button>
+                    <button id="app-update-install-btn" class="btn btn-primary" type="button" hidden>Installer la mise à jour</button>
+                  </div>
+                  <p id="app-update-notes" class="hint"></p>
                 </article>
               </div>
             </section>

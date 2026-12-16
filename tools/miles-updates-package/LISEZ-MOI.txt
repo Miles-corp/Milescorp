@@ -62,9 +62,12 @@ configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
      telechargement/installation sur la box) est affiche automatiquement et
      une notification Windows signale les changements survenus entre-temps.
    - APPROUVER ou REFUSER : onglet « Approbations », selectionner la demande
-     (badge ISO ou Bundle OTA) puis « Approuver » ou « Refuser ». Un e-mail
-     GitHub peut aussi arriver. Sans approbation de l'autre fondateur, rien
-     n'est signe ni publie.
+     (badge ISO ou Bundle OTA) puis « Approuver » ou « Refuser ». Les details
+     du fichier (nom, taille, SHA-256) s'affichent avec « Telecharger et
+     verifier » et « Telecharger en sandbox » (dossier isole, jamais execute,
+     analyse Windows Defender, Windows Sandbox en lecture seule si disponible).
+     Un e-mail GitHub peut aussi arriver. Sans approbation de l'autre
+     fondateur, rien n'est signe ni publie.
    - IMPORTANT ISO / MISE A JOUR EN LIGNE : approuver une ISO signe et publie
      son manifeste, mais NE FLASHE PAS la box automatiquement. L'ISO se grave
      sur cle USB (Rufus mode DD) puis se flashe manuellement. Seul un bundle
@@ -75,5 +78,11 @@ configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
      jeton de lecture box. Sans cette configuration, le suivi affiche les
      etapes GitHub et l'estimation horaire (verifications a 01h/07h/13h/19h,
      redemarrage a 03h00).
+
+5. MISES A JOUR DU LOGICIEL
+   Miles Updates verifie au demarrage s'il existe une version plus recente.
+   Si oui, un message s'affiche et « Reglages > Mises a jour du logiciel »
+   propose « Installer la version X » : le logiciel se met a jour et redemarre
+   tout seul. Les jetons et le suivi local sont conserves.
 
 Aucune cle privee ni aucun jeton n'est contenu dans ce paquet.

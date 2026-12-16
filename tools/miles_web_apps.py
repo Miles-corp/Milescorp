@@ -13,10 +13,18 @@ quittent jamais le processus Python après enregistrement (DPAPI).
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any, Optional
 
@@ -30,6 +38,34 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
+APP_VERSION = "3.4.0"
+APP_UPDATE_MANIFEST_URL = (
+    "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
+)
+APP_UPDATE_URL_PREFIX = (
+    "https://github.com/Miles-corp/Milescorp/releases/download/updates/"
+)
+
+
+def _version_key(value: str) -> tuple[int, ...]:
+    parts: list[int] = []
+    for piece in str(value or "").strip().lstrip("v").split("."):
+        try:
+            parts.append(int(re.sub(r"[^0-9].*$", "", piece) or "0"))
+        except ValueError:
+            parts.append(0)
+    while len(parts) < 3:
+        parts.append(0)
+    return tuple(parts[:4])
+
+
+def _human_size_update(size: int) -> str:
+    value = float(max(0, int(size or 0)))
+    for unit in ("o", "Ko", "Mo", "Go"):
+        if value < 1024 or unit == "Go":
+            return f"{value:.1f} {unit}"
+        value /= 1024
+    return f"{int(size or 0)} o"
 
 
 class _WebApiBase:
@@ -132,6 +168,12 @@ class UpdatesWebApi(_WebApiBase):
         self._can_cancel = False
         self._tracking_refresh_inflight = False
         self._startup_tracking_done = False
+        self._details_cache: dict[int, dict[str, Any]] = {}
+        self._details_inflight: set[int] = set()
+        self._download_busy = False
+        self._download_cancel: Optional[threading.Event] = None
+        self._downloads: dict[int, dict[str, Any]] = {}
+        self._update_busy = False
 
     # -- Jeton / configuration ---------------------------------------------
 
@@ -181,7 +223,7 @@ class UpdatesWebApi(_WebApiBase):
             "box_configured": bool(
                 str(self._config.get("box_url") or "").strip() and self._box_token()
             ),
-            "version": "3.2",
+            "version": APP_VERSION,
         }
 
     def _box_token(self) -> str:
@@ -629,12 +671,13 @@ class UpdatesWebApi(_WebApiBase):
             try:
                 def progress(kind: str, done: int, total: int) -> None:
                     percent = int(done * 100 / max(1, total))
-                    mapped = int(percent * 0.15) if kind == "sha" else 15 + int(percent * 0.85)
+                    # Barre : 0-15 % empreinte, 16-84 % envoi, 85-90 % assemblage.
+                    mapped = int(percent * 0.15) if kind == "sha" else 15 + int(percent * 0.69)
                     label = "Empreinte SHA-256" if kind == "sha" else "Envoi au dépôt privé"
                     self._emit(
                         "publish_progress",
                         value=mapped,
-                        percent=percent,
+                        percent=mapped,
                         status={"text": f"{label} : {percent} %", "tone": "accent"},
                     )
 
@@ -670,6 +713,24 @@ class UpdatesWebApi(_WebApiBase):
 
                 def phase(value: str) -> None:
                     self._can_cancel = value == "uploading"
+                    if value == "assembling":
+                        self._emit(
+                            "publish_progress",
+                            value=86,
+                            percent=86,
+                            status={
+                                "text": "Assemblage et vérification SHA-256 sur GitHub…",
+                                "tone": "accent",
+                            },
+                        )
+                        self._log("Parties envoyées : assemblage et vérification sur GitHub…", "info")
+                    elif value == "done":
+                        self._emit(
+                            "publish_progress",
+                            value=90,
+                            percent=90,
+                            status={"text": "Fichier final vérifié sur GitHub.", "tone": "accent"},
+                        )
 
                 updates_mod.upload_asset(
                     token,
@@ -790,17 +851,35 @@ class UpdatesWebApi(_WebApiBase):
             try:
                 def progress(kind: str, done: int, total: int) -> None:
                     percent = int(done * 100 / max(1, total))
-                    mapped = int(percent * 0.88)
+                    mapped = int(percent * 0.82)
                     label = "Envoi ISO" if kind == "iso" else "Empreinte"
                     self._emit(
                         "publish_progress",
                         value=mapped,
-                        percent=percent,
+                        percent=mapped,
                         status={"text": f"{label} : {percent} %", "tone": "accent"},
                     )
 
                 def phase(value: str) -> None:
                     self._can_cancel = value == "uploading"
+                    if value == "assembling":
+                        self._emit(
+                            "publish_progress",
+                            value=84,
+                            percent=84,
+                            status={
+                                "text": "Assemblage et vérification SHA-256 sur GitHub…",
+                                "tone": "accent",
+                            },
+                        )
+                        self._log("Parties ISO envoyées : assemblage et vérification sur GitHub…", "info")
+                    elif value == "done":
+                        self._emit(
+                            "publish_progress",
+                            value=90,
+                            percent=90,
+                            status={"text": "ISO finale vérifiée sur GitHub.", "tone": "accent"},
+                        )
 
                 iso_mod.publish_iso(
                     path,
@@ -1042,6 +1121,490 @@ class UpdatesWebApi(_WebApiBase):
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}
+
+    # -- Détails, téléchargement et sandbox d'une demande -------------------
+
+    def _pending_item(self, run_id: Any) -> Optional[dict[str, Any]]:
+        try:
+            rid = int(run_id)
+        except (TypeError, ValueError):
+            return None
+        return next((item for item in self._pending if int(item["run_id"]) == rid), None)
+
+    def fetch_request_details(self, run_id: Any, workflow: Any = None) -> dict[str, Any]:
+        token = self._token()
+        if not token:
+            self._toast("warn", "Jeton requis", "Enregistrez votre jeton GitHub dans Réglages.")
+            return {"ok": False, "open_view": "settings"}
+        item = self._pending_item(run_id) or {}
+        try:
+            rid = int(run_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Demande invalide."}
+        wf = str(workflow or item.get("workflow") or updates_mod.WORKFLOW_FILE)
+        if rid in self._details_inflight:
+            return {"ok": True, "skipped": True}
+        self._details_inflight.add(rid)
+
+        def worker() -> None:
+            try:
+                details = updates_mod.request_details(token, rid, wf)
+                self._details_cache[rid] = details
+                self._emit("approval_details", **details)
+            except Exception as exc:  # noqa: BLE001
+                self._emit("approval_details_error", run_id=rid, message=str(exc)[:260])
+            finally:
+                self._details_inflight.discard(rid)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+    @staticmethod
+    def _find_defender() -> Optional[str]:
+        candidates = [
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
+            / "Windows Defender"
+            / "MpCmdRun.exe",
+        ]
+        platform_root = Path(
+            os.environ.get("ProgramData", r"C:\ProgramData")
+        ) / "Microsoft" / "Windows Defender" / "Platform"
+        try:
+            if platform_root.is_dir():
+                versions = sorted(
+                    [p for p in platform_root.iterdir() if p.is_dir()],
+                    key=lambda p: p.name,
+                    reverse=True,
+                )
+                for version in versions[:3]:
+                    candidates.append(version / "MpCmdRun.exe")
+        except OSError:
+            pass
+        for candidate in candidates:
+            if candidate.is_file():
+                return str(candidate)
+        return None
+
+    def download_request(
+        self, run_id: Any, workflow: Any = None, sandbox: Any = False
+    ) -> dict[str, Any]:
+        token = self._token()
+        if not token:
+            self._toast("warn", "Jeton requis", "Enregistrez votre jeton GitHub dans Réglages.")
+            return {"ok": False, "open_view": "settings"}
+        try:
+            rid = int(run_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Demande invalide."}
+        if self._download_busy:
+            return {"ok": False, "error": "Un téléchargement est déjà en cours."}
+        item = self._pending_item(rid) or {}
+        wf = str(workflow or item.get("workflow") or updates_mod.WORKFLOW_FILE)
+        use_sandbox = bool(sandbox)
+        self._download_busy = True
+        cancel_event = threading.Event()
+        self._download_cancel = cancel_event
+        self._emit("download_busy", busy=True, run_id=rid, sandbox=use_sandbox)
+
+        def emit_progress(value: int, text: str, percent: Optional[int] = None, tone: str = "accent") -> None:
+            self._emit(
+                "download_progress",
+                run_id=rid,
+                value=int(value),
+                percent=(int(value) if percent is None else percent),
+                status={"text": text, "tone": tone},
+            )
+
+        def worker() -> None:
+            try:
+                details = self._details_cache.get(rid)
+                if not details or not details.get("asset_id"):
+                    details = updates_mod.request_details(token, rid, wf)
+                    self._details_cache[rid] = details
+                    self._emit("approval_details", **details)
+                asset_name = str(details.get("asset_name") or "")
+                if not re.fullmatch(r"[A-Za-z0-9_.+-]+", asset_name):
+                    raise RuntimeError("nom de fichier refuse")
+                asset_id = int(details["asset_id"])
+                size = int(details.get("size") or 0)
+                sha_expected = str(details.get("sha256") or "")
+                if not sha_expected:
+                    self._emit(
+                        "download_info",
+                        run_id=rid,
+                        message="Empreinte SHA-256 absente du dépôt privé : vérification limitée à la taille.",
+                    )
+                if use_sandbox:
+                    folder = (
+                        updates_mod.APP_DIR
+                        / "sandbox"
+                        / f"demande-{rid}-{time.strftime('%Y%m%d-%H%M%S')}"
+                    )
+                    dest = folder / asset_name
+                else:
+                    base = (
+                        Path(os.environ.get("USERPROFILE") or str(Path.home()))
+                        / "Downloads"
+                        / "Miles Updates"
+                    )
+                    dest = base / asset_name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                emit_progress(0, f"Téléchargement de {asset_name}…", 0)
+                self._log(
+                    f"Téléchargement de {asset_name} ({details.get('size_text', '')})"
+                    + (" dans une sandbox isolée…" if use_sandbox else "…"),
+                    "info",
+                )
+
+                def on_progress(done: int, total: int) -> None:
+                    ratio = int(done * 100 / max(1, total))
+                    mapped = int(ratio * 0.80)
+                    emit_progress(
+                        mapped,
+                        f"Téléchargement : {ratio} % ({_human_size(done)} / {_human_size(total)})",
+                        mapped,
+                    )
+
+                outcome = updates_mod.download_release_asset(
+                    token,
+                    asset_id,
+                    dest,
+                    expected_size=size,
+                    expected_sha256=sha_expected,
+                    progress=on_progress,
+                    cancel_event=cancel_event,
+                )
+                emit_progress(84, "Fichier téléchargé — vérification de l’empreinte…", 84)
+                sha_ok = bool(outcome.get("sha256_ok"))
+                defender_status = "non_effectue"
+                sandbox_launched = False
+                notes: list[str] = []
+                if use_sandbox:
+                    readme = dest.parent / "LISEZ-MOI-SANDBOX.txt"
+                    readme.write_text(
+                        "Dossier sandbox MILES Updates\n"
+                        f"Demande : #{rid}\n"
+                        f"Fichier : {asset_name}\n"
+                        f"SHA-256 : {outcome.get('sha256', '')}\n"
+                        "Ce fichier n'a PAS ete execute ni monte automatiquement.\n"
+                        "Windows Sandbox (si disponible) ouvre ce dossier en lecture seule.\n",
+                        encoding="utf-8",
+                    )
+                    defender = self._find_defender()
+                    if defender:
+                        emit_progress(90, "Analyse Windows Defender en cours…", 90)
+                        try:
+                            scan = subprocess.run(
+                                [
+                                    defender,
+                                    "-Scan",
+                                    "-ScanType",
+                                    "3",
+                                    "-File",
+                                    str(dest),
+                                    "-DisableRemediation",
+                                ],
+                                capture_output=True,
+                                text=True,
+                                timeout=240,
+                            )
+                            rc = scan.returncode
+                            if rc == 0:
+                                defender_status = "propre"
+                            elif rc == 2:
+                                defender_status = "menace"
+                            else:
+                                defender_status = f"indetermine (code {rc})"
+                        except Exception:  # noqa: BLE001
+                            defender_status = "indisponible"
+                    else:
+                        defender_status = "indisponible"
+                    if defender_status == "menace":
+                        try:
+                            dest.unlink()
+                        except OSError:
+                            pass
+                        notes.append(
+                            "Menace détectée par Windows Defender : le fichier a été supprimé, ne l’ouvrez pas."
+                        )
+                    else:
+                        notes.append(
+                            "Téléchargé dans un dossier isolé, jamais exécuté automatiquement."
+                        )
+                        notes.append(
+                            "Windows Defender : "
+                            + ("aucune menace detectee." if defender_status == "propre" else defender_status + ".")
+                        )
+                        wsb_exe = (
+                            Path(os.environ.get("SystemRoot", r"C:\Windows"))
+                            / "System32"
+                            / "WindowsSandbox.exe"
+                        )
+                        if wsb_exe.is_file():
+                            wsb = dest.parent / "inspecter-en-sandbox.wsb"
+                            wsb.write_text(
+                                "<Configuration>\n"
+                                "  <Networking>Disable</Networking>\n"
+                                "  <MappedFolders>\n"
+                                "    <MappedFolder>\n"
+                                f"      <HostFolder>{dest.parent}</HostFolder>\n"
+                                "      <SandboxFolder>C:\\MilesSandbox</SandboxFolder>\n"
+                                "      <ReadOnly>true</ReadOnly>\n"
+                                "    </MappedFolder>\n"
+                                "  </MappedFolders>\n"
+                                "  <LogonCommand>\n"
+                                "    <Command>cmd.exe /c start C:\\MilesSandbox</Command>\n"
+                                "  </LogonCommand>\n"
+                                "</Configuration>\n",
+                                encoding="utf-8",
+                            )
+                            try:
+                                subprocess.Popen([str(wsb_exe), str(wsb)])
+                                sandbox_launched = True
+                                notes.append("Windows Sandbox lancée avec le dossier monté en lecture seule.")
+                            except Exception:  # noqa: BLE001
+                                notes.append("Windows Sandbox n’a pas pu être lancée ; dossier isolé disponible.")
+                        else:
+                            notes.append(
+                                "Windows Sandbox n’est pas disponible sur cette édition de Windows : "
+                                "utilisez le dossier isolé et l’analyse Defender."
+                            )
+                emit_progress(100, "Téléchargement terminé.", 100, "success")
+                record = {
+                    "run_id": rid,
+                    "path": str(dest),
+                    "folder": str(dest.parent),
+                    "sandbox": use_sandbox,
+                    "asset_name": asset_name,
+                    "size": outcome.get("size", 0),
+                    "size_text": _human_size(int(outcome.get("size", 0))),
+                    "sha256": outcome.get("sha256", ""),
+                    "sha256_ok": sha_ok,
+                    "defender": defender_status,
+                    "sandbox_launched": sandbox_launched,
+                    "message": " ".join(notes),
+                }
+                self._downloads[rid] = record
+                self._emit("download_done", ok=True, **record)
+                self._log(
+                    f"Téléchargé : {asset_name} → {dest} (SHA-256 {'OK' if sha_ok else 'invalide'}"
+                    + (f", Defender: {defender_status}" if use_sandbox else "")
+                    + ").",
+                    "success",
+                )
+                self._toast(
+                    "success",
+                    "Fichier téléchargé" if not use_sandbox else "Téléchargement sandbox terminé",
+                    f"{asset_name} · SHA-256 {'vérifié' if sha_ok else 'non vérifié'}"
+                    + (f" · Defender : {defender_status}" if use_sandbox else ""),
+                )
+            except updates_mod.DownloadCancelled:
+                self._emit(
+                    "download_cancelled",
+                    run_id=rid,
+                    message="Téléchargement annulé — fichier partiel supprimé.",
+                )
+                self._log("Téléchargement annulé par l’utilisateur.", "warn")
+                self._toast("info", "Téléchargement annulé", "Le fichier partiel a été supprimé.")
+            except Exception as exc:  # noqa: BLE001
+                message = str(exc)[:300]
+                self._emit("download_error", run_id=rid, message=message)
+                self._log("Échec du téléchargement : " + message, "error")
+                self._toast("error", "Téléchargement impossible", message)
+            finally:
+                self._download_busy = False
+                self._download_cancel = None
+                self._emit("download_busy", busy=False, run_id=rid)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "started": True}
+
+    def cancel_download(self) -> dict[str, Any]:
+        event = self._download_cancel
+        if event is None:
+            return {"ok": False, "error": "Aucun téléchargement en cours."}
+        event.set()
+        return {"ok": True}
+
+    def open_download_folder(self, run_id: Any) -> dict[str, Any]:
+        try:
+            rid = int(run_id)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "Demande invalide."}
+        record = self._downloads.get(rid)
+        if not record:
+            return {"ok": False, "error": "Aucun fichier téléchargé pour cette demande."}
+        path = Path(str(record.get("path") or ""))
+        try:
+            if path.is_file():
+                subprocess.Popen(["explorer.exe", "/select,", str(path)])
+            else:
+                folder = Path(str(record.get("folder") or path.parent))
+                if not folder.is_dir():
+                    return {"ok": False, "error": "Dossier introuvable."}
+                subprocess.Popen(["explorer.exe", str(folder)])
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)[:160]}
+
+    # -- Mises à jour du logiciel -------------------------------------------
+
+    def check_app_update(self) -> dict[str, Any]:
+        """Vérifie le manifeste public de l'application (sans jeton)."""
+        def worker() -> None:
+            try:
+                request = urllib.request.Request(
+                    APP_UPDATE_MANIFEST_URL,
+                    headers={"User-Agent": "miles-updates-app/" + APP_VERSION, "Accept": "application/json"},
+                )
+                with urllib.request.urlopen(request, timeout=8) as response:
+                    manifest = json.loads(response.read(32768).decode("utf-8", "replace"))
+                if not isinstance(manifest, dict):
+                    raise ValueError("manifeste invalide")
+                latest = str(manifest.get("version") or "").strip()
+                url = str(manifest.get("url") or "").strip()
+                sha = str(manifest.get("sha256") or "").strip().lower()
+                if not latest or not url.startswith(APP_UPDATE_URL_PREFIX) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+                    raise ValueError("manifeste incomplet ou invalide")
+                available = _version_key(latest) > _version_key(APP_VERSION)
+                payload = {
+                    "available": available,
+                    "current": APP_VERSION,
+                    "latest": latest,
+                    "notes": str(manifest.get("notes") or "")[:400],
+                    "size": int(manifest.get("size") or 0),
+                    "size_text": _human_size_update(int(manifest.get("size") or 0)),
+                    "url": url,
+                    "sha256": sha,
+                }
+                self._emit("app_update", **payload)
+                if available:
+                    self._log(f"Mise à jour du logiciel disponible : {latest} (actuelle {APP_VERSION}).", "info")
+                    self._toast(
+                        "info",
+                        "Mise à jour disponible",
+                        f"Miles Updates {latest} est disponible — ouvrez Réglages pour l’installer.",
+                    )
+            except Exception as exc:  # noqa: BLE001
+                self._emit("app_update_error", message=str(exc)[:160])
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
+
+    def install_app_update(self, url: Any, sha256: Any, version: Any) -> dict[str, Any]:
+        url_text = str(url or "").strip()
+        sha_text = str(sha256 or "").strip().lower()
+        version_text = str(version or "").strip()
+        if not url_text.startswith(APP_UPDATE_URL_PREFIX) or not url_text.endswith(".zip"):
+            return {"ok": False, "error": "URL de mise à jour refusée."}
+        if not re.fullmatch(r"[0-9a-f]{64}", sha_text) or not version_text:
+            return {"ok": False, "error": "Manifeste de mise à jour invalide."}
+        if self._update_busy:
+            return {"ok": False, "error": "Mise à jour déjà en cours."}
+        self._update_busy = True
+        self._emit("app_update_status", busy=True, percent=0, text="Préparation de la mise à jour…", tone="accent")
+
+        def status(percent: int, text: str, tone: str = "accent", busy: bool = True) -> None:
+            self._emit("app_update_status", busy=busy, percent=percent, text=text, tone=tone)
+
+        def worker() -> None:
+            try:
+                updates_root = updates_mod.APP_DIR / "updates"
+                updates_root.mkdir(parents=True, exist_ok=True)
+                archive = updates_root / "MilesUpdatesApp.zip"
+                temp = updates_root / "MilesUpdatesApp.zip.part"
+                status(2, "Téléchargement de la mise à jour…")
+                request = urllib.request.Request(
+                    url_text, headers={"User-Agent": "miles-updates-app/" + APP_VERSION}
+                )
+                digest = hashlib.sha256()
+                done = 0
+                with urllib.request.urlopen(request, timeout=60) as response, temp.open("wb") as handle:
+                    total = int(response.headers.get("Content-Length") or 0)
+                    while True:
+                        chunk = response.read(256 * 1024)
+                        if not chunk:
+                            break
+                        handle.write(chunk)
+                        digest.update(chunk)
+                        done += len(chunk)
+                        pct = 4 + int(done * 76 / max(1, total or done))
+                        if done == len(chunk) or total == 0 or done * 100 // max(1, total) % 10 < 3:
+                            status(pct, f"Téléchargement : {done * 100 // max(1, total or done)} %")
+                if digest.hexdigest().lower() != sha_text:
+                    raise RuntimeError("empreinte SHA-256 de la mise à jour incorrecte")
+                os.replace(temp, archive)
+                status(84, "Vérification et préparation des fichiers…")
+                staging = updates_root / f"staging-{version_text}"
+                if staging.exists():
+                    shutil.rmtree(staging, ignore_errors=True)
+                staging.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(archive) as bundle:
+                    base = staging.resolve()
+                    for member in bundle.infolist():
+                        target = (staging / member.filename).resolve()
+                        if not str(target).startswith(str(base)):
+                            raise RuntimeError("archive de mise à jour invalide")
+                    bundle.extractall(staging)
+                if not (staging / "miles_updates_console.py").is_file() or not (staging / "miles_web_apps.py").is_file():
+                    raise RuntimeError("archive de mise à jour incomplète")
+                status(92, "Programmation du remplacement au redémarrage…")
+                dest = str(TOOLS_DIR)
+                staging_str = str(staging)
+                python_exe = sys.executable
+                pyw = Path(python_exe).with_name("pythonw.exe")
+                if pyw.is_file():
+                    python_exe = str(pyw)
+                launch_script = str(TOOLS_DIR / "miles_updates_console.py")
+
+                def psq(value: str) -> str:
+                    return "'" + value.replace("'", "''") + "'"
+
+                updater = updates_root / "apply-update.ps1"
+                updater.write_text(
+                    "$ErrorActionPreference = 'Stop'\n"
+                    f"$targetPid = {os.getpid()}\n"
+                    "try { Wait-Process -Id $targetPid -Timeout 45 -ErrorAction SilentlyContinue } catch {}\n"
+                    "Start-Sleep -Milliseconds 700\n"
+                    f"Copy-Item -Path (Join-Path {psq(staging_str)} '*') -Destination {psq(dest)} -Recurse -Force\n"
+                    f"Start-Process -FilePath {psq(python_exe)} -ArgumentList {psq('\"' + launch_script + '\"')} -WorkingDirectory {psq(dest)}\n",
+                    encoding="utf-8-sig",
+                )
+                creation = 0x08000000 | 0x00000008 if os.name == "nt" else 0
+                subprocess.Popen(
+                    [
+                        "powershell",
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-WindowStyle",
+                        "Hidden",
+                        "-File",
+                        str(updater),
+                    ],
+                    creationflags=creation,
+                    close_fds=True,
+                )
+                status(100, f"Mise à jour {version_text} prête — redémarrage du logiciel…", "success", False)
+                self._log(f"Mise à jour {version_text} téléchargée ; remplacement et redémarrage en cours.", "success")
+                self._emit("app_update_restart", version=version_text, message="Le logiciel redémarre pour appliquer la mise à jour.")
+                threading.Timer(1.2, self.window_close).start()
+            except Exception as exc:  # noqa: BLE001
+                message = str(exc)[:260]
+                self._emit(
+                    "app_update_status",
+                    busy=False,
+                    percent=0,
+                    text="Échec : " + message,
+                    tone="danger",
+                )
+                self._log("Échec de la mise à jour : " + message, "error")
+                self._toast("error", "Mise à jour impossible", message)
+            finally:
+                self._update_busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "started": True}
 
     def refresh_pending(self) -> dict[str, Any]:
         token = self._token()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import time
@@ -74,6 +75,18 @@ class UpdatesWebApiTest(unittest.TestCase):
         self._tracking_patch.start()
         self.addCleanup(self._tracking_patch.stop)
         self.addCleanup(shutil.rmtree, self._tmp, True)
+
+    def _api(self, config: dict) -> "web.UpdatesWebApi":
+        patches = [
+            mock.patch.object(web.updates_mod, "load_config", return_value=dict(config)),
+            mock.patch.object(web.updates_mod, "save_config"),
+            mock.patch.object(web.updates_mod, "protect", return_value="enc"),
+            mock.patch.object(web.updates_mod, "unprotect", return_value="demo-token"),
+        ]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        return web.UpdatesWebApi()
 
     def test_bootstrap_sans_jeton_puis_enregistrement(self) -> None:
         saved: list[dict] = []
@@ -259,6 +272,100 @@ class UpdatesWebApiTest(unittest.TestCase):
             self.assertFalse(res["ok"])
             self.assertIn("Assemblage", res["error"])
 
+    def test_details_et_telechargement_demande(self) -> None:
+        import os as _os
+
+        tmp = Path(tempfile.mkdtemp(prefix="miles-web-dl-"))
+        self.addCleanup(lambda: __import__("shutil").rmtree(tmp, True))
+        api = self._api({"token_enc": "enc"})
+        api._pending = [
+            {
+                "run_id": 501,
+                "environment_id": 9,
+                "environment": "ota-production",
+                "title": "Demande ISO",
+                "workflow": web.updates_mod.ISO_WORKFLOW_FILE,
+                "kind": "iso",
+            }
+        ]
+        details = {
+            "ok": True,
+            "run_id": 501,
+            "kind": "iso",
+            "workflow": web.updates_mod.ISO_WORKFLOW_FILE,
+            "title": "Demande ISO",
+            "created_at": "2026-12-16T19:17:20Z",
+            "created_text": "16/12/2026 20:17",
+            "html_url": "",
+            "asset_id": 42,
+            "asset_name": "miles-test-ab8.iso",
+            "size": 1234,
+            "size_text": "1.2 Kio",
+            "sha256": "c" * 64,
+            "checksum_available": True,
+            "version": "ab8",
+            "tag": "isos",
+        }
+        with mock.patch.object(web.updates_mod, "request_details", return_value=details):
+            self.assertTrue(api.fetch_request_details(501, web.updates_mod.ISO_WORKFLOW_FILE)["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "approval_details" for e in evs))
+            self.assertTrue(any(e["type"] == "approval_details" and e["asset_name"] == "miles-test-ab8.iso" for e in events))
+
+        def fake_download(token, asset_id, dest, **kwargs):
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(b"x" * 1234)
+            return {"path": str(dest), "size": 1234, "sha256": "c" * 64, "sha256_ok": True}
+
+        with mock.patch.dict(_os.environ, {"USERPROFILE": str(tmp)}), mock.patch.object(
+            web.updates_mod, "download_release_asset", side_effect=fake_download
+        ):
+            self.assertTrue(api.download_request(501, web.updates_mod.ISO_WORKFLOW_FILE, sandbox=False)["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "download_done" for e in evs))
+            done = [e for e in events if e["type"] == "download_done"][-1]
+            self.assertTrue(done["ok"])
+            self.assertTrue(done["sha256_ok"])
+            self.assertIn("Miles Updates", done["path"])
+            self.assertTrue(Path(done["path"]).is_file())
+            with mock.patch.object(web.subprocess, "Popen") as popen:
+                self.assertTrue(api.open_download_folder(501)["ok"])
+                popen.assert_called_once()
+            self.assertFalse(api.cancel_download()["ok"])
+
+    def test_mise_a_jour_logiciel(self) -> None:
+        api = self._api({"token_enc": "enc"})
+        self.assertFalse(api.install_app_update("https://evil.example/x.zip", "a" * 64, "9.9.9")["ok"])
+        self.assertFalse(api.install_app_update(web.APP_UPDATE_URL_PREFIX + "x.zip", "bad", "9.9.9")["ok"])
+
+        class FakeResponse:
+            def __init__(self, payload: bytes) -> None:
+                self.payload = payload
+
+            def read(self, _n=-1):
+                return self.payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        manifest = {
+            "version": "9.9.9",
+            "url": web.APP_UPDATE_URL_PREFIX + "MilesUpdatesApp.zip",
+            "sha256": "d" * 64,
+            "notes": "Nouveautés",
+            "size": 1000,
+        }
+        with mock.patch.object(
+            web.urllib.request, "urlopen", return_value=FakeResponse(json.dumps(manifest).encode())
+        ):
+            self.assertTrue(api.check_app_update()["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "app_update" for e in evs))
+            upd = [e for e in events if e["type"] == "app_update"][-1]
+            self.assertTrue(upd["available"])
+            self.assertEqual(upd["latest"], "9.9.9")
+            self.assertEqual(upd["current"], web.APP_VERSION)
+
     def test_controles_fenetre(self) -> None:
         api = web.UpdatesWebApi()
         api._attach(FakeWindow())
@@ -351,12 +458,19 @@ class WebUiFilesTest(unittest.TestCase):
         self.assertIn('data-view="suivi"', html)
         self.assertIn("box-url-input", html)
         self.assertIn("tracking-list", html)
+        # Détails d'approbation + téléchargement/sandbox et mises à jour du logiciel.
+        self.assertIn("approval-download-btn", html)
+        self.assertIn("approval-sandbox-btn", html)
+        self.assertIn("app-update-install-btn", html)
+        self.assertIn("approval-details-card", html)
         js = (TOOLS / "webui" / "app.js").read_text(encoding="utf-8")
         self.assertNotIn("startIntro", js)
         self.assertNotIn("miles-intro", js)
         self.assertIn("onRanger", js)
         self.assertIn("refresh_tracking", js)
         self.assertIn("save_box_settings", js)
+        self.assertIn("onApprovalDownload", js)
+        self.assertIn("onInstallAppUpdate", js)
 
 
 if __name__ == "__main__":

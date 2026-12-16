@@ -265,8 +265,12 @@ def _resolve_recent_run(
             if created and created < started - 45:
                 continue
             title = str(run.get("display_title") or "")
+            # Les workflows n'incluent pas toujours la version dans leur titre :
+            # on accepte les runs recents du bon workflow (dispatch serveur).
             if title and not (
-                version in title or asset_name in title or workflow_file == WORKFLOW_FILE
+                version in title
+                or asset_name in title
+                or workflow_file in (WORKFLOW_FILE, ISO_WORKFLOW_FILE)
             ):
                 continue
             candidates.append((created or float(run_id), run_id))
@@ -426,6 +430,226 @@ def decide(token: str, run_id: int, environment_id: int, approve: bool) -> None:
     if code not in (200, 201):
         detail = payload.get("message") if isinstance(payload, dict) else payload
         raise RuntimeError(f"decision refusee (HTTP {code} : {detail})")
+
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D401
+        return None
+
+
+class DownloadCancelled(Exception):
+    """Téléchargement interrompu par l'utilisateur."""
+
+
+def _parse_dt(raw: str) -> Optional[datetime.datetime]:
+    try:
+        return datetime.datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _fmt_dt(raw: str) -> str:
+    value = _parse_dt(raw)
+    if value is None:
+        return str(raw or "")[:16].replace("T", " ")
+    return value.astimezone().strftime("%d/%m/%Y %H:%M")
+
+
+def get_release_assets(token: str, tag: str) -> list[dict[str, Any]]:
+    code, payload = api("GET", f"{API}/repos/{PRIVATE_REPO}/releases/tags/{tag}", token)
+    if code != 200 or not isinstance(payload, dict):
+        raise RuntimeError(f"release privee {tag} illisible (HTTP {code})")
+    assets = payload.get("assets")
+    return [a for a in (assets or []) if isinstance(a, dict)]
+
+
+def read_release_asset_text(token: str, asset_id: int, limit: int = 4096) -> str:
+    """Lit un petit asset texte de la release privee sans exposer le jeton."""
+    url = f"{API}/repos/{PRIVATE_REPO}/releases/assets/{int(asset_id)}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/octet-stream",
+            "User-Agent": "miles-updates-console/1.0",
+        },
+    )
+    opener = urllib.request.build_opener(_NoRedirect())
+    try:
+        response = opener.open(request, timeout=30)
+        with response:
+            return response.read(limit).decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        if exc.code in (301, 302, 303, 307, 308):
+            location = exc.headers.get("Location")
+            if not location:
+                raise RuntimeError("redirection GitHub sans URL") from exc
+            with urllib.request.urlopen(location, timeout=30) as response:
+                return response.read(limit).decode("utf-8", "replace")
+        raise RuntimeError(f"lecture de l'asset impossible (HTTP {exc.code})") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError("telechargement de l'empreinte impossible") from exc
+
+
+def request_details(token: str, run_id: int, workflow_file: str) -> dict[str, Any]:
+    """Retrouve le fichier (ISO ou bundle) et l'empreinte associés à une demande."""
+    kind = "iso" if workflow_file == ISO_WORKFLOW_FILE else "bundle"
+    tag = "isos" if kind == "iso" else "bundles"
+    run = get_run(token, run_id)
+    assets = get_release_assets(token, tag)
+    ext = ".iso" if kind == "iso" else ".raucb"
+    run_dt = _parse_dt(str(run.get("created_at") or ""))
+    candidates: list[tuple[datetime.datetime, dict[str, Any]]] = []
+    for asset in assets:
+        name = str(asset.get("name") or "")
+        if not name.endswith(ext) or asset.get("state", "uploaded") != "uploaded":
+            continue
+        stamped = _parse_dt(str(asset.get("updated_at") or ""))
+        if stamped is None:
+            stamped = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+        candidates.append((stamped, asset))
+    chosen: Optional[dict[str, Any]] = None
+    if candidates:
+        near = [
+            (stamp, asset)
+            for stamp, asset in candidates
+            if run_dt is None or stamp <= run_dt + datetime.timedelta(seconds=120)
+        ]
+        if near:
+            chosen = max(near, key=lambda item: item[0])[1]
+        else:
+            chosen = max(candidates, key=lambda item: item[0])[1]
+    if chosen is None:
+        raise RuntimeError("aucun fichier publié dans le dépôt privé pour cette demande")
+    name = str(chosen.get("name") or "")
+    size = int(chosen.get("size") or 0)
+    sha256 = ""
+    checksum_available = False
+    checksum_asset = next(
+        (a for a in assets if str(a.get("name") or "") == name + ".sha256"), None
+    )
+    if checksum_asset is not None:
+        try:
+            text = read_release_asset_text(token, int(checksum_asset["id"])).strip()
+            token_hash = text.split()[0].lower() if text else ""
+            if SHA_RE.fullmatch(token_hash):
+                sha256 = token_hash
+                checksum_available = True
+        except RuntimeError:
+            checksum_available = False
+    version = ""
+    match = BUNDLE_RE.fullmatch(name)
+    if match:
+        version = match.group(1)
+    elif kind == "iso":
+        import re as _re  # noqa: PLC0415
+
+        iso_match = _re.search(r"-ab(\d+)", name)
+        if iso_match:
+            version = "ab" + iso_match.group(1)
+    return {
+        "ok": True,
+        "run_id": int(run_id),
+        "kind": kind,
+        "workflow": workflow_file,
+        "title": str(run.get("display_title") or run.get("name") or f"Exécution {run_id}")[:160],
+        "status": str(run.get("status") or ""),
+        "created_at": str(run.get("created_at") or ""),
+        "created_text": _fmt_dt(str(run.get("created_at") or "")),
+        "html_url": str(run.get("html_url") or ""),
+        "asset_id": int(chosen.get("id") or 0),
+        "asset_name": name,
+        "size": size,
+        "size_text": _human_size(size),
+        "sha256": sha256,
+        "checksum_available": checksum_available,
+        "version": version,
+        "tag": tag,
+    }
+
+
+def download_release_asset(
+    token: str,
+    asset_id: int,
+    destination: Path,
+    *,
+    expected_size: int = 0,
+    expected_sha256: str = "",
+    progress: Optional[Callable[[int, int], None]] = None,
+    cancel_event: Optional[Any] = None,
+) -> dict[str, Any]:
+    """Télécharge un asset privé sans jamais transmettre le jeton au serveur de stockage."""
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    url = f"{API}/repos/{PRIVATE_REPO}/releases/assets/{int(asset_id)}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/octet-stream",
+            "User-Agent": "miles-updates-console/1.0",
+        },
+    )
+    opener = urllib.request.build_opener(_NoRedirect())
+    direct = None
+    location = None
+    try:
+        direct = opener.open(request, timeout=30)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (301, 302, 303, 307, 308):
+            location = exc.headers.get("Location")
+        else:
+            raise RuntimeError(f"telechargement refuse par GitHub (HTTP {exc.code})") from exc
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        raise RuntimeError("GitHub injoignable") from exc
+    if location is None and direct is None:
+        raise RuntimeError("redirection de telechargement absente")
+    stream = direct if direct is not None else urllib.request.urlopen(location, timeout=120)
+    total = int(expected_size or 0)
+    temp = destination.with_name(destination.name + ".part")
+    digest = hashlib.sha256()
+    done = 0
+    try:
+        with stream, temp.open("wb") as handle:
+            headers = getattr(stream, "headers", None)
+            if not total and headers is not None:
+                try:
+                    total = int(headers.get("Content-Length") or 0)
+                except Exception:  # noqa: BLE001
+                    total = 0
+            while True:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise DownloadCancelled("telechargement annule")
+                chunk = stream.read(1024 * 1024)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                if progress:
+                    progress(done, max(total, done))
+        if cancel_event is not None and cancel_event.is_set():
+            raise DownloadCancelled("telechargement annule")
+        if expected_size and done != int(expected_size):
+            raise RuntimeError(f"taille inattendue ({done} octets au lieu de {expected_size})")
+        actual_sha = digest.hexdigest().lower()
+        if expected_sha256 and actual_sha != expected_sha256.lower():
+            raise RuntimeError("empreinte SHA-256 incorrecte : fichier supprime")
+        os.replace(temp, destination)
+        return {
+            "path": str(destination),
+            "size": done,
+            "sha256": actual_sha,
+            "sha256_ok": bool(not expected_sha256 or actual_sha == expected_sha256.lower()),
+        }
+    except Exception:
+        try:
+            if temp.exists():
+                temp.unlink()
+        except OSError:
+            pass
+        raise
 
 
 class ConsoleApp:

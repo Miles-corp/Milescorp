@@ -100,6 +100,10 @@ Le glisser-déposer utilise le pont DOM natif de pywebview/WebView2
    la demande puis **Approuver** ou **Refuser**.
 4. Après approbation, Actions signe et publie le manifeste correspondant
    (`iso-latest.json` ou `ab-latest.json`) sur la release publique `updates`.
+   Dans **Approbations**, la demande sélectionnée affiche désormais les détails
+   du fichier (nom, taille, version, SHA-256) avec **Télécharger et vérifier**
+   ou **Télécharger en sandbox** (dossier isolé, jamais exécuté, analyse
+   Windows Defender puis Windows Sandbox en lecture seule si disponible).
 5. Pour un bundle `.raucb`, les box (contrôleur A/B, `auto_update: true`)
    vérifient toutes les 6 h, téléchargent le bundle depuis le dépôt privé avec
    leur jeton en lecture seule (`/etc/miles-ab-update/github.token`, 0600
@@ -144,6 +148,20 @@ Réglages → Suivi de la box**, saisir l’URL du Companion (`http://miles.loca
 par défaut sur le LAN) et ce jeton (chiffré DPAPI localement). Sans cette
 configuration, le suivi affiche les étapes GitHub et l’estimation horaire
 (vérifications box à 01h/07h/13h/19h, redémarrage à 03h00).
+
+## Mises à jour automatiques du logiciel
+
+L’application vérifie au démarrage le manifeste public
+`https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json`
+(asset de la release `updates`, sans jeton). S’il existe une version plus
+récente (`MilesUpdatesApp.zip` + SHA-256), un toast prévient et **Réglages →
+Mises à jour du logiciel** propose **Installer la version X** : téléchargement,
+vérification SHA-256, extraction et remplacement des fichiers par un script
+PowerShell au redémarrage automatique de l’application. Pour publier une
+nouvelle version : reconstruire le paquet (`build_miles_updates_package.ps1 -Zip`),
+incrémenter `APP_VERSION` dans `tools/miles_web_apps.py`, puis déposer le zip
+sous le nom `MilesUpdatesApp.zip` et le manifeste `miles-updates-app.json`
+(`version`, `url`, `sha256`, `size`, `notes`) dans la release `updates`.
 
 ## Installation sur un PC
 

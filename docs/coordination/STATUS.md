@@ -591,3 +591,11 @@ Aucun blocage à ce jour.
 - **Symptôme** : plantages aléatoires au lancement de Miles Updates, Windows demande de fermer le programme (WebView2 + lecture vidéo d'intro).
 - **Correctif immédiat** : suppression de l'overlay vidéo et de la lecture dans `index.html`/`app.js`, suppression de l'argument WebView2 d'autoplay et retour à `resizable=True` dans `miles_web_apps.py`, exclusion de `webui/media/miles-intro.mp4` du paquet. L'application démarre directement sur l'interface.
 - **Reste** : recherche documentée (photos boîte + rendu photoréaliste + sound design) avant toute nouvelle intro ; le fichier `tools/webui/media/miles-intro.mp4` reste dans le dépôt mais n'est plus chargé.
+
+
+## Envoi ISO ab8 debloque, approbation enrichie, mises a jour du logiciel - 2026-12-16 (Agent A)
+
+- **Blocage a 89 %** : le run ab7 `waiting` (49799439561) bloquait le groupe de concurrence `iso-publication` ; le run ab8 (49882451822) restait `pending` sans etre listable. Run ab7 annule -> ab8 passe `waiting` (environnement `ota-production`, reviewers DripMind/IopjklAd, DripMind ne peut pas s'auto-approuver). Workflows `publish-iso.yml` et `publish-ab-update.yml` : groupe de concurrence desormais unique par asset. UI : statut « Assemblage et verification SHA-256 sur GitHub… » (barre 84-90 %) pour eviter l'impression de blocage.
+- **Approbations** : details du fichier (nom, taille, version, SHA-256) charges depuis la release privee ; boutons **Telecharger et verifier**, **Telecharger en sandbox** (dossier isole `%LOCALAPPDATA%/MilesUpdates/sandbox`, jamais execute, analyse Windows Defender, Windows Sandbox en lecture seule si disponible), **Ouvrir le dossier**, **Annuler le telechargement**.
+- **Mises a jour automatiques du logiciel** : version 3.4.0 ; verification au demarrage du manifeste public `updates/miles-updates-app.json`, carte Reglages avec **Installer la version X**, telechargement verifie SHA-256, script PowerShell de remplacement au redemarrage et relance. Paquet 3.4.0 et manifeste publies dans la release publique `updates`.
+- **Tests** : nouveaux tests details/telechargement/sandbox + mise a jour logiciel ; captures Playwright verifiees (details approbation, sandbox, carte mise a jour).

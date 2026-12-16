@@ -116,6 +116,17 @@
     boxConfigured: false,
     introDone: true,
     confirmingPublish: false,
+    approvalDetails: null,
+    approvalDetailsRunId: null,
+    downloadBusy: false,
+    downloadRunId: null,
+    downloadResult: null,
+    downloadInfo: '',
+    appVersion: '3.4.0',
+    appUpdate: null,
+    appUpdateBusy: false,
+    appUpdateStatus: '',
+    appUpdateNotified: '',
   };
 
   let navBadgeEl = null;
@@ -301,7 +312,7 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.2',
+          version: '3.4.0',
         };
       },
       async poll() {
@@ -443,6 +454,129 @@
           push({ type: 'pending', items: samples.filter((s) => s.run_id !== runId), count: Math.max(0, samples.length - 1), first: false, new_ids: [], synced_at: now() });
         }, 700);
         return { ok: true };
+      },
+      async fetch_request_details(runId, workflow) {
+        const item = samples.find((s) => s.run_id === runId) || samples[0];
+        const isIso = workflow === 'publish-iso.yml' || item.kind === 'iso';
+        setTimeout(() => {
+          push({
+            type: 'approval_details',
+            ok: true,
+            run_id: runId,
+            kind: isIso ? 'iso' : 'bundle',
+            workflow: isIso ? 'publish-iso.yml' : 'publish-ab-update.yml',
+            title: item.title,
+            status: 'waiting',
+            created_at: item.created_at,
+            created_text: item.created_text,
+            html_url: '',
+            asset_id: isIso ? 482026009 : 482026010,
+            asset_name: isIso ? 'miles-debian13-autoinstall-20261216-ab8.iso' : 'miles-ab-1.1.1.raucb',
+            size: isIso ? 872742912 : 937366757,
+            size_text: isIso ? '832.3 Mio' : '893.9 Mio',
+            sha256: isIso
+              ? 'dae33cd2a3aad1129a11b5e5b818b4a720272cdc1249e252b1600d247d0fdfca'
+              : '2495b9c1c3407db94f9b1e7ea57f0dcaad1306a59dba7b8d27f0175172434891',
+            checksum_available: true,
+            version: isIso ? 'ab8' : '1.1.1',
+            tag: isIso ? 'isos' : 'bundles',
+          });
+        }, 220);
+        return { ok: true };
+      },
+      async download_request(runId, workflow, sandbox) {
+        const isIso = workflow === 'publish-iso.yml';
+        const name = isIso ? 'miles-debian13-autoinstall-20261216-ab8.iso' : 'miles-ab-1.1.1.raucb';
+        push({ type: 'download_busy', busy: true, run_id: runId, sandbox: !!sandbox });
+        (async () => {
+          for (const pct of [8, 26, 49, 68, 80, 90]) {
+            await sleep(260);
+            push({
+              type: 'download_progress',
+              run_id: runId,
+              value: pct,
+              percent: pct,
+              status: {
+                text: sandbox ? `Téléchargement sandbox : ${pct} %` : `Téléchargement : ${pct} %`,
+                tone: 'accent',
+              },
+            });
+          }
+          await sleep(350);
+          push({
+            type: 'download_progress',
+            run_id: runId,
+            value: 100,
+            percent: 100,
+            status: { text: 'Téléchargement terminé.', tone: 'success' },
+          });
+          push({
+            type: 'download_done',
+            run_id: runId,
+            ok: true,
+            asset_name: name,
+            path: sandbox
+              ? 'C:\\Users\\demo\\AppData\\Local\\MilesUpdates\\sandbox\\demande-demo\\' + name
+              : 'C:\\Users\\demo\\Downloads\\Miles Updates\\' + name,
+            folder: sandbox
+              ? 'C:\\Users\\demo\\AppData\\Local\\MilesUpdates\\sandbox\\demande-demo'
+              : 'C:\\Users\\demo\\Downloads\\Miles Updates',
+            sandbox: !!sandbox,
+            size: isIso ? 872742912 : 937366757,
+            size_text: isIso ? '832.3 Mio' : '893.9 Mio',
+            sha256: 'dae33cd2a3aad1129a11b5e5b818b4a720272cdc1249e252b1600d247d0fdfca',
+            sha256_ok: true,
+            defender: sandbox ? 'propre' : 'non_effectue',
+            sandbox_launched: false,
+            message: sandbox
+              ? 'Téléchargé dans un dossier isolé, jamais exécuté automatiquement. Windows Defender : aucune menace detectee. Windows Sandbox n’est pas disponible sur cette édition de Windows.'
+              : 'Fichier téléchargé dans Téléchargements, empreinte SHA-256 vérifiée.',
+          });
+          push({ type: 'download_busy', busy: false, run_id: runId });
+        })();
+        return { ok: true, started: true };
+      },
+      async cancel_download() {
+        return { ok: false, error: 'Aucun téléchargement en cours.' };
+      },
+      async open_download_folder(runId) {
+        return { ok: true };
+      },
+      async check_app_update() {
+        setTimeout(() => {
+          if (params.get('update') === '1') {
+            push({
+              type: 'app_update',
+              available: true,
+              current: '3.4.0',
+              latest: '3.5.0',
+              notes: 'Correctifs et améliorations du suivi et des approbations.',
+              size: 4123456,
+              size_text: '3.9 Mo',
+              url: 'https://github.com/Miles-corp/Milescorp/releases/download/updates/MilesUpdatesApp.zip',
+              sha256: 'a'.repeat(64),
+            });
+          } else {
+            push({ type: 'app_update', available: false, current: '3.4.0', latest: '3.4.0', notes: '', size: 0, size_text: '', url: '', sha256: '' });
+          }
+        }, 220);
+        return { ok: true };
+      },
+      async install_app_update() {
+        (async () => {
+          for (const pct of [5, 30, 60, 85, 100]) {
+            await sleep(320);
+            push({
+              type: 'app_update_status',
+              busy: pct < 100,
+              percent: pct,
+              text: pct < 100 ? `Téléchargement de la mise à jour : ${pct} %` : 'Mise à jour prête — redémarrage…',
+              tone: pct >= 100 ? 'success' : 'accent',
+            });
+          }
+          push({ type: 'app_update_restart', version: '3.5.0', message: 'Le logiciel redémarre pour appliquer la mise à jour.' });
+        })();
+        return { ok: true, started: true };
       },
       async choose_iso() {
         push({ type: 'checking', name: 'miles-debian13-autoinstall-20261216-ab7.iso' });
@@ -999,6 +1133,223 @@
     const refuse = $('#refuse-btn');
     if (approve) approve.disabled = disabled;
     if (refuse) refuse.disabled = disabled;
+    updateApprovalDownloadButtons();
+  }
+
+  // ---------------------------------------------------------------------
+  // Détails d'une demande : inspection, téléchargement, sandbox
+  // ---------------------------------------------------------------------
+
+  function updateApprovalDownloadButtons() {
+    const hasSel = state.selectedRunId !== null && state.pending.some((i) => i.run_id === state.selectedRunId);
+    const details = state.approvalDetails;
+    const ready = !!(hasSel && details && details.run_id === state.selectedRunId && details.asset_id);
+    const dbtn = $('#approval-download-btn');
+    const sbtn = $('#approval-sandbox-btn');
+    if (dbtn) dbtn.disabled = !ready || state.downloadBusy;
+    if (sbtn) sbtn.disabled = !ready || state.downloadBusy;
+    const cbtn = $('#approval-cancel-download-btn');
+    if (cbtn) cbtn.hidden = !state.downloadBusy;
+    const obtn = $('#approval-open-folder-btn');
+    if (obtn) obtn.hidden = !(state.downloadResult && state.downloadResult.run_id === state.selectedRunId);
+  }
+
+  function renderApprovalDetailsPlaceholder(text, tone = '') {
+    const card = $('#approval-details-card');
+    if (card) card.hidden = false;
+    const grid = $('#approval-details');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const ph = document.createElement('div');
+    ph.className = 'approval-details-placeholder';
+    if (tone === 'danger') ph.style.color = 'var(--red)';
+    ph.textContent = text;
+    grid.append(ph);
+    updateApprovalDownloadButtons();
+  }
+
+  function renderApprovalDetails(details) {
+    if (!details) return;
+    const card = $('#approval-details-card');
+    if (card) card.hidden = false;
+    const kindEl = $('#approval-detail-kind');
+    const kind = details.kind === 'iso' ? 'iso' : 'bundle';
+    if (kindEl) {
+      kindEl.textContent = kind === 'iso' ? 'ISO' : 'Bundle OTA';
+      kindEl.className = `chip ${kind === 'iso' ? 'cyan' : 'green'}`;
+    }
+    const grid = $('#approval-details');
+    if (!grid) return;
+    grid.innerHTML = '';
+    const rows = [
+      ['Demande', `Exécution #${details.run_id}` + (details.created_text ? ` · ${details.created_text}` : ''), false, false],
+      ['Fichier', details.asset_name || '—', false, false],
+      ['Type', kind === 'iso' ? 'ISO MILES — flash manuel sur clé USB (pas de flash automatique)' : 'Bundle OTA — mise à jour en ligne automatique de la box', false, true],
+      ['Taille', details.size_text || '—', false, false],
+      ['Version', details.version || '—', false, false],
+    ];
+    if (details.sha256) {
+      rows.push(['SHA-256', details.sha256, true, true]);
+    } else {
+      rows.push(['SHA-256', details.checksum_available === false ? 'Empreinte absente du dépôt privé' : '—', false, true]);
+    }
+    for (const [label, value, mono, wide] of rows) {
+      const row = document.createElement('div');
+      row.className = 'approval-detail-row' + (wide ? ' wide' : '');
+      const lab = document.createElement('span');
+      lab.className = 'approval-detail-label';
+      lab.textContent = label;
+      const val = document.createElement('span');
+      val.className = 'approval-detail-value' + (mono ? ' mono' : '');
+      val.textContent = value;
+      row.append(lab, val);
+      grid.append(row);
+    }
+    updateApprovalDownloadButtons();
+  }
+
+  function requestApprovalDetails(item) {
+    if (!item) return;
+    const card = $('#approval-details-card');
+    if (card) card.hidden = false;
+    const kindEl = $('#approval-detail-kind');
+    if (kindEl) {
+      const kind = item.kind || (item.workflow === 'publish-iso.yml' ? 'iso' : 'bundle');
+      kindEl.textContent = kind === 'iso' ? 'ISO' : 'Bundle OTA';
+      kindEl.className = `chip ${kind === 'iso' ? 'cyan' : 'green'}`;
+    }
+    if (state.approvalDetails && state.approvalDetails.run_id === item.run_id) {
+      renderApprovalDetails(state.approvalDetails);
+      return;
+    }
+    state.approvalDetailsRunId = item.run_id;
+    renderApprovalDetailsPlaceholder('Chargement des détails du fichier dans le dépôt privé…');
+    if (state.api && state.api.fetch_request_details) {
+      state.api.fetch_request_details(item.run_id, item.workflow).catch(() => {});
+    } else {
+      renderApprovalDetailsPlaceholder('Détails indisponibles avec cette version du service local.', 'danger');
+    }
+  }
+
+  function resetApprovalSelectionState() {
+    state.approvalDetails = null;
+    state.approvalDetailsRunId = null;
+    state.downloadResult = null;
+    state.downloadInfo = '';
+    const card = $('#approval-details-card');
+    if (card) card.hidden = true;
+    const wrap = $('#approval-download-progress-wrap');
+    if (wrap) wrap.hidden = true;
+    const info = $('#approval-download-info');
+    if (info) {
+      info.textContent = '';
+      info.className = 'feedback';
+    }
+    const bar = $('#approval-download-bar');
+    if (bar) bar.style.width = '0%';
+    const pct = $('#approval-download-percent');
+    if (pct) pct.textContent = '';
+    const st = $('#approval-download-status');
+    if (st) {
+      st.textContent = '';
+      st.className = 'status-text';
+    }
+    updateApprovalDownloadButtons();
+  }
+
+  function applyDownloadProgress(ev) {
+    if (ev.run_id !== state.selectedRunId) return;
+    const wrap = $('#approval-download-progress-wrap');
+    if (wrap) wrap.hidden = false;
+    const prog = $('#approval-download-progress');
+    const bar = $('#approval-download-bar');
+    const st = $('#approval-download-status');
+    const pct = $('#approval-download-percent');
+    const value = Math.max(0, Math.min(100, Number(ev.value) || 0));
+    if (bar) bar.style.width = `${value}%`;
+    if (prog) {
+      prog.classList.remove('running', 'success', 'error');
+      const tone = ev.status ? ev.status.tone : '';
+      if (tone === 'success') prog.classList.add('success');
+      else if (tone === 'danger') prog.classList.add('error');
+      else prog.classList.add('running');
+    }
+    if (st) {
+      st.textContent = ev.status ? ev.status.text || '' : '';
+      st.className = `status-text ${ev.status && ev.status.tone ? ev.status.tone : ''}`.trim();
+    }
+    if (pct) pct.textContent = ev.percent === null || ev.percent === undefined ? '' : `${Math.round(ev.percent)} %`;
+  }
+
+  function renderDownloadDone(ev) {
+    const info = $('#approval-download-info');
+    const parts = [];
+    if (ev.message) parts.push(ev.message);
+    if (ev.path) parts.push(`Fichier : ${ev.path}`);
+    if (ev.sha256) parts.push(`SHA-256 ${ev.sha256_ok === false ? 'INCORRECT' : 'vérifié'}.`);
+    if (ev.sandbox && ev.defender) parts.push(`Windows Defender : ${ev.defender}.`);
+    if (ev.path) parts.push('Le fichier n’est jamais exécuté automatiquement ; double-cliquez sur l’ISO pour la monter en lecture seule si besoin.');
+    if (info) {
+      info.textContent = parts.join(' ');
+      const bad = ev.sha256_ok === false || ev.defender === 'menace';
+      info.className = 'feedback ' + (bad ? 'error' : ev.sha256_ok || ev.sandbox ? 'ok' : '');
+    }
+  }
+
+  async function onApprovalDownload(sandbox) {
+    const item = state.pending.find((i) => i.run_id === state.selectedRunId);
+    if (!item || state.downloadBusy) return;
+    if (!state.api || !state.api.download_request) {
+      showToast('warn', 'Téléchargement indisponible', 'Service local trop ancien.');
+      return;
+    }
+    state.downloadResult = null;
+    state.downloadInfo = '';
+    const info = $('#approval-download-info');
+    if (info) {
+      info.textContent = '';
+      info.className = 'feedback';
+    }
+    const wrap = $('#approval-download-progress-wrap');
+    if (wrap) wrap.hidden = false;
+    applyDownloadProgress({
+      run_id: item.run_id,
+      value: 0,
+      percent: 0,
+      status: {
+        text: sandbox ? 'Préparation du téléchargement en sandbox…' : 'Préparation du téléchargement…',
+        tone: 'accent',
+      },
+    });
+    try {
+      const res = await state.api.download_request(item.run_id, item.workflow, !!sandbox);
+      if (res && res.ok === false) {
+        if (res.open_view) switchView(res.open_view);
+        if (res.error) showToast('warn', 'Téléchargement impossible', res.error);
+      }
+    } catch (_err) {
+      showToast('error', 'Téléchargement impossible', 'Impossible de contacter le service local.');
+    }
+  }
+
+  async function onCancelApprovalDownload() {
+    if (!state.api || !state.api.cancel_download) return;
+    try {
+      const res = await state.api.cancel_download();
+      if (res && res.ok === false && res.error) showToast('info', 'Annulation', res.error);
+    } catch (_err) {
+      /* ignore */
+    }
+  }
+
+  async function onOpenApprovalFolder() {
+    if (!state.api || !state.api.open_download_folder || state.selectedRunId === null) return;
+    try {
+      const res = await state.api.open_download_folder(state.selectedRunId);
+      if (res && res.ok === false && res.error) showToast('warn', 'Ouverture impossible', res.error);
+    } catch (_err) {
+      showToast('error', 'Ouverture impossible', 'Impossible de contacter le service local.');
+    }
   }
 
   function renderApprovals() {
@@ -1012,6 +1363,7 @@
       empty.innerHTML = `<div class="empty-orb">${iconSvg('check')}</div><strong>Tout est à jour</strong><span>Aucune mise à jour n’attend votre approbation.</span>`;
       list.append(empty);
       state.selectedRunId = null;
+      resetApprovalSelectionState();
       updateDecisionButtons();
       return;
     }
@@ -1049,7 +1401,9 @@
       row.addEventListener('click', () => {
         if (state.selectedRunId === item.run_id) return;
         state.selectedRunId = item.run_id;
+        resetApprovalSelectionState();
         renderApprovals();
+        requestApprovalDetails(item);
       });
       list.append(row);
     }
@@ -1071,13 +1425,25 @@
     if (syncState) syncState.classList.remove('error');
     const syncText = $('#approvals-sync');
     if (syncText) syncText.textContent = `Synchronisé à ${ev.synced_at || nowTime()} · actualisation toutes les 15 s`;
+    const previousSelection = state.selectedRunId;
     if (state.selectedRunId !== null && !state.pending.some((i) => i.run_id === state.selectedRunId)) {
       state.selectedRunId = null;
     }
     if (state.selectedRunId === null && state.pending.length) {
       state.selectedRunId = state.pending[0].run_id;
     }
+    if (state.selectedRunId !== previousSelection) {
+      resetApprovalSelectionState();
+    }
     renderApprovals();
+    if (state.selectedRunId !== null) {
+      const selectedItem = state.pending.find((i) => i.run_id === state.selectedRunId);
+      if (selectedItem && state.approvalDetailsRunId !== selectedItem.run_id && !state.approvalDetails) {
+        requestApprovalDetails(selectedItem);
+      } else if (selectedItem && state.approvalDetails && state.approvalDetails.run_id === selectedItem.run_id) {
+        renderApprovalDetails(state.approvalDetails);
+      }
+    }
     if (newIds.length > 0 && !ev.first) playChime();
   }
 
@@ -1339,6 +1705,108 @@
     } else {
       feedback.textContent = 'Suivi box non configuré (les étapes box affichent l’estimation horaire).';
       feedback.className = 'feedback';
+    }
+  }
+
+  function renderAppUpdateUI() {
+    const versionEl = $('#app-version');
+    if (versionEl) versionEl.textContent = `v${state.appVersion}`;
+    const statusEl = $('#app-update-status');
+    const installBtn = $('#app-update-install-btn');
+    const checkBtn = $('#app-update-check-btn');
+    const notesEl = $('#app-update-notes');
+    const wrap = $('#app-update-progress-wrap');
+    const update = state.appUpdate;
+    if (statusEl) {
+      if (state.appUpdateStatus) {
+        statusEl.textContent = state.appUpdateStatus;
+      } else if (update) {
+        statusEl.textContent = update.available
+          ? `Mise à jour disponible : v${update.latest}`
+          : 'Le logiciel est à jour.';
+      } else {
+        statusEl.textContent = 'Vérification non effectuée.';
+      }
+    }
+    if (installBtn) {
+      installBtn.hidden = !(update && update.available && !state.appUpdateBusy);
+      installBtn.disabled = state.appUpdateBusy;
+      if (update && update.available) installBtn.textContent = `Installer la version ${update.latest}`;
+    }
+    if (checkBtn) checkBtn.disabled = state.appUpdateBusy;
+    if (notesEl) {
+      if (update && update.available) {
+        const parts = [];
+        if (update.size_text) parts.push(`Taille : ${update.size_text}`);
+        if (update.notes) parts.push(update.notes);
+        notesEl.textContent = parts.join(' · ');
+      } else {
+        notesEl.textContent = '';
+      }
+    }
+    if (wrap) wrap.hidden = !state.appUpdateBusy;
+  }
+
+  function applyAppUpdateProgress(ev) {
+    state.appUpdateBusy = !!ev.busy;
+    const wrap = $('#app-update-progress-wrap');
+    if (wrap) wrap.hidden = !state.appUpdateBusy && !(ev.text && ev.tone === 'danger');
+    const bar = $('#app-update-bar');
+    const pct = $('#app-update-percent');
+    const st = $('#app-update-progress-status');
+    const prog = $('#app-update-progress');
+    const value = Math.max(0, Math.min(100, Number(ev.percent) || 0));
+    if (bar) bar.style.width = `${value}%`;
+    if (pct) pct.textContent = ev.busy ? `${value} %` : '';
+    if (st) {
+      st.textContent = ev.text || '';
+      st.className = `status-text ${ev.tone || ''}`.trim();
+    }
+    if (prog) {
+      prog.classList.remove('running', 'success', 'error');
+      if (ev.tone === 'success') prog.classList.add('success');
+      else if (ev.tone === 'danger') prog.classList.add('error');
+      else if (state.appUpdateBusy) prog.classList.add('running');
+    }
+    if (ev.text) state.appUpdateStatus = ev.text;
+    renderAppUpdateUI();
+  }
+
+  async function onCheckAppUpdate() {
+    if (state.appUpdateBusy || !state.api || !state.api.check_app_update) return;
+    state.appUpdateStatus = 'Vérification en cours…';
+    renderAppUpdateUI();
+    try {
+      const res = await state.api.check_app_update();
+      if (res && res.ok === false) {
+        state.appUpdateStatus = 'Vérification impossible.';
+        renderAppUpdateUI();
+      }
+    } catch (_err) {
+      state.appUpdateStatus = 'Vérification impossible (service local injoignable).';
+      renderAppUpdateUI();
+    }
+  }
+
+  async function onInstallAppUpdate() {
+    const update = state.appUpdate;
+    if (!update || !update.available || state.appUpdateBusy) return;
+    if (!state.api || !state.api.install_app_update) return;
+    state.appUpdateBusy = true;
+    state.appUpdateStatus = 'Préparation de la mise à jour…';
+    renderAppUpdateUI();
+    try {
+      const res = await state.api.install_app_update(update.url, update.sha256, update.latest);
+      if (res && res.ok === false) {
+        state.appUpdateBusy = false;
+        state.appUpdateStatus = 'Échec : ' + (res.error || 'installation impossible');
+        renderAppUpdateUI();
+        showToast('warn', 'Mise à jour impossible', res.error || 'Réessayez plus tard.');
+      }
+    } catch (_err) {
+      state.appUpdateBusy = false;
+      state.appUpdateStatus = 'Échec : service local injoignable.';
+      renderAppUpdateUI();
     }
   }
 
@@ -1725,8 +2193,114 @@
         break;
       case 'decision_done':
         state.decisionBusy = false;
-        if (ev.ok) state.selectedRunId = null;
+        if (ev.ok) {
+          state.selectedRunId = null;
+          resetApprovalSelectionState();
+        }
         updateDecisionButtons();
+        break;
+      case 'approval_details':
+        state.approvalDetails = ev;
+        state.approvalDetailsRunId = ev.run_id;
+        if (state.selectedRunId === ev.run_id) renderApprovalDetails(ev);
+        break;
+      case 'approval_details_error':
+        if (state.selectedRunId === ev.run_id) {
+          state.detailsError = ev.message || 'Détails indisponibles.';
+          renderApprovalDetailsPlaceholder('Impossible de charger les détails : ' + (ev.message || 'erreur inconnue'), 'danger');
+        }
+        break;
+      case 'download_busy':
+        state.downloadBusy = !!ev.busy;
+        state.downloadRunId = ev.busy ? ev.run_id : null;
+        updateApprovalDownloadButtons();
+        break;
+      case 'download_progress':
+        applyDownloadProgress(ev);
+        break;
+      case 'download_info':
+        state.downloadInfo = ev.message || '';
+        {
+          const info = $('#approval-download-info');
+          if (info && ev.message) {
+            info.textContent = ev.message;
+            info.className = 'feedback warn';
+          }
+        }
+        break;
+      case 'download_done':
+        state.downloadBusy = false;
+        state.downloadRunId = null;
+        state.downloadResult = ev;
+        if (state.selectedRunId === ev.run_id) {
+          renderDownloadDone(ev);
+          applyDownloadProgress({
+            run_id: ev.run_id,
+            value: 100,
+            percent: 100,
+            status: { text: 'Téléchargement terminé.', tone: 'success' },
+          });
+        }
+        updateApprovalDownloadButtons();
+        break;
+      case 'download_error':
+        state.downloadBusy = false;
+        state.downloadRunId = null;
+        if (state.selectedRunId === ev.run_id) {
+          applyDownloadProgress({
+            run_id: ev.run_id,
+            value: 0,
+            percent: null,
+            status: { text: 'Échec : ' + (ev.message || 'téléchargement impossible'), tone: 'danger' },
+          });
+          const info = $('#approval-download-info');
+          if (info) {
+            info.textContent = ev.message || '';
+            info.className = 'feedback error';
+          }
+        }
+        updateApprovalDownloadButtons();
+        break;
+      case 'app_update':
+        state.appUpdate = ev;
+        state.appUpdateStatus = ev.available
+          ? `Mise à jour disponible : v${ev.latest}`
+          : 'Le logiciel est à jour.';
+        if (ev.available && state.appUpdateNotified !== ev.latest) {
+          state.appUpdateNotified = ev.latest;
+          showToast(
+            'info',
+            'Mise à jour disponible',
+            `Miles Updates v${ev.latest} est prête à être installée depuis Réglages.`
+          );
+        }
+        renderAppUpdateUI();
+        break;
+      case 'app_update_error':
+        if (!state.appUpdate) {
+          state.appUpdateStatus = 'Vérification impossible (hors ligne ou manifeste indisponible).';
+          renderAppUpdateUI();
+        }
+        break;
+      case 'app_update_status':
+        applyAppUpdateProgress(ev);
+        break;
+      case 'app_update_restart':
+        showToast('success', 'Mise à jour prête', ev.message || 'Le logiciel redémarre…');
+        renderAppUpdateUI();
+        break;
+      case 'download_cancelled':
+        state.downloadBusy = false;
+        state.downloadRunId = null;
+        if (state.selectedRunId === ev.run_id) {
+          applyDownloadProgress({
+            run_id: ev.run_id,
+            value: 0,
+            percent: null,
+            status: { text: ev.message || 'Téléchargement annulé.', tone: '' },
+          });
+        }
+        updateApprovalDownloadButtons();
         break;
       case 'checking':
         setIsoChecking(ev.name);
@@ -2053,6 +2627,14 @@
       if (approveBtn) approveBtn.addEventListener('click', () => confirmDecision(true));
       const refuseBtn = $('#refuse-btn');
       if (refuseBtn) refuseBtn.addEventListener('click', () => confirmDecision(false));
+      const approvalDownloadBtn = $('#approval-download-btn');
+      if (approvalDownloadBtn) approvalDownloadBtn.addEventListener('click', () => onApprovalDownload(false));
+      const approvalSandboxBtn = $('#approval-sandbox-btn');
+      if (approvalSandboxBtn) approvalSandboxBtn.addEventListener('click', () => onApprovalDownload(true));
+      const approvalOpenFolderBtn = $('#approval-open-folder-btn');
+      if (approvalOpenFolderBtn) approvalOpenFolderBtn.addEventListener('click', onOpenApprovalFolder);
+      const approvalCancelDownloadBtn = $('#approval-cancel-download-btn');
+      if (approvalCancelDownloadBtn) approvalCancelDownloadBtn.addEventListener('click', onCancelApprovalDownload);
       const saveTokenBtn = $('#updates-save-token-btn');
       if (saveTokenBtn) saveTokenBtn.addEventListener('click', onSaveToken);
       const tokenInput = $('#updates-token-input');
@@ -2075,6 +2657,10 @@
       }
       const clearFinishedBtn = $('#clear-finished-btn');
       if (clearFinishedBtn) clearFinishedBtn.addEventListener('click', onClearFinished);
+      const appUpdateCheckBtn = $('#app-update-check-btn');
+      if (appUpdateCheckBtn) appUpdateCheckBtn.addEventListener('click', onCheckAppUpdate);
+      const appUpdateInstallBtn = $('#app-update-install-btn');
+      if (appUpdateInstallBtn) appUpdateInstallBtn.addEventListener('click', onInstallAppUpdate);
       const versionInput = $('#bundle-version');
       if (versionInput) {
         versionInput.addEventListener('input', () => {
@@ -2146,6 +2732,7 @@
     state.boxUrl = boot.box_url || '';
     state.boxTokenSaved = !!boot.box_token_saved;
     state.boxConfigured = !!boot.box_configured;
+    state.appVersion = boot.version || state.appVersion;
 
     document.title =
       state.mode === 'updates'
@@ -2174,6 +2761,12 @@
     updateConnection();
     if (state.mode === 'updates') {
       renderTracking();
+      renderAppUpdateUI();
+      if (state.api && state.api.check_app_update) {
+        setTimeout(() => {
+          if (state.api && state.api.check_app_update) state.api.check_app_update().catch(() => {});
+        }, 700);
+      }
     }
 
     if (boot.welcome && boot.welcome.title) {

@@ -38,7 +38,9 @@ permissions:
   contents: write
 
 concurrency:
-  group: ab-publication
+  # Groupe unique par fichier : evite qu'un ancien bundle en attente bloque
+  # une nouvelle publication.
+  group: ab-publication-${{ inputs.asset_name }}
   cancel-in-progress: false
 
 jobs:
