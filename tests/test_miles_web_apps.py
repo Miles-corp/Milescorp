@@ -64,6 +64,17 @@ PENDING = [
 
 
 class UpdatesWebApiTest(unittest.TestCase):
+    def setUp(self) -> None:
+        import shutil
+
+        self._tmp = tempfile.mkdtemp(prefix="miles-web-tracking-")
+        self._tracking_patch = mock.patch.object(
+            web.tracking_mod, "TRACKING_PATH", Path(self._tmp) / "tracking.json"
+        )
+        self._tracking_patch.start()
+        self.addCleanup(self._tracking_patch.stop)
+        self.addCleanup(shutil.rmtree, self._tmp, True)
+
     def test_bootstrap_sans_jeton_puis_enregistrement(self) -> None:
         saved: list[dict] = []
         with mock.patch.object(web.updates_mod, "load_config", return_value={}), mock.patch.object(
@@ -330,6 +341,22 @@ class WebUiFilesTest(unittest.TestCase):
         html = (TOOLS / "webui" / "index.html").read_text(encoding="utf-8")
         self.assertIn("pywebview-drag-region", html)
         self.assertIn("../assets/miles-logo-128.png", html)
+        # Un seul logo dans l'interface (celui déposé par l'animation d'intro).
+        self.assertNotIn("titlebar-logo", html)
+        self.assertIn("miles-intro.mp4", html)
+        # Écran de confirmation, Ranger, onglet Suivi et réglages box.
+        self.assertIn("publish-success", html)
+        self.assertIn("ranger-btn", html)
+        self.assertIn('data-view="suivi"', html)
+        self.assertIn("box-url-input", html)
+        self.assertIn("tracking-list", html)
+        self.assertTrue((TOOLS / "webui" / "media" / "miles-intro.mp4").is_file())
+        self.assertGreater((TOOLS / "webui" / "media" / "miles-intro.mp4").stat().st_size, 100000)
+        js = (TOOLS / "webui" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("startIntro", js)
+        self.assertIn("onRanger", js)
+        self.assertIn("refresh_tracking", js)
+        self.assertIn("save_box_settings", js)
 
 
 if __name__ == "__main__":

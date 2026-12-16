@@ -54,6 +54,7 @@ if __package__ in (None, ""):  # pragma: no cover - dépend du mode d'appel
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from app.interface.companion import (
+    ab_status,
     applets,
     audit,
     auth,
@@ -977,8 +978,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
         )
 
     # ---------------------------------------------------------------- API
+    def _box_status_token_ok(self) -> bool:
+        """Jeton de lecture dédié pour `/api/companion/ab-status` (X-Miles-Box-Token)."""
+        expected = ab_status.read_status_token()
+        if not expected:
+            return False
+        provided = str(self.headers.get("X-Miles-Box-Token") or "").strip()
+        if not provided:
+            return False
+        return secrets.compare_digest(provided, expected)
+
     def _api_get(self, path: str) -> None:
         suffix = path[len("/api/companion/"):]
+
+        # Suivi A/B en lecture seule : jeton dédié (application Miles Updates)
+        # ou session Companion authentifiée. Route sans effet de bord.
+        if suffix == "ab-status":
+            if not self._box_status_token_ok():
+                session = self._require_session()
+                if session is None:
+                    return
+            try:
+                status_payload = ab_status.call_status()
+            except ab_status.BoxStatusError as exc:
+                self._error(503, str(exc))
+                return
+            self._send_json(200, status_payload)
+            return
 
         # Porte d'entrée : le code de la box est exigé avant tout le reste
         # (sauf la porte elle-même et le health check de supervision).

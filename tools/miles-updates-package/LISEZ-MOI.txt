@@ -1,4 +1,4 @@
-MILES UPDATES 3.0 - application unique pour les deux fondateurs
+MILES UPDATES 3.2 - application unique pour les deux fondateurs
 ===============================================================
 
 Miles Updates est l'application identique a installer sur le PC des deux
@@ -42,9 +42,10 @@ configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
    - Copier le jeton (il ne sera plus affiche).
 
 4. UTILISER
-   Ouvrir « Miles Updates » sur le Bureau. Au premier lancement, l'onglet
-   « Reglages » s'ouvre : coller le jeton dans « Nouveau jeton » puis
-   « Enregistrer le jeton ».
+   Ouvrir « Miles Updates » sur le Bureau. Une courte animation 3D d'ouverture
+   (environ 10 s) se joue a chaque lancement ; appuyer sur Echap ou cliquer
+   pour la passer. Au premier lancement, l'onglet « Reglages » s'ouvre :
+   coller le jeton dans « Nouveau jeton » puis « Enregistrer le jeton ».
 
    - PROPOSER UNE MISE A JOUR : onglet « Publier », glisser-deposer (ou
      cliquer pour choisir) une ISO (.iso) ou un bundle (.raucb). L'ISO est
@@ -53,9 +54,22 @@ configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
      « Envoyer ... et demander l'approbation ».
    - ANNULER : pendant l'envoi, cliquer « Annuler l'envoi » (le transfert
      s'arrete et les parties deja envoyees sont nettoyees).
+   - APRES L'ENVOI : un ecran « C'est bien envoye » confirme le type, la
+     version, le SHA-256 et l'heure. Cliquer sur « Ranger dans Suivi » pour
+     deplacer la demande dans le nouvel onglet « Suivi » (revelation animee)
+     et liberer « Publier » pour une nouvelle demande, ou sur « Fermer le
+     logiciel ». L'onglet « Suivi » n'apparait que s'il y a quelque chose a
+     suivre. A la reouverture, l'avancement (approbation, publication,
+     telechargement/installation sur la box) est affiche automatiquement et
+     une notification Windows signale les changements survenus entre-temps.
    - APPROUVER ou REFUSER : onglet « Approbations », selectionner la demande
      (badge ISO ou Bundle OTA) puis « Approuver » ou « Refuser ». Un e-mail
      GitHub peut aussi arriver. Sans approbation de l'autre fondateur, rien
      n'est signe ni publie.
+   - SUIVI REEL DE LA BOX (optionnel) : dans « Reglages > Suivi de la box »,
+     saisir l'URL du Companion de la box (ex. http://miles.local:8787) et le
+     jeton de lecture box. Sans cette configuration, le suivi affiche les
+     etapes GitHub et l'estimation horaire (verifications a 01h/07h/13h/19h,
+     redemarrage a 03h00).
 
 Aucune cle privee ni aucun jeton n'est contenu dans ce paquet.

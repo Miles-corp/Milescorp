@@ -196,18 +196,29 @@ fi
 sync
 umount "$MOUNT_B"
 
-# Both firmware modes use one config/environment on the shared ESP. BIOS
-# GRUB is installed in the GPT BIOS boot partition; UEFI has a removable
-# fallback loader as well as the normal MILES directory.
+# Les deux modes firmware partagent la même config/grubenv sur l'ESP, mais
+# chaque cible GRUB n'est installée que si ses modules sont présents : une
+# installation Debian UEFI ne fournit pas grub-pc-bin (i386-pc) et une
+# installation BIOS ne fournit pas x86_64-efi. On exige au moins une cible.
 install -d -m 0755 "$GRUB_DIR"
-grub-install --target=i386-pc --boot-directory="$EFI/EFI/MILES" --recheck "$DISK"
+GRUB_TARGETS=0
+if [[ -f /usr/lib/grub/i386-pc/modinfo.sh ]]; then
+    grub-install --target=i386-pc --boot-directory="$EFI/EFI/MILES" --recheck "$DISK" \
+        || fail "installation GRUB BIOS (i386-pc) échouée"
+    GRUB_TARGETS=$((GRUB_TARGETS + 1))
+else
+    log "modules GRUB BIOS absents (système UEFI) : installation i386-pc ignorée"
+fi
 if [[ -f /usr/lib/grub/x86_64-efi/modinfo.sh ]]; then
     grub-install --target=x86_64-efi --efi-directory="$EFI" \
         --boot-directory="$EFI/EFI/MILES" --bootloader-id=MILES \
-        --no-nvram --removable --recheck
+        --no-nvram --removable --recheck \
+        || fail "installation GRUB UEFI (x86_64-efi) échouée"
+    GRUB_TARGETS=$((GRUB_TARGETS + 1))
 else
     log "modules GRUB EFI absents (système BIOS) : installation UEFI ignorée"
 fi
+[[ "$GRUB_TARGETS" -ge 1 ]] || fail "aucun module GRUB (BIOS ni UEFI) disponible"
 install -m 0644 /opt/Milescorp/hardware/packages/usb-installer/miles-ab-grub.cfg \
     "$GRUB_DIR/grub.cfg"
 grub-script-check "$GRUB_DIR/grub.cfg"

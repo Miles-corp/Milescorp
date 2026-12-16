@@ -7,6 +7,10 @@
   <link rel="stylesheet" href="styles.css">
 </head>
 <body data-mode="updates">
+  <div id="intro-overlay" class="intro-overlay" hidden aria-label="Animation d’ouverture MILES">
+    <video id="intro-video" class="intro-video" src="media/miles-intro.mp4" preload="auto" playsinline></video>
+    <button id="intro-skip" class="intro-skip" type="button">Passer <kbd>Échap</kbd></button>
+  </div>
   <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.2 4.2L19 7"/></symbol>
@@ -30,7 +34,6 @@
   <div class="app">
     <header class="titlebar pywebview-drag-region">
       <div class="titlebar-brand">
-        <img class="titlebar-logo" src="../assets/miles-logo-40.png" alt="" draggable="false">
         <span class="titlebar-name">MILES</span>
         <span class="titlebar-sep">/</span>
         <span class="titlebar-tag" id="titlebar-tag">Updates</span>
@@ -51,7 +54,7 @@
     <div class="shell">
       <aside class="sidebar">
         <div class="brand">
-          <img class="brand-logo" src="../assets/miles-logo-128.png" alt="MILES" draggable="false">
+          <img id="brand-logo" class="brand-logo" src="../assets/miles-logo-128.png" alt="MILES" draggable="false">
           <div class="brand-text">
             <span class="brand-name">MILES</span>
             <span class="brand-tag" id="brand-tag">UPDATES CONSOLE</span>
@@ -69,7 +72,7 @@
           </span>
           <svg class="icon icon-sm conn-arrow"><use href="#i-sliders"/></svg>
         </button>
-        <div class="sidebar-foot">MILES v2.9 · interface fluide</div>
+        <div class="sidebar-foot">MILES v3.2 · interface fluide</div>
       </aside>
 
       <main class="main">
@@ -87,8 +90,8 @@
 
           <div class="views" id="views">
             <!-- ===================== UPDATES ===================== -->
-            <section class="view" data-view="publish" data-mode="updates">
-              <div class="grid grid-publish">
+            <section class="view" id="publish-section" data-view="publish" data-mode="updates">
+              <div class="grid grid-publish" id="publish-form">
                 <article class="card card-publish">
                   <div class="card-head">
                     <div>
@@ -176,6 +179,26 @@
                   </article>
                 </aside>
               </div>
+
+              <div id="publish-success" class="publish-success" hidden>
+                <article class="card success-card">
+                  <div class="success-orb" aria-hidden="true">
+                    <svg class="icon"><use href="#i-check"/></svg>
+                  </div>
+                  <span class="chip green">Demande envoyée</span>
+                  <h2 id="success-title">C’est bien envoyé</h2>
+                  <p id="success-subtitle" class="muted">La demande attend l’approbation de l’autre fondateur.</p>
+                  <div class="success-details" id="success-details"></div>
+                  <div class="success-actions">
+                    <button id="ranger-btn" class="btn btn-primary btn-lg" type="button">
+                      <span>Ranger dans Suivi</span>
+                      <svg class="icon"><use href="#i-arrow"/></svg>
+                    </button>
+                    <button id="close-app-btn" class="btn btn-ghost btn-lg" type="button">Fermer le logiciel</button>
+                  </div>
+                  <p class="hint">« Ranger » déplace cette demande dans l’onglet Suivi et libère Publier pour une nouvelle demande.</p>
+                </article>
+              </div>
             </section>
 
             <section class="view" data-view="approvals" data-mode="updates">
@@ -211,6 +234,17 @@
               </div>
             </section>
 
+            <section class="view" data-view="suivi" data-mode="updates">
+              <div class="tracking-toolbar">
+                <div class="sync-state">
+                  <span class="pulse-dot"></span>
+                  <span>Progression mise à jour automatiquement toutes les 15 s</span>
+                </div>
+                <button id="clear-finished-btn" class="btn btn-ghost btn-sm" type="button">Effacer les terminées</button>
+              </div>
+              <div id="tracking-list" class="tracking-list"></div>
+            </section>
+
             <section class="view" data-view="settings" data-mode="updates">
               <div class="grid grid-settings">
                 <article class="card">
@@ -243,6 +277,27 @@
                     <li>Le bundle reste dans le dépôt privé.</li>
                     <li>Publication du manifeste uniquement après approbation de l’autre fondateur.</li>
                   </ul>
+                </article>
+                <article class="card card-box-settings">
+                  <h2>Suivi de la box</h2>
+                  <p class="muted">Affiche l’avancement réel de la box (téléchargement, installation sur le slot inactif, redémarrage) dans l’onglet Suivi. Optionnel : sans cette configuration, le suivi affiche les étapes GitHub et l’estimation horaire de la box.</p>
+                  <div class="box-settings-grid">
+                    <label class="field">
+                      <span>URL du Companion de la box</span>
+                      <div class="input-wrap">
+                        <input id="box-url-input" type="text" placeholder="http://miles.local:8787" autocomplete="off" spellcheck="false">
+                      </div>
+                    </label>
+                    <label class="field">
+                      <span>Jeton de lecture box</span>
+                      <div class="input-wrap">
+                        <input id="box-token-input" type="password" placeholder="jeton X-Miles-Box-Token" autocomplete="off" spellcheck="false">
+                      </div>
+                    </label>
+                  </div>
+                  <p class="hint">Laisser vide pour conserver le jeton box existant. Il est chiffré localement (DPAPI) et n’est jamais affiché.</p>
+                  <button id="save-box-btn" class="btn btn-primary" type="button">Enregistrer le suivi box</button>
+                  <p id="box-settings-feedback" class="feedback">Suivi box non configuré.</p>
                 </article>
               </div>
             </section>

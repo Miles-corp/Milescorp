@@ -4,6 +4,7 @@
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const urlParams = new URLSearchParams(window.location.search);
 
   const ICONS = {
     upload: '#i-upload',
@@ -40,6 +41,10 @@
         title: 'Approbations',
         subtitle: 'Validez ou refusez les mises à jour proposées par l’autre fondateur.',
       },
+      suivi: {
+        title: 'Suivi des demandes',
+        subtitle: 'Progression de l’envoi, de l’approbation et de l’installation sur la box.',
+      },
       settings: {
         title: 'Réglages',
         subtitle: 'Compte GitHub, stockage privé et sécurité locale du jeton.',
@@ -69,6 +74,7 @@
     updates: [
       { key: 'publish', label: 'Publier', icon: 'upload' },
       { key: 'approvals', label: 'Approbations', icon: 'check', badge: true },
+      { key: 'suivi', label: 'Suivi', icon: 'clock' },
       { key: 'settings', label: 'Réglages', icon: 'sliders' },
       { key: 'journal', label: 'Journal', icon: 'log' },
     ],
@@ -101,6 +107,15 @@
     isoCurrentOk: false,
     logLines: [],
     lastNavBadge: -1,
+    tracking: [],
+    hasActiveTracking: false,
+    forceSuiviTab: false,
+    lastRequest: null,
+    boxUrl: '',
+    boxTokenSaved: false,
+    boxConfigured: false,
+    introDone: true,
+    confirmingPublish: false,
   };
 
   let navBadgeEl = null;
@@ -141,6 +156,72 @@
     ];
     let firstRefresh = true;
     let selectedKind = null;
+    let trackingRefreshed = false;
+    let savedBoxUrl = '';
+    let savedBoxToken = false;
+    const STATUS_LABELS = {
+      awaiting_approval: 'En attente d’approbation',
+      approved: 'Approuvée — publication en cours',
+      published: 'Manifeste signé et publié',
+      box_waiting: 'En attente de la box',
+      box_downloading: 'Téléchargement sur la box',
+      box_installing: 'Installation sur la box',
+      box_reboot_pending: 'Installée — redémarrage planifié',
+      box_installed: 'Mise à jour installée',
+      rejected: 'Demande refusée',
+      failed: 'Échec de la publication',
+      cancelled: 'Demande annulée',
+    };
+    const STATUS_DETAILS = {
+      awaiting_approval: 'En attente de l’approbation de l’autre fondateur.',
+      approved: 'Approuvée — GitHub Actions signe et publie le manifeste…',
+      published: 'Manifeste signé et publié.',
+      box_waiting: 'En attente de la box — vérification automatique à 01h/07h/13h/19h, redémarrage à 03h00.',
+      box_downloading: 'La box a détecté la mise à jour — téléchargement du bundle en cours.',
+      box_installing: 'Bundle téléchargé et vérifié — installation sur le slot inactif en cours.',
+      box_reboot_pending: 'Installée sur le slot B — redémarrage planifié à 03h00.',
+      box_installed: 'Mise à jour installée et active sur la box.',
+      rejected: 'Demande refusée ou publication échouée.',
+    };
+    const stepsFor = (kind, status) => {
+      const terminalDone = kind === 'iso' && status === 'published';
+      if (status === 'awaiting_approval') return ['done', 'active', 'idle', 'idle'];
+      if (status === 'approved') return ['done', 'done', 'active', 'idle'];
+      if (status === 'published') return terminalDone ? ['done', 'done', 'done', 'done'] : ['done', 'done', 'done', 'active'];
+      if (['box_waiting', 'box_downloading', 'box_installing', 'box_reboot_pending'].includes(status)) return ['done', 'done', 'done', 'active'];
+      if (status === 'box_installed') return ['done', 'done', 'done', 'done'];
+      if (['rejected', 'failed', 'cancelled'].includes(status)) return ['done', 'error', 'idle', 'idle'];
+      return ['done', 'active', 'idle', 'idle'];
+    };
+    const isActiveStatus = (kind, status) => !(['box_installed', 'rejected', 'failed', 'cancelled'].includes(status) || (kind === 'iso' && status === 'published'));
+    const makeTrackingEntry = (data) => {
+      const kind = data.kind || 'bundle';
+      const status = data.status || 'awaiting_approval';
+      const now = new Date();
+      const created = data.created_text || now.toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      return {
+        id: data.id || ('demo-' + Math.random().toString(16).slice(2, 10)),
+        run_id: data.run_id || 2147483001,
+        kind,
+        name: data.name || (kind === 'iso' ? 'miles-debian13-autoinstall-20261216-ab7.iso' : 'miles-ab-1.1.1.raucb'),
+        version: data.version || (kind === 'iso' ? '1.1.0' : '1.1.1'),
+        sha256: data.sha256 || (kind === 'iso' ? isoResult.sha256 : 'a'.repeat(64)),
+        size: data.size || (kind === 'iso' ? 872742912 : 937366757),
+        size_text: data.size_text || (kind === 'iso' ? '832.3 Mio' : '893.9 Mio'),
+        notes: data.notes || '',
+        created_at: data.created_at || now.toISOString(),
+        created_text: created,
+        updated_at: data.updated_at || now.toISOString(),
+        status,
+        status_label: STATUS_LABELS[status] || status,
+        detail: data.detail || STATUS_DETAILS[status] || '',
+        steps: stepsFor(kind, status),
+        step_labels: kind === 'iso' ? ['Dépôt privé', 'Approbation', 'Signature', 'Publication'] : ['Dépôt privé', 'Approbation', 'Signature', 'Box MILES'],
+        active: isActiveStatus(kind, status),
+        run_url: '',
+        box_checked_at: '',
+      };
+    };
     const isoResult = {
       ok: true,
       name: 'miles-debian13-autoinstall-20261216-ab7.iso',
@@ -163,6 +244,11 @@
       errors: [],
       ab_install: false,
     };
+    const trackingItems = params.get('tracking') === '1' ? [
+      makeTrackingEntry({ id: 'demo-bundle', kind: 'bundle', version: '1.1.1', status: 'box_reboot_pending', notes: 'Premier bundle OTA de test', created_text: '16/12/2026 18:40' }),
+      makeTrackingEntry({ id: 'demo-iso', kind: 'iso', version: '1.1.0', status: 'awaiting_approval', created_text: '16/12/2026 18:15' }),
+    ] : [];
+    const activeTracking = () => trackingItems.some((item) => item.active);
     async function selectPreviewFile(kind) {
       selectedKind = kind;
       if (kind === 'iso') {
@@ -192,13 +278,20 @@
     }
     const api = {
       async bootstrap() {
+        let initialView = saved ? (previewMode === 'iso' ? 'send' : 'publish') : 'settings';
+        if (saved && previewMode !== 'iso' && activeTracking()) initialView = 'suivi';
         return {
           ok: true,
           mode: previewMode,
           has_token: saved,
           token_saved: saved,
           repo: 'Miles-corp/miles-iso-private',
-          initial_view: saved ? (previewMode === 'iso' ? 'send' : 'publish') : 'settings',
+          initial_view: initialView,
+          tracking: trackingItems.slice(),
+          has_active_tracking: activeTracking(),
+          box_url: savedBoxUrl,
+          box_token_saved: savedBoxToken,
+          box_configured: !!(savedBoxUrl && savedBoxToken),
           welcome: saved
             ? null
             : {
@@ -208,7 +301,7 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.0',
+          version: '3.2',
         };
       },
       async poll() {
@@ -270,10 +363,55 @@
           push({ type: 'timeline', states: ['done', 'active', 'idle', 'idle'] });
           push({ type: 'publish_progress', value: 100, percent: 100, status: { text: 'Demande envoyée — en attente de l’approbation de l’autre fondateur.', tone: 'success' } });
           const ver = isIso ? '1.1.0' : version || '1.1.1';
+          const entry = makeTrackingEntry({
+            kind: isIso ? 'iso' : 'bundle',
+            version: ver,
+            name: isIso ? isoResult.name : bundleResult.name,
+            sha256: isIso ? isoResult.sha256 : 'a'.repeat(64),
+            notes: notes || '',
+            status: 'awaiting_approval',
+            run_id: isIso ? 2147483002 : 2147483003,
+          });
+          trackingItems.unshift(entry);
+          push({ type: 'publish_success', request: entry, items: trackingItems.slice(), has_active: activeTracking() });
+          push({ type: 'tracking', items: trackingItems.slice(), has_active: activeTracking() });
           push({ type: 'log', level: 'success', message: (isIso ? 'ISO ' : 'Bundle ') + ver + ' envoyé ; demande de publication en attente d’approbation (environnement ota-production).', time: now() });
           push({ type: 'toast', kind: 'success', title: 'Demande envoyée', message: (isIso ? 'ISO ' : 'Bundle ') + ver + ' — l’autre fondateur doit maintenant approuver.' });
           push({ type: 'publish_busy', busy: false });
         })();
+        return { ok: true };
+      },
+      async ranger(entryId) {
+        const entry = trackingItems.find((item) => item.id === entryId) || trackingItems[0];
+        if (!entry) return { ok: false, error: 'Demande introuvable.' };
+        push({ type: 'tracking', items: trackingItems.slice(), has_active: activeTracking() });
+        return { ok: true, entry, items: trackingItems.slice(), has_active: activeTracking() };
+      },
+      async refresh_tracking() {
+        if (trackingRefreshed) return { ok: true };
+        trackingRefreshed = true;
+        setTimeout(() => {
+          push({ type: 'tracking', items: trackingItems.slice(), has_active: activeTracking() });
+          if (params.get('notif') === '1' && trackingItems.length) {
+            push({ type: 'notification', kind: 'success', title: 'Demande approuvée', message: 'Bundle OTA 1.1.1 — manifeste signé et publié.' });
+          }
+        }, 180);
+        return { ok: true };
+      },
+      async save_box_settings(url, token) {
+        if (url) savedBoxUrl = url;
+        if (token) savedBoxToken = true;
+        push({ type: 'toast', kind: 'success', title: 'Suivi box enregistré', message: 'URL et jeton de lecture pris en compte.' });
+        return { ok: true, box_url: savedBoxUrl, box_token_saved: savedBoxToken, box_configured: !!(savedBoxUrl && savedBoxToken) };
+      },
+      async clear_finished_tracking() {
+        for (let i = trackingItems.length - 1; i >= 0; i -= 1) {
+          if (!trackingItems[i].active) trackingItems.splice(i, 1);
+        }
+        push({ type: 'tracking', items: trackingItems.slice(), has_active: activeTracking() });
+        return { ok: true, items: trackingItems.slice(), has_active: activeTracking() };
+      },
+      async intro_done() {
         return { ok: true };
       },
       async cancel() {
@@ -451,15 +589,35 @@
     state.lastNavBadge = count;
   }
 
-  function buildNav(mode) {
+  function showSuiviTab() {
+    return (
+      state.mode === 'updates' &&
+      ((!!state.hasActiveTracking && !state.confirmingPublish) ||
+        !!state.forceSuiviTab ||
+        state.view === 'suivi')
+    );
+  }
+
+  function applyNavActive() {
+    $$('.nav-item').forEach((btn) => {
+      const active = btn.dataset.nav === state.view;
+      btn.classList.toggle('active', active);
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+  }
+
+  function buildNav(mode, opts = {}) {
     const nav = $('#nav');
     if (!nav) return;
     nav.innerHTML = '';
     navBadgeEl = null;
     for (const item of NAV_ITEMS[mode] || []) {
+      if (item.key === 'suivi' && !showSuiviTab()) continue;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'nav-item';
+      if (item.key === 'suivi' && opts.revealSuivi) btn.classList.add('revealing');
       btn.dataset.nav = item.key;
       btn.innerHTML = iconSvg(item.icon);
       const label = document.createElement('span');
@@ -474,6 +632,16 @@
       }
       btn.addEventListener('click', () => switchView(item.key));
       nav.append(btn);
+    }
+    applyNavActive();
+    if (navBadgeEl) {
+      const count = state.pending.length;
+      if (count > 0) {
+        navBadgeEl.textContent = String(count);
+        navBadgeEl.classList.remove('hidden');
+      } else {
+        navBadgeEl.classList.add('hidden');
+      }
     }
   }
 
@@ -490,18 +658,14 @@
     const info = (VIEW_INFO[state.mode] || {})[key];
     if (!info) return;
     if (state.view === key) return;
+    const prevView = state.view;
     state.view = key;
     $$('.view').forEach((view) => {
       const active = view.dataset.view === key;
       view.classList.toggle('active', active);
       view.setAttribute('aria-hidden', active ? 'false' : 'true');
     });
-    $$('.nav-item').forEach((btn) => {
-      const active = btn.dataset.nav === key;
-      btn.classList.toggle('active', active);
-      if (active) btn.setAttribute('aria-current', 'page');
-      else btn.removeAttribute('aria-current');
-    });
+    applyNavActive();
     const titleEl = $('#page-title');
     const subEl = $('#page-subtitle');
     if (titleEl && subEl) {
@@ -526,6 +690,14 @@
     if (key === 'journal') {
       const list = $('#log-list');
       if (list) list.scrollTop = list.scrollHeight;
+    }
+    if (key === 'suivi') {
+      renderTracking();
+    }
+    if (prevView === 'suivi' && key !== 'suivi' && !state.hasActiveTracking) {
+      // Rien à suivre : l'onglet Suivi se masque en quittant sa vue.
+      state.forceSuiviTab = false;
+      buildNav(state.mode);
     }
   }
 
@@ -909,6 +1081,307 @@
     if (newIds.length > 0 && !ev.first) playChime();
   }
 
+  // ---------------------------------------------------------------------
+  // Confirmation d'envoi, Suivi, Ranger, paramètres box
+  // ---------------------------------------------------------------------
+
+  function resetPublishForm() {
+    state.fileKind = null;
+    state.selectedFileValid = false;
+    state.cancelBusy = false;
+    state.publishing = false;
+    state.lastRequest = null;
+    const dz = $('#bundle-drop');
+    const title = $('#bundle-drop-title');
+    const sub = $('#bundle-drop-sub');
+    if (dz) dz.classList.remove('valid', 'invalid', 'busy', 'dragging');
+    if (title) title.textContent = 'Déposez une ISO ou un bundle .raucb ici';
+    if (sub) sub.textContent = 'ou cliquez pour choisir un fichier (pas un dossier)';
+    renderPublishPlaceholder(
+      'Aucun fichier sélectionné',
+      'Glissez une ISO (.iso) ou un bundle miles-ab-X.Y.Z.raucb, ou cliquez sur la zone.'
+    );
+    const versionInput = $('#bundle-version');
+    if (versionInput) {
+      versionInput.value = '';
+      versionInput.disabled = false;
+      versionInput.placeholder = '1.1.1';
+    }
+    const hint = $('#bundle-version-hint');
+    if (hint) hint.textContent = 'miles-ab-X.Y.Z.raucb';
+    const notes = $('#bundle-notes');
+    if (notes) notes.value = '';
+    updateTimelineKind('bundle');
+    setTimeline(['idle', 'idle', 'idle', 'idle']);
+    applyProgress('publish', 0, null, { text: 'Prêt à envoyer.', tone: '' }, '');
+    setPublishBusy(false);
+  }
+
+  function makeSuccessDetail(label, value, mono = false) {
+    const row = document.createElement('div');
+    row.className = 'success-detail';
+    const lab = document.createElement('span');
+    lab.className = 'success-detail-label';
+    lab.textContent = label;
+    const val = document.createElement('strong');
+    val.className = 'success-detail-value' + (mono ? ' mono' : '');
+    val.textContent = value || '—';
+    row.append(lab, val);
+    return row;
+  }
+
+  function showPublishSuccess(ev) {
+    const entry = ev && ev.request ? ev.request : null;
+    if (!entry) return;
+    state.lastRequest = entry;
+    state.confirmingPublish = true;
+    if (Array.isArray(ev.items)) {
+      state.tracking = ev.items;
+      state.hasActiveTracking = ev.has_active !== undefined ? !!ev.has_active : state.tracking.some((i) => i.active);
+    }
+    const form = $('#publish-form');
+    const success = $('#publish-success');
+    if (form) form.hidden = true;
+    if (success) success.hidden = false;
+    const kindLabel = entry.kind === 'iso' ? 'ISO MILES' : 'Bundle OTA';
+    const title = $('#success-title');
+    const subtitle = $('#success-subtitle');
+    if (title) title.textContent = 'C’est bien envoyé';
+    if (subtitle) {
+      subtitle.textContent = `${kindLabel} ${entry.version || ''} · ${entry.name || ''}`;
+    }
+    const details = $('#success-details');
+    if (details) {
+      details.innerHTML = '';
+      details.append(
+        makeSuccessDetail('Type', kindLabel),
+        makeSuccessDetail('Version', entry.version || '—'),
+        makeSuccessDetail('Fichier', entry.name || '—'),
+        makeSuccessDetail('Taille', entry.size_text || '—'),
+        makeSuccessDetail('SHA-256', entry.sha256 || '—', true),
+        makeSuccessDetail('Envoyé le', entry.created_text || '—'),
+        makeSuccessDetail('Statut', entry.status_label || 'En attente d’approbation')
+      );
+    }
+    // L'onglet Suivi n'apparaît qu'au clic sur Ranger (ou à la réouverture).
+    if (showSuiviTab() === false) buildNav(state.mode);
+  }
+
+  function hidePublishSuccess() {
+    state.confirmingPublish = false;
+    const form = $('#publish-form');
+    const success = $('#publish-success');
+    if (success) success.hidden = true;
+    if (form) form.hidden = false;
+  }
+
+  function statusTone(status) {
+    if (status === 'awaiting_approval' || status === 'box_waiting') return 'gold';
+    if (status === 'approved' || status === 'box_downloading' || status === 'box_installing' || status === 'box_reboot_pending') return 'cyan';
+    if (status === 'published' || status === 'box_installed') return 'green';
+    if (status === 'rejected' || status === 'failed' || status === 'cancelled') return 'red';
+    return 'cyan';
+  }
+
+  function renderTracking() {
+    const list = $('#tracking-list');
+    if (!list) return;
+    list.innerHTML = '';
+    if (!state.tracking.length) {
+      const empty = document.createElement('div');
+      empty.className = 'card empty-state tracking-empty';
+      empty.innerHTML = `<div class="empty-orb">${iconSvg('clock')}</div><strong>Rien à suivre pour le moment</strong><span>Rangez une demande depuis l’écran de confirmation pour suivre son avancement ici.</span>`;
+      list.append(empty);
+      return;
+    }
+    for (const item of state.tracking) {
+      const card = document.createElement('article');
+      card.className = 'card tracking-card' + (item.active ? ' active' : ' terminal');
+      card.dataset.trackingId = item.id || '';
+
+      const top = document.createElement('div');
+      top.className = 'tracking-top';
+      const badges = document.createElement('div');
+      badges.className = 'tracking-badges';
+      const kind = item.kind === 'iso' ? 'iso' : 'bundle';
+      badges.append(makeChip(kind === 'iso' ? 'ISO' : 'Bundle OTA', kind === 'iso' ? 'cyan' : 'green'));
+      if (item.version) badges.append(makeChip(`Version ${item.version}`, 'gold'));
+      const pill = document.createElement('span');
+      pill.className = `status-pill ${statusTone(item.status)}`;
+      pill.textContent = item.status_label || item.status || '';
+      top.append(badges, pill);
+
+      const head = document.createElement('div');
+      head.className = 'tracking-head';
+      const h3 = document.createElement('h3');
+      h3.className = 'tracking-name';
+      h3.textContent = item.name || 'Mise à jour';
+      const meta = document.createElement('div');
+      meta.className = 'tracking-meta mono';
+      const metaParts = [item.size_text || ''];
+      if (item.created_text) metaParts.push(`envoyé le ${item.created_text}`);
+      if (item.run_id) metaParts.push(`exécution #${item.run_id}`);
+      if (item.box_checked_at) metaParts.push(`box vérifiée le ${item.box_checked_at}`);
+      meta.textContent = metaParts.filter(Boolean).join(' · ');
+      head.append(h3, meta);
+
+      const detail = document.createElement('p');
+      detail.className = 'tracking-detail';
+      detail.textContent = item.detail || '';
+
+      const steps = document.createElement('ol');
+      steps.className = 'tracking-steps';
+      const labels = Array.isArray(item.step_labels) && item.step_labels.length === 4
+        ? item.step_labels
+        : (kind === 'iso' ? ['Dépôt privé', 'Approbation', 'Signature', 'Publication'] : ['Dépôt privé', 'Approbation', 'Signature', 'Box MILES']);
+      const states = Array.isArray(item.steps) ? item.steps : ['done', 'active', 'idle', 'idle'];
+      labels.forEach((label, index) => {
+        const st = ['done', 'active', 'error', 'idle'].includes(states[index]) ? states[index] : 'idle';
+        const li = document.createElement('li');
+        li.className = `tracking-step ${st}`;
+        const node = document.createElement('span');
+        node.className = 'tracking-node';
+        if (st === 'done') node.innerHTML = iconSvg('check', 'icon-sm');
+        else if (st === 'error') node.textContent = '!';
+        else node.textContent = String(index + 1);
+        const text = document.createElement('span');
+        text.className = 'tracking-step-label';
+        text.textContent = label;
+        li.append(node, text);
+        steps.append(li);
+      });
+
+      card.append(top, head, detail, steps);
+      if (item.sha256) {
+        const shaBlock = document.createElement('div');
+        shaBlock.className = 'sha-block tracking-sha';
+        const shaLabel = document.createElement('span');
+        shaLabel.className = 'sha-label';
+        shaLabel.textContent = 'SHA-256';
+        const shaBox = document.createElement('div');
+        shaBox.className = 'sha-box';
+        shaBox.textContent = item.sha256;
+        shaBlock.append(shaLabel, shaBox);
+        card.append(shaBlock);
+      }
+      if (item.notes) {
+        const notes = document.createElement('p');
+        notes.className = 'tracking-notes';
+        notes.textContent = `Notes : ${item.notes}`;
+        card.append(notes);
+      }
+      list.append(card);
+    }
+  }
+
+  function updateTracking(ev) {
+    state.tracking = Array.isArray(ev.items) ? ev.items : [];
+    state.hasActiveTracking =
+      ev.has_active !== undefined ? !!ev.has_active : state.tracking.some((item) => item.active);
+    if (!state.hasActiveTracking && state.view !== 'suivi') {
+      state.forceSuiviTab = false;
+    }
+    if (!state.confirmingPublish && state.api && state.api.refresh_tracking && state.hasToken) {
+      // rien de plus : la boucle d'actualisation prend le relais
+    }
+    const hasTab = !!$('.nav-item[data-nav="suivi"]');
+    const shouldHave = showSuiviTab();
+    if (hasTab !== shouldHave) {
+      buildNav(state.mode);
+    }
+    renderTracking();
+  }
+
+  async function onRanger() {
+    const entry = state.lastRequest;
+    if (!entry) return;
+    const btn = $('#ranger-btn');
+    if (btn) btn.disabled = true;
+    try {
+      let res = null;
+      if (state.api && state.api.ranger) res = await state.api.ranger(entry.id);
+      if (res && res.ok === false) {
+        showToast('warn', 'Rangement impossible', res.error || 'Réessayez.');
+        if (btn) btn.disabled = false;
+        return;
+      }
+      if (res && Array.isArray(res.items)) {
+        state.tracking = res.items;
+        state.hasActiveTracking = res.has_active !== undefined ? !!res.has_active : state.tracking.some((item) => item.active);
+      } else if (!state.tracking.some((item) => item.id === entry.id)) {
+        state.tracking.unshift(entry);
+        state.hasActiveTracking = true;
+      }
+      state.forceSuiviTab = true;
+      hidePublishSuccess();
+      resetPublishForm();
+      buildNav(state.mode, { revealSuivi: true });
+      switchView('suivi', true);
+      renderTracking();
+      if (state.api && state.api.refresh_tracking) {
+        state.api.refresh_tracking().catch(() => {});
+      }
+    } catch (_err) {
+      showToast('error', 'Rangement impossible', 'Impossible de contacter le service local.');
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function updateBoxSettingsFeedback() {
+    const feedback = $('#box-settings-feedback');
+    if (!feedback) return;
+    if (state.boxConfigured) {
+      feedback.textContent = `Suivi box actif : ${state.boxUrl}`;
+      feedback.className = 'feedback ok';
+    } else if (state.boxUrl || state.boxTokenSaved) {
+      feedback.textContent = 'Suivi box partiel : renseignez l’URL du Companion et le jeton de lecture.';
+      feedback.className = 'feedback warn';
+    } else {
+      feedback.textContent = 'Suivi box non configuré (les étapes box affichent l’estimation horaire).';
+      feedback.className = 'feedback';
+    }
+  }
+
+  async function onSaveBoxSettings() {
+    const urlInput = $('#box-url-input');
+    const tokenInput = $('#box-token-input');
+    if (!urlInput || !tokenInput) return;
+    const url = urlInput.value.trim();
+    const token = tokenInput.value.trim();
+    try {
+      const res = await state.api.save_box_settings(url, token);
+      if (res && res.ok) {
+        if (token) tokenInput.value = '';
+        state.boxUrl = res.box_url || url;
+        state.boxTokenSaved = res.box_token_saved !== undefined ? !!res.box_token_saved : state.boxTokenSaved;
+        state.boxConfigured = res.box_configured !== undefined ? !!res.box_configured : !!(state.boxUrl && state.boxTokenSaved);
+        updateBoxSettingsFeedback();
+        if (state.hasToken && state.api.refresh_tracking) requestTrackingRefresh();
+      } else {
+        showToast('warn', 'Réglages box refusés', (res && res.error) || 'Vérifiez l’URL et le jeton.');
+      }
+    } catch (_err) {
+      showToast('error', 'Enregistrement impossible', 'Impossible de contacter le service local.');
+    }
+  }
+
+  async function onClearFinished() {
+    if (!state.api || !state.api.clear_finished_tracking) return;
+    try {
+      const res = await state.api.clear_finished_tracking();
+      if (res && res.ok) {
+        state.tracking = Array.isArray(res.items) ? res.items : [];
+        state.hasActiveTracking = !!res.has_active;
+        if (!state.hasActiveTracking) state.forceSuiviTab = false;
+        const hasTab = !!$('.nav-item[data-nav="suivi"]');
+        if (hasTab !== showSuiviTab()) buildNav(state.mode);
+        renderTracking();
+      }
+    } catch (_err) {
+      /* non critique */
+    }
+  }
+
   function playChime() {
     try {
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1217,6 +1690,16 @@
       case 'publish_busy':
         setPublishBusy(ev.busy);
         break;
+      case 'publish_success':
+        showPublishSuccess(ev);
+        break;
+      case 'tracking':
+        updateTracking(ev);
+        break;
+      case 'notification':
+        showToast(ev.kind || 'info', ev.title || 'Miles Updates', ev.message || '');
+        playChime();
+        break;
       case 'timeline':
         setTimeline(ev.states);
         break;
@@ -1316,15 +1799,29 @@
     }
   }
 
+  async function requestTrackingRefresh() {
+    if (!state.api || !state.hasToken || !state.api.refresh_tracking) return;
+    try {
+      await state.api.refresh_tracking();
+    } catch (_err) {
+      /* réessai à la prochaine actualisation */
+    }
+  }
+
   function ensureRefreshLoop() {
     if (state.mode !== 'updates') return;
     if (state.refreshTimer !== null) {
       requestRefresh();
+      requestTrackingRefresh();
       return;
     }
     requestRefresh();
+    if (state.tracking.length) requestTrackingRefresh();
     state.refreshTimer = setInterval(() => {
-      if (state.hasToken) requestRefresh();
+      if (state.hasToken) {
+        requestRefresh();
+        requestTrackingRefresh();
+      }
     }, 15000);
   }
 
@@ -1512,7 +2009,12 @@
     const maxBtn = $('#win-max');
     const closeBtn = $('#win-close');
     if (minBtn) minBtn.addEventListener('click', () => state.api.window_minimize().catch(() => {}));
-    if (maxBtn) maxBtn.addEventListener('click', () => state.api.window_toggle_maximize().catch(() => {}));
+    if (maxBtn) {
+      maxBtn.addEventListener('click', () => {
+        if (!state.introDone) return;
+        state.api.window_toggle_maximize().catch(() => {});
+      });
+    }
     if (closeBtn) closeBtn.addEventListener('click', () => state.api.window_close().catch(() => {}));
 
     const conn = $('#connection-card');
@@ -1559,6 +2061,20 @@
           if (event.key === 'Enter') onSaveToken();
         });
       }
+      const rangerBtn = $('#ranger-btn');
+      if (rangerBtn) rangerBtn.addEventListener('click', onRanger);
+      const closeAppBtn = $('#close-app-btn');
+      if (closeAppBtn) closeAppBtn.addEventListener('click', () => state.api.window_close().catch(() => {}));
+      const saveBoxBtn = $('#save-box-btn');
+      if (saveBoxBtn) saveBoxBtn.addEventListener('click', onSaveBoxSettings);
+      const boxTokenInput = $('#box-token-input');
+      if (boxTokenInput) {
+        boxTokenInput.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter') onSaveBoxSettings();
+        });
+      }
+      const clearFinishedBtn = $('#clear-finished-btn');
+      if (clearFinishedBtn) clearFinishedBtn.addEventListener('click', onClearFinished);
       const versionInput = $('#bundle-version');
       if (versionInput) {
         versionInput.addEventListener('input', () => {
@@ -1611,6 +2127,101 @@
   }
 
   // ---------------------------------------------------------------------
+  // Animation d'ouverture (vidéo 3D, passable avec Échap ou un clic)
+  // ---------------------------------------------------------------------
+
+  function startIntro() {
+    const overlay = $('#intro-overlay');
+    const video = $('#intro-video');
+    if (!overlay || !video) {
+      state.introDone = true;
+      return;
+    }
+    state.introDone = false;
+    document.body.classList.add('intro-active');
+    overlay.hidden = false;
+    const maxBtn = $('#win-max');
+    if (maxBtn) maxBtn.disabled = true;
+    let finished = false;
+    const timeouts = [];
+    const cleanup = () => {
+      document.removeEventListener('keydown', onKey, true);
+      video.removeEventListener('ended', onEnded);
+      video.removeEventListener('error', onError);
+      overlay.removeEventListener('click', onClick);
+      timeouts.forEach((id) => clearTimeout(id));
+    };
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      cleanup();
+      state.introDone = true;
+      try {
+        if (state.api && state.api.intro_done) state.api.intro_done();
+      } catch (_e) {
+        /* ignore */
+      }
+      document.body.classList.remove('intro-active');
+      if (maxBtn) maxBtn.disabled = false;
+      overlay.classList.add('leaving');
+      setTimeout(() => {
+        overlay.hidden = true;
+        overlay.remove();
+      }, 460);
+    };
+    const onKey = (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        finish();
+      }
+    };
+    const onEnded = () => finish();
+    const onError = () => finish();
+    const onClick = () => finish();
+    video.addEventListener('ended', onEnded);
+    video.addEventListener('error', onError);
+    overlay.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKey, true);
+    try {
+      video.currentTime = 0;
+      video.muted = false;
+      video.volume = 0.85;
+    } catch (_e) {
+      /* ignore */
+    }
+    let playPromise = null;
+    try {
+      playPromise = video.play();
+    } catch (_e) {
+      finish();
+      return;
+    }
+    if (playPromise && playPromise.catch) {
+      playPromise.catch(() => {
+        // Lecture avec son refusée : on tente en muet, sinon on passe l'intro.
+        try {
+          video.muted = true;
+          const retry = video.play();
+          if (retry && retry.catch) retry.catch(() => finish());
+        } catch (_e) {
+          finish();
+        }
+      });
+    }
+    timeouts.push(
+      setTimeout(() => {
+        if (!finished && (video.readyState < 2 || video.error)) finish();
+      }, 4500)
+    );
+    timeouts.push(
+      setTimeout(() => {
+        if (!finished) finish();
+      }, 14000)
+    );
+  }
+
+  // ---------------------------------------------------------------------
   // Initialisation
   // ---------------------------------------------------------------------
 
@@ -1621,6 +2232,11 @@
     state.hasToken = !!boot.has_token;
     state.tokenSaved = !!boot.token_saved;
     state.repo = boot.repo || '';
+    state.tracking = Array.isArray(boot.tracking) ? boot.tracking : [];
+    state.hasActiveTracking = !!boot.has_active_tracking;
+    state.boxUrl = boot.box_url || '';
+    state.boxTokenSaved = !!boot.box_token_saved;
+    state.boxConfigured = !!boot.box_configured;
 
     document.title =
       state.mode === 'updates'
@@ -1637,10 +2253,22 @@
       const repoInput = $('#iso-repo-input');
       if (repoInput) repoInput.value = state.repo || 'Miles-corp/miles-iso-private';
     }
+    if (state.mode === 'updates') {
+      const boxUrlInput = $('#box-url-input');
+      if (boxUrlInput) boxUrlInput.value = state.boxUrl || '';
+      updateBoxSettingsFeedback();
+    }
     wireEvents();
     const initialView = boot.initial_view || (state.mode === 'iso' ? 'send' : 'settings');
+    if (initialView === 'suivi') state.forceSuiviTab = true;
     switchView(initialView, false);
     updateConnection();
+    if (state.mode === 'updates') {
+      renderTracking();
+      if (state.introDone && state.api && state.api.intro_done) {
+        try { state.api.intro_done(); } catch (_e) { /* ignore */ }
+      }
+    }
 
     if (boot.welcome && boot.welcome.title) {
       setTimeout(() => showToast('info', boot.welcome.title, boot.welcome.message), 380);
@@ -1660,6 +2288,11 @@
   }
 
   document.addEventListener('DOMContentLoaded', () => {
+    const wantIntro =
+      urlParams.get('intro') === '1' ||
+      (!urlParams.has('preview') && !urlParams.has('nointro'));
+    if (wantIntro) startIntro();
+    else state.introDone = true;
     init().catch((err) => {
       const title = $('#page-title');
       const sub = $('#page-subtitle');

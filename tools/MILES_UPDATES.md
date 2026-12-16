@@ -19,6 +19,23 @@ fluides, progression lissée, timeline d’étapes animée, toasts auto-masqués
 (4,6 s), badge d’approbations et boîte de confirmation accessible. La
 logique métier et les tests restent dans `miles_updates_console.py`.
 
+**Animation d’ouverture** : à chaque lancement, une vidéo 3D de 10 s
+(`tools/webui/media/miles-intro.mp4`, H.264 1920×1080 60 i/s + AAC) montre la
+boîte MILES en studio (plantes, claustra, faisceau lumineux), le médaillon qui
+s’emboîte et révèle le bleu par une aura multicolore, puis le logo qui se
+transforme et vole jusqu’à l’emplacement exact du logo dans l’interface.
+`Échap` ou un clic passe l’animation ; la fenêtre reste fixe pendant l’intro.
+Les sources Blender/son sont dans `tools/intro_animation/`.
+
+**Suivi / Ranger** : après envoi, un écran « C’est bien envoyé » propose
+**Ranger dans Suivi** (déplace la demande dans l’onglet Suivi révélé par une
+animation et libère Publier) ou **Fermer le logiciel**. L’onglet Suivi
+n’apparaît que s’il y a une demande active ; il est persistant
+(`%LOCALAPPDATA%\MilesUpdates\tracking.json`, sans jeton) et se met à jour
+depuis GitHub et, en option, depuis l’état réel de la box. À la réouverture,
+les changements survenus entre-temps déclenchent une notification Windows
+(best effort) et un toast. L’intro se joue à chaque ouverture.
+
 Si pywebview n’est pas installé, l’application bascule automatiquement sur
 l’interface Tkinter (`tools/miles_ui.py`). Forcer Tkinter :
 `MILES_UI=tk`. Dépendance : `tools/requirements-webui.txt` (`pywebview==6.2.1`).
@@ -99,6 +116,19 @@ sudo install -m 0600 -o root -g root /dev/stdin /etc/miles-ab-update/github.toke
 Sans ce jeton, la box refuse proprement le téléchargement privé et reste sur
 sa version actuelle.
 
+## Suivi réel de la box (option 2)
+
+Le Companion expose en lecture seule `GET /api/companion/ab-status` (état du
+contrôleur A/B : version installée, slot, téléchargement, installation en
+attente de redémarrage, dernière vérification). L’accès se fait soit avec une
+session Companion, soit avec l’en-tête `X-Miles-Box-Token` comparé au fichier
+`/etc/miles-ab-update/status.token` (créer un jeton aléatoire, permissions
+`0640 root:miles`, redémarrer `miles-companion`). Dans **Miles Updates →
+Réglages → Suivi de la box**, saisir l’URL du Companion (`http://miles.local:8787`
+par défaut sur le LAN) et ce jeton (chiffré DPAPI localement). Sans cette
+configuration, le suivi affiche les étapes GitHub et l’estimation horaire
+(vérifications box à 01h/07h/13h/19h, redémarrage à 03h00).
+
 ## Installation sur un PC
 
 Depuis le dépôt :
@@ -133,5 +163,9 @@ pas encore collaborateur).
 ## Tests
 
 ```powershell
-python -m unittest tests.test_miles_updates tests.test_ab_controller -v
+python -m unittest tests.test_miles_tracking tests.test_miles_web_apps tests.test_miles_updates tests.test_ab_controller -v
 ```
+
+Tests de l’animation : `tools/intro_animation/build_intro.py` (Blender 5.3)
+et `tools/intro_animation/make_sound.py` ; la vidéo finale est
+`tools/webui/media/miles-intro.mp4`.

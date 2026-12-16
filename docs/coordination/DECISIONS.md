@@ -638,3 +638,16 @@ tion et les règles de collaboration.
 
 
 
+
+
+## DEC-050 - Intro 3D studio, suivi persistant/Ranger et état réel de la box
+
+- **Date** : 2026-12-16
+- **Décidé par** : Agent A, à la demande utilisateur (refonte de l'animation d'ouverture en studio et suivi après envoi)
+- **Décisions** :
+  1. **Intro 3D** : vidéo H.264/AAC 1920x1080 60 i/s de 10 s dans `tools/webui/media/miles-intro.mp4`, jouée à chaque ouverture, passable avec Échap ou un clic, fenêtre non redimensionnable pendant l'intro (`intro_done()` débloque). Le studio est généré par `tools/intro_animation/build_intro.py` (Blender 5.3 EEVEE) : cyclorama, plantes, claustra, socle, faisceau lumineux continu et poussières ; couvercle aplati sans logo ; aura multicolore (anneau shader + lumières cyan/magenta/or) ; boîte et caméra animées ; passage médaillon -> tuile par fondu d'échelle puis courbe de Bézier jusqu'à la position exacte du logo de l'interface (221,78 / 123,04 px). Un seul logo dans l'interface (celui de la barre de titre est retiré).
+  2. **Suivi / Ranger** : le suivi local est persisté dans `%LOCALAPPDATA%\MilesUpdates\tracking.json` (sans jeton) ; l'onglet **Suivi** n'apparaît que s'il y a une demande active et se révèle avec une animation au clic sur **Ranger** ; Ranger déplace la demande dans Suivi, réinitialise Publier et permet une nouvelle demande (envois successifs). À la réouverture, l'app ouvre Suivi et affiche l'avancement ; les changements survenus entre-temps déclenchent une notification Windows best effort (PowerShell/WinRT) et un toast, sans processus résident en arrière-plan.
+  3. **Option 2 (état réel box)** : le Companion expose `GET /api/companion/ab-status` en lecture seule (contrôleur A/B via socket Unix), protégé par l'en-tête `X-Miles-Box-Token` comparé à `/etc/miles-ab-update/status.token` ou par session Companion. L'app stocke l'URL et le jeton box chiffré DPAPI dans les Réglages ; sans configuration, le suivi affiche les étapes GitHub et l'estimation horaire.
+  4. **Paquet** : `build_miles_updates_package.ps1` embarque désormais `miles_fast_upload.py`, `miles_tracking.py` et `webui/media/miles-intro.mp4` en plus des fichiers existants.
+- **Alternatives écartées** : superposition d'un logo sur le couvercle STL d'origine ; animation non passable ; onglet Suivi permanent ; processus de fond pour les notifications ; jeton d'écriture sur la box.
+- **Conséquences / limites** : notification Windows native best effort (le toast in-app reste garanti) ; le suivi réel de la box nécessite de créer le fichier jeton sur la box (accès SSH ou console) ; l'audio de l'intro dépend de la politique d'autoplay de WebView2 (repli muet puis passage automatique).

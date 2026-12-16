@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import base64
 import ctypes
+import datetime
 import hashlib
 import http.client
 import json
@@ -231,6 +232,52 @@ def upload_asset(
     )
 
 
+def _parse_iso_epoch(raw: str) -> float:
+    try:
+        return datetime.datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
+def _resolve_recent_run(
+    token: str, workflow_file: str, version: str, asset_name: str, started: float
+) -> Optional[int]:
+    """Retrouve l'exécution tout juste déclenchée (best effort, sans échouer)."""
+    for attempt in range(6):
+        code, payload = api(
+            "GET",
+            f"{API}/repos/{PUBLIC_REPO}/actions/workflows/{workflow_file}/runs"
+            "?event=workflow_dispatch&per_page=10",
+            token,
+        )
+        if code != 200 or not isinstance(payload, dict):
+            return None
+        runs = payload.get("workflow_runs") or []
+        candidates: list[tuple[float, int]] = []
+        for run in runs:
+            if not isinstance(run, dict):
+                continue
+            run_id = run.get("id")
+            if not isinstance(run_id, int):
+                continue
+            created = _parse_iso_epoch(str(run.get("created_at") or ""))
+            # Horloge GitHub légèrement décalée : tolérance de 45 s avant le dispatch.
+            if created and created < started - 45:
+                continue
+            title = str(run.get("display_title") or "")
+            if title and not (
+                version in title or asset_name in title or workflow_file == WORKFLOW_FILE
+            ):
+                continue
+            candidates.append((created or float(run_id), run_id))
+        if candidates:
+            candidates.sort(reverse=True)
+            return int(candidates[0][1])
+        if attempt < 5:
+            time.sleep(0.7)
+    return None
+
+
 def _dispatch_workflow(
     token: str,
     workflow_file: str,
@@ -239,7 +286,8 @@ def _dispatch_workflow(
     sha: str,
     size: int,
     notes: str,
-) -> None:
+) -> Optional[int]:
+    started = time.time()
     code, payload = api(
         "POST",
         f"{API}/repos/{PUBLIC_REPO}/actions/workflows/{workflow_file}/dispatches",
@@ -258,20 +306,70 @@ def _dispatch_workflow(
     if code not in (200, 201, 204):
         detail = payload.get("message") if isinstance(payload, dict) else payload
         raise RuntimeError(f"demande de publication refusee (HTTP {code} : {detail})")
+    return _resolve_recent_run(token, workflow_file, version, asset_name, started)
 
 
-def request_publication(token: str, version: str, asset_name: str, sha: str, size: int, notes: str) -> None:
-    _dispatch_workflow(token, WORKFLOW_FILE, version, asset_name, sha, size, notes)
+def request_publication(
+    token: str, version: str, asset_name: str, sha: str, size: int, notes: str
+) -> Optional[int]:
+    return _dispatch_workflow(token, WORKFLOW_FILE, version, asset_name, sha, size, notes)
 
 
-def request_iso_publication(token: str, version: str, asset_name: str, sha: str, size: int, notes: str) -> None:
+def request_iso_publication(
+    token: str, version: str, asset_name: str, sha: str, size: int, notes: str
+) -> Optional[int]:
     if not SEMVER_RE.fullmatch(str(version)):
         raise RuntimeError("version ISO invalide")
     if not re.fullmatch(r"[A-Za-z0-9_.+-]+\.iso", str(asset_name)):
         raise RuntimeError("nom d'ISO invalide")
     if not SHA_RE.fullmatch(str(sha)):
         raise RuntimeError("empreinte ISO invalide")
-    _dispatch_workflow(token, ISO_WORKFLOW_FILE, version, asset_name, sha, size, notes)
+    return _dispatch_workflow(token, ISO_WORKFLOW_FILE, version, asset_name, sha, size, notes)
+
+
+def get_run(token: str, run_id: int) -> dict[str, Any]:
+    """Lit l'état d'une exécution GitHub Actions (statut, conclusion, URL)."""
+    code, payload = api(
+        "GET", f"{API}/repos/{PUBLIC_REPO}/actions/runs/{int(run_id)}", token
+    )
+    if code != 200 or not isinstance(payload, dict):
+        raise RuntimeError(f"lecture de l'execution impossible (HTTP {code})")
+    return payload
+
+
+def find_run_for_entry(
+    token: str,
+    workflow_file: str,
+    version: str,
+    asset_name: str,
+    created_epoch: float,
+) -> Optional[int]:
+    """Retrouve une exécution liée à une demande locale (si run_id absent)."""
+    code, payload = api(
+        "GET",
+        f"{API}/repos/{PUBLIC_REPO}/actions/workflows/{workflow_file}/runs"
+        "?event=workflow_dispatch&per_page=20",
+        token,
+    )
+    if code != 200 or not isinstance(payload, dict):
+        return None
+    best: Optional[tuple[float, int]] = None
+    for run in payload.get("workflow_runs") or []:
+        if not isinstance(run, dict) or not isinstance(run.get("id"), int):
+            continue
+        created = _parse_iso_epoch(str(run.get("created_at") or ""))
+        if created_epoch and created and abs(created - created_epoch) > 900:
+            continue
+        title = str(run.get("display_title") or "")
+        if version and version not in title and asset_name not in title:
+            # Certains runs n'incluent pas la version dans leur titre : on
+            # accepte uniquement si l'écart temporel est très proche.
+            if not (created and created_epoch and abs(created - created_epoch) <= 120):
+                continue
+        gap = abs(created - created_epoch) if created and created_epoch else float(run["id"])
+        if best is None or gap < best[0]:
+            best = (gap, int(run["id"]))
+    return best[1] if best else None
 
 
 def pending_approvals(token: str) -> list[dict[str, Any]]:

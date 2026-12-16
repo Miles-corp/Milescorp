@@ -25,6 +25,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 import miles_iso_drop as iso_mod  # noqa: E402
+import miles_tracking as tracking_mod  # noqa: E402
 import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
@@ -95,6 +96,24 @@ class _WebApiBase:
             pass
         return True
 
+    def intro_done(self) -> dict[str, Any]:
+        """Fin de l'animation d'intro : autorise le redimensionnement/agrandissement."""
+        try:
+            if self._window is not None:
+                try:
+                    self._window.resizable = True
+                except Exception:  # noqa: BLE001
+                    pass
+                native = getattr(self._window, "native", None)
+                if native is not None:
+                    try:
+                        native.MaximizeBox = True
+                    except Exception:  # noqa: BLE001
+                        pass
+        except Exception:  # noqa: BLE001
+            pass
+        return {"ok": True}
+
 
 class UpdatesWebApi(_WebApiBase):
     def __init__(self) -> None:
@@ -111,6 +130,8 @@ class UpdatesWebApi(_WebApiBase):
         self._selection: Optional[dict[str, Any]] = None
         self._cancel_token: Optional[CancelToken] = None
         self._can_cancel = False
+        self._tracking_refresh_inflight = False
+        self._startup_tracking_done = False
 
     # -- Jeton / configuration ---------------------------------------------
 
@@ -135,6 +156,15 @@ class UpdatesWebApi(_WebApiBase):
                     "bundle .raucb pour lancer une demande d’approbation."
                 ),
             }
+        items = tracking_mod.load_tracking()
+        active = tracking_mod.active_entries(items)
+        formatted = tracking_mod.format_entries(items)
+        if not has_token:
+            initial_view = "settings"
+        elif active:
+            initial_view = "suivi"
+        else:
+            initial_view = "publish"
         return {
             "ok": True,
             "mode": "updates",
@@ -142,10 +172,88 @@ class UpdatesWebApi(_WebApiBase):
             "token_saved": bool(self._config.get("token_enc")),
             "public_repo": updates_mod.PUBLIC_REPO,
             "private_repo": updates_mod.PRIVATE_REPO,
-            "initial_view": "publish" if has_token else "settings",
+            "initial_view": initial_view,
             "welcome": welcome,
-            "version": "3.0",
+            "tracking": formatted,
+            "has_active_tracking": bool(active),
+            "box_url": str(self._config.get("box_url") or ""),
+            "box_token_saved": bool(self._config.get("box_token_enc")),
+            "box_configured": bool(
+                str(self._config.get("box_url") or "").strip() and self._box_token()
+            ),
+            "version": "3.2",
         }
+
+    def _box_token(self) -> str:
+        encrypted = str(self._config.get("box_token_enc") or "")
+        if not encrypted:
+            return ""
+        try:
+            return updates_mod.unprotect(encrypted)
+        except (OSError, ValueError):
+            return ""
+
+    def save_box_settings(self, url: Any, token: Any) -> dict[str, Any]:
+        url_text = str(url or "").strip().rstrip("/")
+        token_text = str(token or "").strip()
+        if url_text and not (url_text.startswith("http://") or url_text.startswith("https://")):
+            return {
+                "ok": False,
+                "error": "URL invalide : commencez par http:// ou https://",
+                "box_url": str(self._config.get("box_url") or ""),
+                "box_token_saved": bool(self._config.get("box_token_enc")),
+            }
+        config = dict(self._config)
+        config["box_url"] = url_text
+        if token_text:
+            try:
+                config["box_token_enc"] = updates_mod.protect(token_text)
+            except OSError:
+                self._log("Chiffrement du jeton box impossible (DPAPI indisponible).", "error")
+                self._toast("error", "Jeton box non enregistré", "DPAPI Windows est indisponible.")
+                return {
+                    "ok": False,
+                    "box_url": str(self._config.get("box_url") or ""),
+                    "box_token_saved": bool(self._config.get("box_token_enc")),
+                }
+        updates_mod.save_config(config)
+        self._config = config
+        self._log("Suivi box enregistré (URL et jeton de lecture chiffré localement).", "success")
+        self._toast(
+            "success",
+            "Suivi box enregistré",
+            "L’avancement réel de la box sera interrogé automatiquement." if url_text and self._box_token()
+            else "URL enregistrée. Ajoutez le jeton de lecture box pour le suivi réel.",
+        )
+        return {
+            "ok": True,
+            "box_url": url_text,
+            "box_token_saved": bool(config.get("box_token_enc")),
+            "box_configured": bool(url_text and self._box_token()),
+        }
+
+    def ranger(self, entry_id: Any) -> dict[str, Any]:
+        entry = tracking_mod.find_entry(str(entry_id or ""))
+        if entry is None:
+            return {"ok": False, "error": "Demande introuvable."}
+        items = tracking_mod.load_tracking()
+        formatted = tracking_mod.format_entries(items)
+        return {
+            "ok": True,
+            "entry": tracking_mod.format_entry(entry),
+            "items": formatted,
+            "has_active": bool(tracking_mod.active_entries(items)),
+        }
+
+    def clear_finished_tracking(self) -> dict[str, Any]:
+        items = tracking_mod.clear_finished()
+        formatted = tracking_mod.format_entries(items)
+        self._emit(
+            "tracking",
+            items=formatted,
+            has_active=bool(tracking_mod.active_entries(items)),
+        )
+        return {"ok": True, "items": formatted, "has_active": bool(tracking_mod.active_entries(items))}
 
     def save_token(self, token: Any) -> dict[str, Any]:
         value = str(token or "").strip()
@@ -581,7 +689,34 @@ class UpdatesWebApi(_WebApiBase):
                     percent=92,
                     status={"text": "Demande de publication en cours…", "tone": "accent"},
                 )
-                updates_mod.request_publication(token, version_text, path.name, sha, size, notes_text)
+                run_id = updates_mod.request_publication(
+                    token, version_text, path.name, sha, size, notes_text
+                )
+                entry = tracking_mod.new_entry(
+                    kind="bundle",
+                    name=path.name,
+                    version=version_text,
+                    sha256=sha,
+                    size=size,
+                    notes=notes_text,
+                    run_id=run_id if isinstance(run_id, int) else None,
+                )
+                formatted_entry = tracking_mod.format_entry(entry)
+                try:
+                    items = tracking_mod.add_entry(entry)
+                    formatted = tracking_mod.format_entries(items)
+                    has_active = bool(tracking_mod.active_entries(items))
+                except OSError as exc:
+                    self._log("Suivi local non enregistré : " + str(exc)[:120], "warn")
+                    formatted = [formatted_entry]
+                    has_active = True
+                self._emit(
+                    "publish_success",
+                    request=formatted_entry,
+                    items=formatted,
+                    has_active=has_active,
+                )
+                self._emit("tracking", items=formatted, has_active=has_active)
                 self._emit("timeline", states=["done", "active", "idle", "idle"])
                 self._emit(
                     "publish_progress",
@@ -603,6 +738,7 @@ class UpdatesWebApi(_WebApiBase):
                     f"Bundle {version_text} — l’autre fondateur doit maintenant approuver.",
                 )
                 threading.Timer(0.7, self.refresh_pending).start()
+                threading.Timer(1.2, self.refresh_tracking).start()
             except CancelledUpload:
                 self._emit("timeline", states=["idle", "idle", "idle", "idle"])
                 self._emit(
@@ -684,9 +820,35 @@ class UpdatesWebApi(_WebApiBase):
                     percent=92,
                     status={"text": "Demande d’approbation en cours…", "tone": "accent"},
                 )
-                updates_mod.request_iso_publication(
-                    token, version_text, path.name, sha, max(size, path.stat().st_size), notes_text
+                iso_size = max(size, path.stat().st_size)
+                run_id = updates_mod.request_iso_publication(
+                    token, version_text, path.name, sha, iso_size, notes_text
                 )
+                entry = tracking_mod.new_entry(
+                    kind="iso",
+                    name=path.name,
+                    version=version_text,
+                    sha256=sha,
+                    size=iso_size,
+                    notes=notes_text,
+                    run_id=run_id if isinstance(run_id, int) else None,
+                )
+                formatted_entry = tracking_mod.format_entry(entry)
+                try:
+                    items = tracking_mod.add_entry(entry)
+                    formatted = tracking_mod.format_entries(items)
+                    has_active = bool(tracking_mod.active_entries(items))
+                except OSError as exc:
+                    self._log("Suivi local non enregistré : " + str(exc)[:120], "warn")
+                    formatted = [formatted_entry]
+                    has_active = True
+                self._emit(
+                    "publish_success",
+                    request=formatted_entry,
+                    items=formatted,
+                    has_active=has_active,
+                )
+                self._emit("tracking", items=formatted, has_active=has_active)
                 self._emit("timeline", states=["done", "active", "idle", "idle"])
                 self._emit(
                     "publish_progress",
@@ -708,6 +870,7 @@ class UpdatesWebApi(_WebApiBase):
                     f"ISO {version_text} — l’autre fondateur doit maintenant approuver.",
                 )
                 threading.Timer(0.7, self.refresh_pending).start()
+                threading.Timer(1.2, self.refresh_tracking).start()
             except CancelledUpload:
                 self._emit("timeline", states=["idle", "idle", "idle", "idle"])
                 self._emit(
@@ -750,6 +913,135 @@ class UpdatesWebApi(_WebApiBase):
             return value.astimezone().strftime("%d/%m/%Y %H:%M")
         except Exception:  # noqa: BLE001
             return raw[:16].replace("T", " ")
+
+    def refresh_tracking(self) -> dict[str, Any]:
+        """Met à jour l'avancement GitHub + box des demandes rangées dans Suivi."""
+        token = self._token()
+        items = tracking_mod.load_tracking()
+        if not tracking_mod.active_entries(items):
+            self._startup_tracking_done = True
+            return {"ok": True, "skipped": True}
+        if not token:
+            return {"ok": False, "reason": "no_token"}
+        if self._tracking_refresh_inflight:
+            return {"ok": True, "skipped": True}
+        self._tracking_refresh_inflight = True
+        box_url = str(self._config.get("box_url") or "").strip()
+        box_token = self._box_token()
+        box_configured = bool(box_url and box_token)
+        first_startup = not self._startup_tracking_done
+
+        def worker() -> None:
+            box: Optional[dict[str, Any]] = None
+            reachable = False
+            if box_configured:
+                try:
+                    box = tracking_mod.query_box_status(box_url, box_token)
+                    reachable = True
+                except Exception:  # noqa: BLE001
+                    reachable = False
+            current_items = tracking_mod.load_tracking()
+            notifications: list[dict[str, Any]] = []
+            changed = False
+            for index, entry in enumerate(current_items):
+                if tracking_mod.is_terminal(entry):
+                    continue
+                updated = dict(entry)
+                workflow = str(
+                    updated.get("workflow")
+                    or (
+                        updates_mod.ISO_WORKFLOW_FILE
+                        if updated.get("kind") == "iso"
+                        else updates_mod.WORKFLOW_FILE
+                    )
+                )
+                if not isinstance(updated.get("run_id"), int):
+                    try:
+                        import datetime as dt
+
+                        created_raw = str(updated.get("created_at") or "")
+                        created_epoch = (
+                            dt.datetime.fromisoformat(created_raw.replace("Z", "+00:00")).timestamp()
+                            if created_raw
+                            else 0.0
+                        )
+                    except Exception:  # noqa: BLE001
+                        created_epoch = 0.0
+                    try:
+                        found = updates_mod.find_run_for_entry(
+                            token,
+                            workflow,
+                            str(updated.get("version") or ""),
+                            str(updated.get("name") or ""),
+                            created_epoch,
+                        )
+                    except Exception:  # noqa: BLE001
+                        found = None
+                    if isinstance(found, int):
+                        updated["run_id"] = found
+                run_info: Optional[dict[str, Any]] = None
+                if isinstance(updated.get("run_id"), int):
+                    try:
+                        run_info = updates_mod.get_run(token, int(updated["run_id"]))
+                    except Exception:  # noqa: BLE001
+                        run_info = None
+                derived = tracking_mod.derive_entry(
+                    updated,
+                    run_info=run_info,
+                    pending_ids=set(),
+                    box=box,
+                    box_configured=box_configured,
+                    box_reachable=reachable,
+                )
+                derived["workflow"] = workflow
+                old_status = str(entry.get("status") or "")
+                old_detail = str(entry.get("detail") or "")
+                if (
+                    str(derived.get("status") or "") != old_status
+                    or str(derived.get("detail") or "") != old_detail
+                    or updated.get("run_id") != entry.get("run_id")
+                    or str(derived.get("run_url") or "") != str(entry.get("run_url") or "")
+                    or str(derived.get("box_checked_at") or "") != str(entry.get("box_checked_at") or "")
+                ):
+                    changed = True
+                    new_status = str(derived.get("status") or old_status)
+                    if new_status != str(entry.get("seen_status") or ""):
+                        notification = tracking_mod.notification_payload(derived)
+                        notifications.append(notification)
+                        derived["seen_status"] = new_status
+                    import datetime as dt
+
+                    derived["updated_at"] = dt.datetime.now().astimezone().isoformat(timespec="seconds")
+                    current_items[index] = derived
+            if changed:
+                try:
+                    tracking_mod.save_tracking(current_items)
+                except OSError:
+                    pass
+            self._tracking_refresh_inflight = False
+            self._startup_tracking_done = True
+            formatted = tracking_mod.format_entries(current_items)
+            has_active = bool(tracking_mod.active_entries(current_items))
+            self._emit("tracking", items=formatted, has_active=has_active)
+            for notification in notifications:
+                self._emit(
+                    "notification",
+                    kind=notification.get("kind", "info"),
+                    title=notification.get("title", "Miles Updates"),
+                    message=notification.get("message", ""),
+                )
+                self._log(
+                    f"{notification.get('title', 'Suivi')} — {notification.get('message', '')}",
+                    "success" if notification.get("kind") == "success" else "warn",
+                )
+                if first_startup:
+                    tracking_mod.send_windows_toast(
+                        str(notification.get("title") or "Miles Updates"),
+                        str(notification.get("message") or ""),
+                    )
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True}
 
     def refresh_pending(self) -> dict[str, Any]:
         token = self._token()
@@ -871,6 +1163,7 @@ class UpdatesWebApi(_WebApiBase):
                 )
                 self._emit("decision_done", run_id=rid, approve=decision, ok=True)
             threading.Timer(1.5, self.refresh_pending).start()
+            threading.Timer(2.0, self.refresh_tracking).start()
 
         threading.Thread(target=worker, daemon=True).start()
         return {"ok": True}
@@ -1157,6 +1450,11 @@ def _register_drop_handler(window: Any, api: _WebApiBase) -> None:
 
 
 def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int = 790) -> bool:
+    # Autorise la lecture audio de l'animation d'intro (WebView2).
+    os.environ.setdefault(
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+        "--autoplay-policy=no-user-gesture-required",
+    )
     import webview
 
     index = WEBUI_DIR / "index.html"
@@ -1169,6 +1467,7 @@ def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int 
         width=width,
         height=height,
         min_size=(1020, 700),
+        resizable=False,
         frameless=True,
         easy_drag=True,
         background_color="#050912",
