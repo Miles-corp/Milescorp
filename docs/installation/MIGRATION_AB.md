@@ -82,8 +82,24 @@ un espace public ou un journal de CI.
    - deux racines ext4 de 28 Go (A et B),
    - partition de données persistante.
 4. Ne rien toucher. Au premier démarrage, `miles-provision` initialise les
-   labels GPT, clone A vers B, installe GRUB (BIOS et UEFI) et active RAUC.
+   labels GPT, clone A vers B, installe GRUB (BIOS et UEFI), active RAUC et le
+   contrôleur A/B (`miles-ab-controller`, timer `miles-ab-auto.timer` 4×/jour,
+   redémarrage planifié à 03:00 par défaut).
 5. Après redémarrage, vérifier (voir section 6).
+6. **Mises à jour automatiques (ab7 et suivants)** : créer un jeton GitHub
+   fine-grained en **lecture seule** (`Contents: Read-only`) limité à
+   `Miles-corp/miles-iso-private`, puis le déposer sur la box (racine
+   uniquement, jamais dans Git ni dans un log) :
+
+   ```bash
+   sudo install -d -m 0755 /etc/miles-ab-update
+   sudo install -m 0600 -o root -g root /dev/stdin /etc/miles-ab-update/github.token
+   # coller le jeton puis Ctrl-D
+   sudo systemctl restart miles-ab-auto.timer 2>/dev/null || true
+   ```
+
+   Sans ce jeton, le contrôleur ne peut pas télécharger le bundle privé et
+   reste sur la version installée.
 
 ## 6. Contrôles après installation
 
@@ -140,8 +156,11 @@ Ne pas restaurer d'anciens binaires : l'installation fournit déjà MILES.
 - Une seule tentative est configurée par activation de slot (comportement GRUB
   de RAUC) ; un plantage franc nécessite parfois deux redémarrages.
 - Le chargeur d'amorçage n'est pas mis à jour par les bundles système.
-- L'OTA système signée n'est pas encore terminée : seules les fondations
-  (RAUC, GRUB A/B, slots, données persistantes) sont en place.
+- Depuis l'ISO **ab7** (version système 1.1.0), l'OTA A/B automatique est en
+  place : contrôle toutes les 6 h, bundle privé téléchargé avec le jeton box,
+  installation dans le slot inactif, redémarrage planifié. Le canal reste
+  dépendant du jeton box et de l'approbation à deux sur GitHub ; le test de
+  bout en bout avec le workflow réel reste à faire.
 
 ## 10. Plan de reprise
 
