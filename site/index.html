@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="MILES — assistant personnel local, Companion, box A/B et Miles Update 1.0 (version 1.2.0) : la vision, ce qui fonctionne déjà et les nouveautés à venir.">
+  <meta name="color-scheme" content="dark">
+  <title>MILES — Miles Update 1.0 (1.2.0)</title>
+  <link rel="icon" type="image/png" href="assets/miles-logo-32.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#contenu">Aller au contenu</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#accueil" aria-label="MILES — accueil">
+        <img src="assets/miles-logo-128.png" alt="" width="36" height="36">
+        <span class="brand-text"><strong>MILES</strong><span>Update 1.0</span></span>
+      </a>
+      <nav class="main-nav" aria-label="Navigation principale">
+        <a href="#vision">Vision</a>
+        <a href="#valide">Déjà validé</a>
+        <a href="#nouveautes">Nouveautés 1.2.0</a>
+        <a href="#securite">Sécurité</a>
+        <a href="#feuille-de-route">Feuille de route</a>
+      </nav>
+      <a class="btn btn-small btn-ghost top-cta" href="#nouveautes">Explorer</a>
+    </div>
+  </header>
+
+  <main id="contenu">
+    <!-- ============================== HERO ============================== -->
+    <section class="hero" id="accueil" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="kicker"><span class="pulse-dot" aria-hidden="true"></span> Miles Update 1.0 · version système 1.2.0 · en préparation</p>
+        <h1 id="hero-title">Votre assistant personnel, <span class="accent">chez vous</span>, sous votre contrôle.</h1>
+        <p class="lead">
+          MILES réunit un assistant IA local, un site de contrôle Companion, une box Debian à mise à jour A/B et une application Windows pour publier et approuver les mises à jour à deux fondateurs.
+        </p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#nouveautes">Découvrir les 9 nouveautés</a>
+          <a class="btn btn-ghost" href="#vision">Comprendre l’architecture</a>
+        </div>
+        <dl class="hero-facts" aria-label="Repères">
+          <div><dt>Box</dt><dd>Debian 13 · A/B · RAUC</dd></div>
+          <div><dt>Approbation</dt><dd>2 fondateurs · jamais seul</dd></div>
+          <div><dt>Données</dt><dd>Clés confinées à la box</dd></div>
+        </dl>
+      </div>
+
+      <aside class="flight-card" aria-label="Schéma du fonctionnement A/B">
+        <div class="flight-head">
+          <span class="mono">Schéma de fonctionnement</span>
+          <span class="chip chip-cyan">OTA</span>
+        </div>
+        <ol class="slot-rail">
+          <li class="slot slot-active">
+            <div class="slot-top"><span class="slot-name">Slot A</span><span class="chip chip-green">Actif</span></div>
+            <strong>1.1.0</strong>
+            <span class="slot-note">Système démarré · sain</span>
+          </li>
+          <li class="slot-link" aria-hidden="true"><span></span></li>
+          <li class="slot slot-target">
+            <div class="slot-top"><span class="slot-name">Slot B</span><span class="chip chip-gold">Cible OTA</span></div>
+            <strong>1.2.0</strong>
+            <span class="slot-note">Écrit hors ligne · validé au reboot</span>
+          </li>
+        </ol>
+        <dl class="flight-foot">
+          <div><dt>ISO</dt><dd>Flash USB manuel</dd></div>
+          <div><dt>Bundle .raucb</dt><dd>Mise à jour en ligne</dd></div>
+          <div><dt>Échec au boot</dt><dd>Retour au slot précédent</dd></div>
+        </dl>
+        <p class="fine-print">Schéma explicatif — aucune donnée inventée.</p>
+      </aside>
+    </section>
+
+    <!-- ============================== VISION ============================== -->
+    <section class="chapter" id="vision" aria-labelledby="vision-title">
+      <div class="chapter-rail" aria-hidden="true"><span>01</span><i></i></div>
+      <div class="chapter-body">
+        <p class="kicker">Vision</p>
+        <h2 id="vision-title">Une seule maison, quatre pièces.</h2>
+        <p class="lead narrow">
+          MILES n’est pas un service cloud de plus : c’est un écosystème local pensé pour durer, où chaque pièce a un rôle clair.
+        </p>
+        <div class="bento">
+          <article class="panel panel-wide">
+            <span class="mono panel-index">01 · Assistant</span>
+            <h3>MILES</h3>
+            <p>Conversation vocale ou texte, mémoire longue durée, routines, missions planifiées et outils locaux encadrés. Il tourne sur la box et répond via un fournisseur IA que vous choisissez.</p>
+          </article>
+          <article class="panel">
+            <span class="mono panel-index">02 · Contrôle</span>
+            <h3>Companion</h3>
+            <p>Le site local de la box : compte admin, conversation, missions, mémoire, boîtier, réseau, fournisseurs IA et accès distant. Installable comme application sur téléphone.</p>
+          </article>
+          <article class="panel">
+            <span class="mono panel-index">03 · Matière</span>
+            <h3>Box MILES</h3>
+            <p>Un mini-PC Debian 13 avec deux slots système, une partition de données persistante, des capteurs et un boîtier ESP32 optionnel.</p>
+          </article>
+          <article class="panel panel-wide">
+            <span class="mono panel-index">04 · Diffusion</span>
+            <h3>Miles Updates</h3>
+            <p>L’application des deux fondateurs : dépôt vérifié d’une ISO ou d’un bundle, approbation par l’autre, suivi réel de chaque box et, demain, un parc de box présenté en cartes.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== DÉJÀ VALIDÉ ============================== -->
+    <section class="chapter" id="valide" aria-labelledby="valide-title">
+      <div class="chapter-rail" aria-hidden="true"><span>02</span><i></i></div>
+      <div class="chapter-body">
+        <p class="kicker">Socle vérifié</p>
+        <h2 id="valide-title">Ce qui fonctionne déjà sur la base ab8.</h2>
+        <p class="lead narrow">Les briques du socle sont construites et testées séparément. Miles Update 1.0 les assemble et ajoute la couche d’usage.</p>
+        <div class="proof-grid">
+          <article class="proof"><span class="proof-mark" aria-hidden="true">✓</span><h3>Assistant vocal</h3><p>Reconnaissance vocale, synthèse vocale et conversation vocale complète testées de bout en bout.</p></article>
+          <article class="proof"><span class="proof-mark" aria-hidden="true">✓</span><h3>Mémoire longue durée</h3><p>Souvenirs organisés, contradictions signalées, faits confirmés distingués des hypothèses et des inconnues.</p></article>
+          <article class="proof"><span class="proof-mark" aria-hidden="true">✓</span><h3>Orchestrateur &amp; outils</h3><p>Objectif décomposé en étapes, plusieurs outils successifs, reprise après redémarrage, compte rendu fidèle et confirmation avant action sensible.</p></article>
+          <article class="proof"><span class="proof-mark" aria-hidden="true">✓</span><h3>Sécurité &amp; journaux</h3><p>Filtrage des clés, permissions vérifiées avant action, protection contre les instructions malveillantes, limites de durée et de coût IA.</p></article>
+          <article class="proof"><span class="proof-mark" aria-hidden="true">✓</span><h3>Box &amp; mises à jour A/B</h3><p>Debian installé et stable, démarrage automatique de MILES, protocole A/B RAUC avec rollback, Companion et boîtier matériel.</p></article>
+          <article class="proof"><span class="proof-mark" aria-hidden="true">✓</span><h3>Miles Updates</h3><p>Envoi ISO/bundle, approbation par l’autre fondateur, téléchargement et vérification SHA-256, sandbox, suivi box et mise à jour automatique du logiciel.</p></article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== NOUVEAUTÉS ============================== -->
+    <section class="chapter" id="nouveautes" aria-labelledby="nouveautes-title" data-view="user">
+      <div class="chapter-rail" aria-hidden="true"><span>03</span><i></i></div>
+      <div class="chapter-body">
+        <div class="section-head">
+          <div>
+            <p class="kicker">Miles Update 1.0 · version 1.2.0</p>
+            <h2 id="nouveautes-title">Neuf nouveautés, deux lectures.</h2>
+            <p class="lead narrow">Ce que chaque personne utilise au quotidien, et ce que le mode développeur révèle pour le diagnostic et les tests.</p>
+          </div>
+          <div class="mode-switch" role="group" aria-label="Choisir la lecture des nouveautés">
+            <button type="button" class="mode-btn" id="mode-user" aria-pressed="true" data-mode="user">Utilisateur</button>
+            <button type="button" class="mode-btn" id="mode-dev" aria-pressed="false" data-mode="dev">Mode développeur</button>
+          </div>
+        </div>
+        <p class="mode-status" id="mode-status" role="status" aria-live="polite">
+          Lecture utilisateur : les fonctions du quotidien, sans jargon technique.
+        </p>
+
+        <div class="features">
+          <article class="feature feature-wide">
+            <header class="feature-head"><span class="feature-num">07</span><span class="chip chip-cyan">Accueil</span></header>
+            <h3>Accueil vivant</h3>
+            <p class="user-copy">Salutation et heure, carte de la box (température, charge, disque), fournisseur IA actif, dernière conversation, prochaine mise à jour et raccourcis vers MILES, les missions, le boîtier et les routines. Prénom et thème personnalisables.</p>
+            <p class="dev-copy">Métriques brutes : uptime, RAM, services systemd, versions système et Companion, état du contrôleur OTA, dernière erreur. Accès direct au journal, au diagnostic et aux tests fournisseur ou OTA. Aucun jeton affiché.</p>
+          </article>
+
+          <article class="feature">
+            <header class="feature-head"><span class="feature-num">08</span><span class="chip chip-gold">Routines</span></header>
+            <h3>Routines &amp; rappels</h3>
+            <p class="user-copy">Créez une routine simple : heure, jours, action (« rappel », « message à MILES », « résumé », « mission »). Activez, mettez en pause, consultez l’historique et recevez le résultat dans le Companion.</p>
+            <p class="dev-copy">Planification technique, file d’attente, durée d’exécution, erreurs et tentatives. Bouton « Tester maintenant » (dry-run), journaux détaillés, limites d’exécution et de coût IA.</p>
+          </article>
+
+          <article class="feature">
+            <header class="feature-head"><span class="feature-num">11</span><span class="chip chip-green">Boîtier</span></header>
+            <h3>ESP32 &amp; capteurs</h3>
+            <p class="user-copy">Page Boîtier avec températures, humidité et état réel de la box ; jauges lisibles, graphique 24 h et alertes par seuil. Appairage par QR/code, état LED et bouton, mode muet et volume.</p>
+            <p class="dev-copy">Télémétrie brute, état de miles-backend-box, journal d’ingestion ESP32, version du firmware, test des capteurs et simulation d’ingestion sans écraser les mesures réelles.</p>
+          </article>
+
+          <article class="feature feature-wide">
+            <header class="feature-head"><span class="feature-num">12</span><span class="chip chip-cyan">Distant</span></header>
+            <h3>Accès distant simplifié — ngrok d’abord</h3>
+            <p class="user-copy">Un assistant pas-à-pas dans Réglages pour activer l’accès distant avec ngrok gratuit et son domaine statique, afficher l’URL publique et un QR d’appairage. Désactivé par défaut, consentement explicite, bouton « Couper l’accès ».</p>
+            <p class="dev-copy">État du helper et du tunnel, journal de connexion sans jeton, diagnostic DNS/HTTPS, redémarrage et compteurs d’erreurs. Le jeton ngrok se saisit uniquement sur la box, jamais dans le navigateur distant.</p>
+          </article>
+
+          <article class="feature">
+            <header class="feature-head"><span class="feature-num">13</span><span class="chip chip-green">Mobile</span></header>
+            <h3>PWA &amp; notifications</h3>
+            <p class="user-copy">Le Companion s’installe sur le téléphone via l’accès HTTPS : Accueil, Conversation, Missions et Boîtier adaptés au mobile, avec notifications PWA et connexion par QR.</p>
+            <p class="dev-copy">Diagnostic PWA : manifeste, service worker, cache, version installée, test de notification et état de session. Purge du cache possible depuis le mode développeur.</p>
+          </article>
+
+          <article class="feature">
+            <header class="feature-head"><span class="feature-num">15</span><span class="chip chip-gold">Écran</span></header>
+            <h3>Écran &amp; console de la box</h3>
+            <p class="user-copy">La box devient un petit tableau de bord : heure, état MILES, température, version et message d’accueil. Indicateur micro/volume/muet et bascule simple vers la conversation.</p>
+            <p class="dev-copy">Console de diagnostic : services, réseau, journal système, redémarrage contrôlé, tests clavier, écran, audio et LED. Aucune commande shell libre depuis le site.</p>
+          </article>
+
+          <article class="feature feature-wide">
+            <header class="feature-head"><span class="feature-num">16</span><span class="chip chip-cyan">Logiciel</span></header>
+            <h3>Miles Updates enrichi</h3>
+            <p class="user-copy">Lien direct vers le guide local, notes de version claires, alerte lorsqu’un bundle OTA est disponible et parcours de publication plus guidé — toujours avec vérification et approbation à deux.</p>
+            <p class="dev-copy">Diagnostic du compte GitHub et des permissions du jeton sans l’afficher, URL des exécutions, manifestes bruts, journal API et vérification SHA-256 détaillée. Jamais d’auto-approbation.</p>
+          </article>
+
+          <article class="feature feature-wide">
+            <header class="feature-head"><span class="feature-num">18</span><span class="chip chip-green">Parc</span></header>
+            <h3>Parc de box en cartes</h3>
+            <p class="user-copy">Dans Miles Updates, une carte par box : en ligne/hors ligne, version système, slot actif, état OTA, URL locale et ngrok. Actions : ouvrir le Companion, vérifier ou installer la mise à jour, redémarrer, redémarrer les services, couper le tunnel ou lancer une mission — toujours avec confirmation.</p>
+            <p class="dev-copy">Détail technique par carte : code HTTP, latence, endpoint utilisé, version Companion, journal des actions, état du tunnel et réponses brutes. Jetons chiffrés en DPAPI sur le PC, jamais affichés.</p>
+          </article>
+
+          <article class="feature feature-wide feature-video">
+            <header class="feature-head"><span class="feature-num">17</span><span class="chip chip-gold">Intro</span></header>
+            <h3>Intro vidéo MP4 photoréaliste</h3>
+            <p class="user-copy">Une ouverture courte et soignée en MP4 1080p, lisible avec un lecteur natif séparé et un repli silencieux : bouton Passer, mode muet respecté, aucun blocage au lancement.</p>
+            <p class="dev-copy">Outils de production côté dépôt uniquement : scripts Blender/Python, images clés, tests de rendu, vérification audio et comparaison. Rien de tout cela n’est exposé dans le site utilisateur.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== SÉCURITÉ ============================== -->
+    <section class="chapter" id="securite" aria-labelledby="securite-title">
+      <div class="chapter-rail" aria-hidden="true"><span>04</span><i></i></div>
+      <div class="chapter-body">
+        <p class="kicker">Confiance</p>
+        <h2 id="securite-title">Deux fondateurs, aucune auto-approbation.</h2>
+        <p class="lead narrow">Les mises à jour et les clés ne reposent jamais sur une seule personne ni sur un secret exposé au navigateur.</p>
+        <div class="security-grid">
+          <ul class="check-list">
+            <li><strong>Les clés restent sur la box.</strong> Les clés API fournisseur vivent dans le <code>.env</code> de la box ; le navigateur et le site Companion ne reçoivent qu’un état « configuré ».</li>
+            <li><strong>Approbation à deux.</strong> Une ISO ou un bundle déposé par un fondateur attend la décision de l’autre (environnement protégé GitHub, auto-approbation interdite).</li>
+            <li><strong>Fichiers privés et vérifiés.</strong> ISO et bundles restent dans le dépôt privé ; seule l’empreinte signée est publiée, après vérification SHA-256.</li>
+            <li><strong>A/B avec retour arrière.</strong> La mise à jour écrit dans le slot inactif ; le slot actif n’est jamais modifié. Un échec au démarrage déclenche le retour au slot précédent.</li>
+            <li><strong>Clés conservées.</strong> Les jetons de la box (GitHub lecture seule, suivi, contrôle) sont stockés dans la partition persistante et survivent aux mises à jour.</li>
+            <li><strong>Actions bornées.</strong> Le Companion n’offre aucune commande shell libre ; chaque action passe par un endpoint dédié, un jeton et une confirmation.</li>
+          </ul>
+          <aside class="approval-card" aria-label="Parcours d’approbation">
+            <h3>Du dépôt à la box</h3>
+            <ol class="steps">
+              <li><span>1</span><div><strong>Dépôt</strong><p>Un fondateur envoie l’ISO ou le bundle vers le stockage privé.</p></div></li>
+              <li><span>2</span><div><strong>Approbation</strong><p>L’autre fondateur contrôle le fichier et l’empreinte avant de décider.</p></div></li>
+              <li><span>3</span><div><strong>Signature</strong><p>GitHub Actions signe le manifeste ; la box vérifie la signature.</p></div></li>
+              <li><span>4</span><div><strong>Slot inactif</strong><p>La box installe hors ligne sur le slot B, puis planifie le redémarrage.</p></div></li>
+            </ol>
+          </aside>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== FEUILLE DE ROUTE + LIMITES ============================== -->
+    <section class="chapter" id="feuille-de-route" aria-labelledby="route-title">
+      <div class="chapter-rail" aria-hidden="true"><span>05</span><i></i></div>
+      <div class="chapter-body">
+        <p class="kicker">Feuille de route</p>
+        <h2 id="route-title">Où en est MILES Update 1.0 ?</h2>
+        <ol class="roadmap">
+          <li class="roadmap-step done">
+            <span class="roadmap-tag">Fait</span>
+            <div><h3>ab8 · version 1.1.0</h3><p>ISO flashée, provisioning validé, récupération UEFI corrigée, Companion et MILES opérationnels, IA Groq active.</p></div>
+          </li>
+          <li class="roadmap-step current">
+            <span class="roadmap-tag">En préparation</span>
+            <div><h3>Miles Update 1.0 · version 1.2.0</h3><p>Nouveautés 7, 8, 11, 12, 13, 15, 16, 17 et 18 ; persistance des clés ; base système 1.2.0 ; bundle OTA et ISO en cours de construction.</p></div>
+          </li>
+          <li class="roadmap-step">
+            <span class="roadmap-tag">Ensuite</span>
+            <div><h3>Après la 1.2.0</h3><p>Enrichissement progressif à partir des retours d’usage réels, sans promesse de date.</p></div>
+          </li>
+        </ol>
+
+        <div class="limits" id="limites">
+          <h3>Limites assumées</h3>
+          <ul>
+            <li>Une ISO ne se met jamais à jour en ligne toute seule : c’est un support d’installation manuel par USB.</li>
+            <li>Le site Companion ne reçoit ni ne stocke aucune clé API, et n’exécute aucune commande shell libre.</li>
+            <li>Miles Update 1.0 n’est pas encore publié : cette page présente ce qui est en préparation, pas une version livrée.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="brand brand-small" href="#accueil" aria-label="Retour en haut">
+        <img src="assets/miles-logo-32.png" alt="" width="24" height="24">
+        <span class="brand-text"><strong>MILES</strong><span>Update 1.0</span></span>
+      </a>
+      <p>Page de présentation autonome · aucune requête externe · aucun cookie · prête à être reprise dans le Companion.</p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

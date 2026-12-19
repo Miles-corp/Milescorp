@@ -648,80 +648,138 @@ def reboot_timer_active() -> bool:
     return result.returncode == 0
 
 
+def auto_once_locked() -> dict[str, Any]:
+    """Flux automatique (le verrou d'état est déjà tenu par l'appelant)."""
+    cfg = config()
+    if not cfg.get("auto_update"):
+        log("mise à jour automatique désactivée")
+        return {"disabled": True, **public_state(read_state())}
+    state = read_state()
+    pending = state.get("pending")
+    if isinstance(pending, dict):
+        if str(pending.get("version") or "") == installed_version():
+            state["pending"] = None
+            state["downloaded"] = None
+            state["last_result"] = {
+                "action": "auto",
+                "version": installed_version(),
+                "outcome": "updated",
+            }
+            write_state(state)
+            return public_state(state)
+        if reboot_timer_active():
+            log("mise à jour déjà installée en attente du redémarrage planifié")
+            return public_state(state)
+        schedule_at(cfg["auto_reboot_hour"])
+        log("redémarrage du créneau planifié reprogrammé à " + cfg["auto_reboot_hour"])
+        return public_state(state)
+    try:
+        manifest = fetch_manifest()
+    except BadRequest as exc:
+        if "plus récente" in str(exc):
+            log("système à jour")
+            return public_state(state)
+        raise
+    state["available"] = {
+        key: manifest[key] for key in ("version", "sha256", "size", "notes", "created_at")
+    }
+    state["checked_at"] = now()
+    write_state(state)
+    log("téléchargement de la version " + manifest["version"])
+    download_bundle(manifest)
+    state["downloaded"] = {
+        "version": manifest["version"],
+        "path": bundle_path(manifest["version"]),
+    }
+    write_state(state)
+    apply()
+    try:
+        schedule_at(cfg["auto_reboot_hour"])
+    except CommandFailed:
+        state = read_state()
+        state["last_result"] = {
+            "action": "auto",
+            "version": manifest["version"],
+            "outcome": "reboot_schedule_failed",
+        }
+        write_state(state)
+        raise
+    state = read_state()
+    state["last_result"] = {
+        "action": "auto",
+        "version": manifest["version"],
+        "outcome": "installed_reboot_planned",
+        "at": cfg["auto_reboot_hour"],
+    }
+    write_state(state)
+    log("version %s installée ; redémarrage planifié à %s" % (manifest["version"], cfg["auto_reboot_hour"]))
+    return public_state(state)
+
+
 def auto_once() -> int:
     try:
         cfg = config()
-    except BadRequest as exc:
-        log("configuration: " + str(exc))
-        return 1
-    if not cfg.get("auto_update"):
-        log("mise à jour automatique désactivée")
-        return 0
-    try:
-        with Lock():
-            state = read_state()
-            pending = state.get("pending")
-            if isinstance(pending, dict):
-                if str(pending.get("version") or "") == installed_version():
-                    state["pending"] = None
-                    state["downloaded"] = None
-                    state["last_result"] = {
-                        "action": "auto",
-                        "version": installed_version(),
-                        "outcome": "updated",
-                    }
-                    write_state(state)
-                elif reboot_timer_active():
-                    log("mise à jour déjà installée en attente du redémarrage planifié")
-                    return 0
-                else:
-                    schedule_at(cfg["auto_reboot_hour"])
-                    log("redémarrage du créneau planifié reprogrammé à " + cfg["auto_reboot_hour"])
-                    return 0
-            try:
-                manifest = fetch_manifest()
-            except BadRequest as exc:
-                if "plus récente" in str(exc):
-                    log("système à jour")
-                    return 0
-                raise
-            state["available"] = {
-                key: manifest[key] for key in ("version", "sha256", "size", "notes", "created_at")
-            }
-            state["checked_at"] = now()
-            write_state(state)
-            log("téléchargement de la version " + manifest["version"])
-            download_bundle(manifest)
-            state["downloaded"] = {
-                "version": manifest["version"],
-                "path": bundle_path(manifest["version"]),
-            }
-            write_state(state)
-            apply()
-            try:
-                schedule_at(cfg["auto_reboot_hour"])
-            except CommandFailed:
-                state = read_state()
-                state["last_result"] = {
-                    "action": "auto",
-                    "version": manifest["version"],
-                    "outcome": "reboot_schedule_failed",
-                }
-                write_state(state)
-                raise
-            state = read_state()
-            state["last_result"] = {
-                "action": "auto",
-                "version": manifest["version"],
-                "outcome": "installed_reboot_planned",
-                "at": cfg["auto_reboot_hour"],
-            }
-            write_state(state)
-            log("version %s installée ; redémarrage planifié à %s" % (manifest["version"], cfg["auto_reboot_hour"]))
+        if not cfg.get("auto_update"):
+            log("mise à jour automatique désactivée")
             return 0
+        with Lock():
+            auto_once_locked()
+        return 0
     except (BadRequest, CommandFailed) as exc:
         log("auto: " + str(exc)[:200])
         return 1
+
+
+def reboot_now() -> dict[str, Any]:
+    """Planifier un redémarrage de la box dans 5 secondes."""
+    try:
+        result = subprocess.run(
+            [
+                "/usr/bin/systemd-run",
+                "--unit=miles-box-reboot",
+                "--on-active=5s",
+                "/usr/bin/systemctl",
+                "reboot",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CommandFailed("planification du redémarrage impossible") from exc
+    if result.returncode != 0:
+        raise CommandFailed("planification du redémarrage refusée")
+    log("redémarrage de la box planifié dans 5 secondes")
+    return {"scheduled": True, "delay_s": 5}
+
+
+def restart_services() -> dict[str, Any]:
+    """Planifier le redémarrage des services MILES dans 2 secondes."""
+    units = ["miles.service", "miles-companion.service"]
+    if os.path.exists("/etc/systemd/system/miles-backend-box.service"):
+        units.append("miles-backend-box.service")
+    try:
+        result = subprocess.run(
+            [
+                "/usr/bin/systemd-run",
+                "--unit=miles-box-restart-services",
+                "--on-active=2s",
+                "/usr/bin/systemctl",
+                "restart",
+                *units,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CommandFailed("redémarrage des services impossible") from exc
+    if result.returncode != 0:
+        raise CommandFailed("redémarrage des services refusé")
+    log("redémarrage des services planifié : " + " ".join(units))
+    return {"scheduled": True, "delay_s": 2, "units": units}
 
 
 class Lock:
@@ -758,6 +816,12 @@ def dispatch(request: Any) -> dict[str, Any]:
         return apply()
     if command == "reboot":
         return schedule_reboot()
+    if command == "auto_now":
+        return auto_once_locked()
+    if command == "reboot_now":
+        return reboot_now()
+    if command == "restart_services":
+        return restart_services()
     raise BadRequest("commande inconnue")
 
 

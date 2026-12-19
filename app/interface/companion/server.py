@@ -988,6 +988,75 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return False
         return secrets.compare_digest(provided, expected)
 
+    def _box_control_token_ok(self) -> bool:
+        """Jeton de contrôle dédié pour `/api/companion/box/action` (X-Miles-Box-Control)."""
+        expected = ab_status.read_control_token()
+        if not expected:
+            return False
+        provided = str(self.headers.get("X-Miles-Box-Control") or "").strip()
+        if not provided:
+            return False
+        return secrets.compare_digest(provided, expected)
+
+    def _post_box_action(self) -> None:
+        """Actions bornées demandées par le parc de box de Miles Updates."""
+        data = self._read_json()
+        if data is None:
+            return
+        action = str(data.get("action") or "").strip()
+        allowed = {"ota_check", "ota_install", "reboot", "restart_services", "tunnel_stop", "mission"}
+        if action not in allowed:
+            self._error(400, "Action de contrôle inconnue.")
+            return
+        audit.log_event("box.action", target=action, outcome="demande")
+        try:
+            if action == "ota_check":
+                result = ab_status.call_controller("check", timeout=120.0)
+                self._send_json(200, {"ok": True, "action": action, "data": result})
+                return
+            if action == "ota_install":
+                def worker() -> None:
+                    try:
+                        ab_status.call_controller("auto_now", timeout=3600.0)
+                    except Exception:  # noqa: BLE001
+                        pass
+
+                threading.Thread(target=worker, daemon=True).start()
+                self._send_json(202, {"ok": True, "action": action, "started": True})
+                return
+            if action == "reboot":
+                result = ab_status.call_controller("reboot_now", timeout=30.0)
+                self._send_json(200, {"ok": True, "action": action, "data": result})
+                return
+            if action == "restart_services":
+                result = ab_status.call_controller("restart_services", timeout=30.0)
+                self._send_json(200, {"ok": True, "action": action, "data": result})
+                return
+            if action == "tunnel_stop":
+                result = tunnel.call("stop")
+                self._send_json(200, {"ok": True, "action": action, "data": result})
+                return
+            # mission
+            prompt = str(data.get("prompt") or "").strip()
+            if not prompt or len(prompt) > 2000:
+                self._error(400, "Mission vide ou trop longue.")
+                return
+            client = get_client()
+            if not client.available:
+                self._send_json(503, {"ok": False, "error": "MILES non configuré sur la box."})
+                return
+            status_code, result = client.request("POST", "/mission", {"objective": prompt})
+            self._send_json(
+                200 if status_code < 400 else int(status_code),
+                {"ok": status_code < 400, "action": action, "data": result},
+            )
+        except ab_status.BoxStatusError as exc:
+            self._send_json(503, {"ok": False, "error": str(exc)[:160]})
+        except tunnel.TunnelError as exc:
+            self._send_json(503, {"ok": False, "error": str(exc)[:160]})
+        except MilesError as exc:
+            self._send_json(int(getattr(exc, "status", 502) or 502), {"ok": False, "error": str(exc)[:160]})
+
     def _api_get(self, path: str) -> None:
         suffix = path[len("/api/companion/"):]
 
@@ -1283,6 +1352,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         suffix = path[len("/api/companion/"):]
         if not self._origin_ok():
             self._error(403, "Origine refusée.")
+            return
+
+        # Parc de box (Miles Updates) : jeton de contrôle dédié, sans session ni porte.
+        if suffix == "box/action":
+            if not self._box_control_token_ok():
+                audit.log_event("box.action.refus", outcome="refus")
+                self._send_json(401, {"ok": False, "error": "Jeton de contrôle requis ou invalide."})
+                return
+            self._post_box_action()
             return
 
         if suffix == "gate":
