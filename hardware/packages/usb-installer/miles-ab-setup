@@ -117,6 +117,15 @@ if [[ ! -L /etc/miles-tunnel ]]; then
     ln -s "$DATA/miles-tunnel" /etc/miles-tunnel
 fi
 
+# Config/cle de l'ancien helper de mise a jour : conservee dans les donnees
+# persistantes pour survivre aux OTA.
+if [[ -d /etc/miles-update && ! -L /etc/miles-update ]]; then
+    install -d -o root -g root -m 0755 "$DATA/system/miles-update"
+    cp -a /etc/miles-update/. "$DATA/system/miles-update/" 2>/dev/null || true
+    rm -rf /etc/miles-update
+    ln -s "$DATA/system/miles-update" /etc/miles-update
+fi
+
 install -d -m 0755 /etc/rauc
 install -o root -g root -m 0644 \
     /opt/Milescorp/hardware/packages/updates/rauc-cert.pem /etc/rauc/keyring.pem
@@ -151,10 +160,20 @@ rauc status mark-good rootfs.0 || rauc status mark-good booted || log "ATTENTION
 
 # Contrôleur de mise à jour A/B : socket local, téléchargement signé, slot
 # inactif, redémarrage confirmé par un administrateur.
-install -d -m 0755 /etc/miles-ab-update
+# La configuration, le jeton GitHub box et status.token vivent dans la
+# partition persistante : un OTA ne doit pas les effacer.
+install -d -o root -g root -m 0755 "$DATA/system/miles-ab-update"
+if [[ -d /etc/miles-ab-update && ! -L /etc/miles-ab-update ]]; then
+    cp -a /etc/miles-ab-update/. "$DATA/system/miles-ab-update/" 2>/dev/null || true
+    rm -rf /etc/miles-ab-update
+fi
+if [[ ! -L /etc/miles-ab-update ]]; then
+    rm -rf /etc/miles-ab-update
+    ln -s "$DATA/system/miles-ab-update" /etc/miles-ab-update
+fi
 install -o root -g root -m 0644 \
     /opt/Milescorp/hardware/packages/usb-installer/miles-ab-update.json \
-    /etc/miles-ab-update/config.json
+    "$DATA/system/miles-ab-update/config.json"
 install -o root -g root -m 0755 \
     /opt/Milescorp/hardware/packages/usb-installer/miles-ab-controller \
     /usr/local/libexec/miles-ab-controller
@@ -167,10 +186,19 @@ install -o root -g root -m 0644 \
 install -o root -g root -m 0644 \
     /opt/Milescorp/hardware/packages/usb-installer/miles-ab-auto.timer \
     /etc/systemd/system/miles-ab-auto.timer
+if [[ -f /opt/Milescorp/hardware/packages/backend-box/boxtelemetry.py && \
+      -f /opt/Milescorp/hardware/packages/usb-installer/miles-backend-box.service ]]; then
+    install -o root -g root -m 0644 \
+        /opt/Milescorp/hardware/packages/usb-installer/miles-backend-box.service \
+        /etc/systemd/system/miles-backend-box.service
+fi
 systemctl daemon-reload
 systemctl enable miles-ab-controller.service
 systemctl start miles-ab-controller.service || log "ATTENTION : démarrage du contrôleur A/B en échec"
 systemctl enable --now miles-ab-auto.timer || log "ATTENTION : timer de mise à jour automatique en échec"
+if [[ -f /etc/systemd/system/miles-backend-box.service ]]; then
+    systemctl enable --now miles-backend-box.service || log "ATTENTION : démarrage miles-backend-box en échec"
+fi
 
 # Seed B from A once. A partially completed earlier run is resumable only when
 # its marker exists; unknown non-empty contents are refused.
@@ -210,10 +238,30 @@ else
     log "modules GRUB BIOS absents (système UEFI) : installation i386-pc ignorée"
 fi
 if [[ -f /usr/lib/grub/x86_64-efi/modinfo.sh ]]; then
+    # Ne pas utiliser --no-nvram/--removable : cela n'installait aucune entree
+    # UEFI MILES et la box demarrait sur le GRUB Debian (sans rauc.slot).
     grub-install --target=x86_64-efi --efi-directory="$EFI" \
         --boot-directory="$EFI/EFI/MILES" --bootloader-id=MILES \
-        --no-nvram --removable --recheck \
+        --recheck "$DISK" \
         || fail "installation GRUB UEFI (x86_64-efi) échouée"
+    [[ -f "$EFI/EFI/MILES/grubx64.efi" ]] || fail "binaire GRUB UEFI MILES absent"
+    if command -v efibootmgr >/dev/null 2>&1; then
+        MILES_NUM="$(efibootmgr | awk '$2 == "MILES" {print substr($1,5,4); exit}')"
+        if [[ -n "$MILES_NUM" ]]; then
+            CURRENT_ORDER="$(efibootmgr | awk -F': ' '/^BootOrder:/ {print $2}')"
+            REST="$(printf '%s' "$CURRENT_ORDER" | tr ',' '\n' | grep -vi "^$MILES_NUM$" | paste -sd, -)"
+            if [[ -n "$REST" ]]; then
+                efibootmgr -o "$MILES_NUM,$REST" >/dev/null || log "ATTENTION : ordre UEFI non modifié"
+            else
+                efibootmgr -o "$MILES_NUM" >/dev/null || true
+            fi
+            log "entree UEFI MILES $MILES_NUM placee en premier"
+        else
+            log "ATTENTION : entree UEFI MILES introuvable"
+        fi
+    else
+        log "ATTENTION : efibootmgr absent (ordre UEFI non verifie)"
+    fi
     GRUB_TARGETS=$((GRUB_TARGETS + 1))
 else
     log "modules GRUB EFI absents (système BIOS) : installation UEFI ignorée"

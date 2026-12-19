@@ -275,5 +275,32 @@ class AutoTest(unittest.TestCase):
         self.assertEqual(store["pending"]["version"], "1.2.0")
         self.assertEqual(store["last_result"]["outcome"], "reboot_schedule_failed")
 
+class BootedSlotTest(unittest.TestCase):
+    def test_slot_depuis_cmdline_rauc(self) -> None:
+        with mock.patch.object(Path, "read_text", return_value="root=PARTLABEL=MILES_ROOT_A rauc.slot=A rw\n"):
+            self.assertEqual(controller.booted_slot(), "A")
+
+    def test_slot_repli_findmnt_partlabel(self) -> None:
+        with mock.patch.object(Path, "read_text", return_value="BOOT_IMAGE=/boot/vmlinuz root=UUID=abc ro\n"), \
+                mock.patch.object(controller, "_root_device", return_value="/dev/nvme0n1p4"), \
+                mock.patch.object(controller.os.path, "exists", side_effect=lambda p: str(p).endswith("MILES_ROOT_A")), \
+                mock.patch.object(controller.os.path, "realpath", side_effect=lambda p: "/dev/nvme0n1p4" if ("MILES_ROOT_A" in str(p) or str(p) == "/dev/nvme0n1p4") else "/dev/autre"):
+            self.assertEqual(controller.booted_slot(), "A")
+
+    def test_apply_refuse_si_slot_inconnu(self) -> None:
+        state = {
+            "available": {"version": "1.2.0"},
+            "downloaded": {"version": "1.2.0", "path": controller.bundle_path("1.2.0")},
+        }
+        with mock.patch.object(controller, "read_state", return_value=state), \
+                mock.patch.object(controller, "rauc_info", return_value=(controller.COMPATIBLE, "1.2.0")), \
+                mock.patch.object(controller, "booted_slot", return_value="?"), \
+                mock.patch.object(controller.os.path, "isfile", return_value=True), \
+                mock.patch.object(controller, "bundle_path", return_value=state["downloaded"]["path"]), \
+                mock.patch.object(controller.subprocess, "run", side_effect=AssertionError("rauc install interdit")):
+            with self.assertRaises(controller.CommandFailed):
+                controller.apply()
+
+
 if __name__ == "__main__":
     unittest.main()

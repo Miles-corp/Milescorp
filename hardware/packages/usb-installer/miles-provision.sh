@@ -67,6 +67,19 @@ MILES_PROVIDER=local
 MILES_WEB_AUTH_TOKEN=
 EOF
 fi
+# Generer automatiquement le jeton web MILES s'il est absent : le Companion
+# peut ainsi se connecter a MILES sans configuration manuelle.
+if ! grep -q '^MILES_WEB_AUTH_TOKEN=.\+' "$DEST/.env"; then
+    WEB_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))' 2>/dev/null || true)"
+    if [ -n "$WEB_TOKEN" ]; then
+        if grep -q '^MILES_WEB_AUTH_TOKEN=' "$DEST/.env"; then
+            sed -i "s|^MILES_WEB_AUTH_TOKEN=.*|MILES_WEB_AUTH_TOKEN=$WEB_TOKEN|" "$DEST/.env"
+        else
+            printf '\nMILES_WEB_AUTH_TOKEN=%s\n' "$WEB_TOKEN" >> "$DEST/.env"
+        fi
+        log "Jeton web MILES genere (MILES_WEB_AUTH_TOKEN)"
+    fi
+fi
 chown "$SERVICE_USER:$SERVICE_USER" "$DEST/.env"
 chmod 600 "$DEST/.env"
 chown -R "$SERVICE_USER:$SERVICE_USER" "$DEST"

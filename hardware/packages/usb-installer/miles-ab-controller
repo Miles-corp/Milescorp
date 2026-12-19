@@ -123,16 +123,61 @@ def installed_version() -> str:
     return value if SEMVER_RE.fullmatch(value) else "0.0.0"
 
 
+def _root_device() -> str:
+    try:
+        result = subprocess.run(
+            ["/usr/bin/findmnt", "-nro", "SOURCE", "/"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+        return result.stdout.strip() if result.returncode == 0 else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 def booted_slot() -> str:
+    """Déterminer le slot actif (A/B) sans supposer A en cas d'incertitude."""
     try:
         cmdline = Path("/proc/cmdline").read_text(encoding="ascii", errors="replace")
     except OSError:
-        return "?"
+        cmdline = ""
     match = re.search(r"(?:^|\s)rauc\.slot=(A|B)(?:\s|$)", cmdline)
     if match:
         return match.group(1)
     match = re.search(r"(?:^|\s)root=PARTLABEL=MILES_ROOT_(A|B)(?:\s|$)", cmdline)
-    return match.group(1) if match else "?"
+    if match:
+        return match.group(1)
+    root = _root_device()
+    if root:
+        try:
+            real_root = os.path.realpath(root)
+            for slot in ("A", "B"):
+                by_label = f"/dev/disk/by-partlabel/MILES_ROOT_{slot}"
+                if os.path.exists(by_label) and os.path.realpath(by_label) == real_root:
+                    return slot
+        except OSError:
+            pass
+    # Dernier repli : sortie JSON de RAUC (champ booted = périphérique du slot actif)
+    try:
+        result = subprocess.run(
+            ["/usr/bin/rauc", "status", "--output-format=json"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+        if result.returncode == 0:
+            data = json.loads(result.stdout)
+            booted = os.path.realpath(str(data.get("booted") or ""))
+            for slot in ("A", "B"):
+                by_label = f"/dev/disk/by-partlabel/MILES_ROOT_{slot}"
+                if os.path.exists(by_label) and os.path.realpath(by_label) == booted:
+                    return slot
+    except Exception:  # noqa: BLE001
+        pass
+    return "?"
 
 
 ALLOW_LOOPBACK = False
@@ -519,6 +564,9 @@ def apply() -> dict[str, Any]:
     compatible, bundle_version = rauc_info(path)
     if compatible != COMPATIBLE or bundle_version != version:
         raise BadRequest("bundle RAUC non conforme")
+    slot = booted_slot()
+    if slot not in ("A", "B"):
+        raise CommandFailed("slot actif inconnu ; installation refusée")
     try:
         result = subprocess.run(
             ["/usr/bin/rauc", "install", path],
@@ -533,7 +581,7 @@ def apply() -> dict[str, Any]:
         raise CommandFailed("installation RAUC impossible") from exc
     if result.returncode != 0:
         raise CommandFailed("installation du slot inactif échouée ; aucun redémarrage effectué")
-    target = "B" if booted_slot() == "A" else "A"
+    target = "B" if slot == "A" else "A"
     state["pending"] = {"version": version, "slot": target}
     state["last_result"] = {"action": "apply", "version": version, "outcome": "ready_to_reboot"}
     write_state(state)

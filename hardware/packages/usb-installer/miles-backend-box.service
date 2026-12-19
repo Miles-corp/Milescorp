@@ -1,0 +1,20 @@
+[Unit]
+Description=MILES backend boitier (telemetrie locale)
+After=network.target
+
+[Service]
+Type=simple
+User=miles
+Group=miles
+WorkingDirectory=/opt/Milescorp/hardware/packages/backend-box
+ExecStart=/usr/bin/python3 /opt/Milescorp/hardware/packages/backend-box/boxtelemetry.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/Milescorp/hardware/packages/backend-box
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
