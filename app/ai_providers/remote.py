@@ -51,7 +51,7 @@ class RemoteProvider(AIProvider):
         # Contrat OpenAI : la sonde vit sous /v1/models (self._base_url a deja
         # retire le suffixe /v1 pour la construction de /v1/chat/completions).
         principal = "/v1/models" if self._openai_compat else "/health"
-        secondaire = "/health" if principal == "/models" else "/models"
+        secondaire = "/health" if self._openai_compat else "/models"
         return [principal, secondaire]
 
     def availability_probe(self) -> dict[str, Any]:
