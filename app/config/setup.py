@@ -173,11 +173,15 @@ def run_setup(
         if any(ch in api_key for ch in ("\"", "'", "\\", "\n")):
             show(f"Clé inattendue : {name} ignoré.")
             return None
-        block = {f"MILES_API_KEY_{name.upper()}": api_key}
+        block = {
+            f"MILES_API_KEY_{name.upper()}": api_key,
+            f"MILES_MODEL_{name.upper()}": model,
+        }
         if set_active:
             block.update(
                 {
                     "MILES_PROVIDER": "remote",
+                    "MILES_REMOTE_PROVIDER": name,
                     "MILES_REMOTE_BASE_URL": base_url,
                     "MILES_REMOTE_MODEL": model,
                     "MILES_REMOTE_API_KEY": api_key,
