@@ -46,11 +46,11 @@ def _urls(mock_call: object) -> list[str]:
 
 
 class TestResolutionEndpoint(unittest.TestCase):
-    def test_groq_compat_sonde_models_sans_v1(self) -> None:
+    def test_groq_compat_sonde_models_sous_v1(self) -> None:
         with patch("app.ai_providers.remote.urllib.request.urlopen", return_value=_Resp(200)) as m:
             p = _provider()
             self.assertTrue(p.is_available())
-        self.assertEqual(_urls(m)[0], "https://api.groq.com/openai/models")
+        self.assertEqual(_urls(m)[0], "https://api.groq.com/openai/v1/models")
 
     def test_base_heritagee_sonde_health_d_abord(self) -> None:
         with patch("app.ai_providers.remote.urllib.request.urlopen", return_value=_Resp(200)) as m:

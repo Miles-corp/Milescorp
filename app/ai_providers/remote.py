@@ -48,7 +48,9 @@ class RemoteProvider(AIProvider):
         """Chemins de sonde ordonnés (jamais de secret dans ces URL)."""
         if self._health_path:
             return ["/" + str(self._health_path).lstrip("/")]
-        principal = "/models" if self._openai_compat else "/health"
+        # Contrat OpenAI : la sonde vit sous /v1/models (self._base_url a deja
+        # retire le suffixe /v1 pour la construction de /v1/chat/completions).
+        principal = "/v1/models" if self._openai_compat else "/health"
         secondaire = "/health" if principal == "/models" else "/models"
         return [principal, secondaire]
 
