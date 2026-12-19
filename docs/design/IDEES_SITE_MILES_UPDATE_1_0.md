@@ -6,6 +6,14 @@
 - **Contexte** : Agent B construit le site ; ce document rassemble les idées retenues (7, 8, 11, 12, 13, 15, 16, 17) en séparant strictement ce qui relève du **mode utilisateur** et du **mode développeur**.
 - **Version système cible** : `1.2.0` (nom affiché : **Miles Update 1.0**), après ab8 (`1.1.0`).
 
+## Décisions validées (2026-12-19)
+
+- **Idées 7, 8, 11, 12, 13, 15 et 16** : retenues pour la version système **1.2.0**.
+- **Idée 17 (intro MP4)** : retenue pour la **1.2.0** (livraison du fichier MP4 final uniquement, intégration stable sans `<video>` WebView2).
+- **Mode développeur** : **simple bascule dans le Companion**, réservée au compte **admin** (pas de code secret supplémentaire), désactivée par défaut ; les pages/outils développeur n’apparaissent que lorsqu’elle est activée.
+- **Accès distant** : **ngrok d’abord** (offre gratuite), Cloudflare Tunnel en second temps.
+- **Nouvelle idée 18** : interface **« Parc de box »** dans l’application Windows **Miles Updates** (cartes des box en ligne, contrôle et publication des mises à jour).
+
 ---
 
 ## 1. Règles de séparation utilisateur / développeur
@@ -146,6 +154,25 @@
 - Prévisualisation technique et journaux de rendu ; rien de tout cela n’est publié dans le site utilisateur.
 - La vidéo n’entre dans Miles Update 1.0 que si elle est validée visuellement et stable ; sinon elle reste hors version système.
 
+### 18. Interface « Parc de box » dans Miles Updates (Windows)
+
+**Version utilisateur (cartes)**
+- Nouvel onglet **« Boxes »** dans Miles Updates, présenté sous forme de **cartes** (une carte par box).
+- Chaque carte affiche : nom de la box, pastille **En ligne / Hors ligne**, version système, dernière vue, température/charge/disque (si disponibles), état OTA (à jour / mise à jour disponible / installée en attente de redémarrage), URL locale et URL ngrok, état du suivi.
+- Actions par carte : **Ouvrir le Companion** (local ou ngrok), **Tester la connexion**, **Vérifier les mises à jour**, **Installer la mise à jour** (confirmation), **Redémarrer** (confirmation), **Modifier / Supprimer**.
+- Bouton **Ajouter une box** : nom, URL locale (ex. `http://192.168.1.142:8787`), URL ngrok, jeton de lecture/contrôle (chiffré DPAPI, jamais réaffiché).
+- La publication des mises à jour reste dans l’onglet **Publier** existant ; la carte peut renvoyer vers le bundle en attente d’approbation.
+
+**Version mode développeur**
+- Détail technique : dernier code HTTP, latence, endpoint utilisé, version Companion, journal des actions de la carte, état du tunnel ngrok.
+- Tests de contrôle (check OTA, apply, reboot) avec confirmation et journal ; aucun jeton affiché.
+- Vue brute des réponses JSON de `/api/companion/ab-status` et des endpoints de contrôle.
+
+**Prérequis côté box (1.2.0)**
+- Companion expose des endpoints de contrôle protégés par un **jeton de contrôle distinct** (ou session admin) : vérification OTA, installation, redémarrage planifié ; le jeton de suivi `status.token` reste en lecture seule.
+- ngrok : assistant dans Companion (authtoken + domaine gratuit ngrok), état du tunnel, URL publique et QR ; le helper existant (`miles-tunnel-helper`, commandes `status/set/start/stop/restart`) est réutilisé.
+- L’app Windows stocke les jetons de chaque box chiffrés en DPAPI ; aucune commande shell libre, uniquement des actions bornées et confirmées.
+
 ---
 
 ## 3. Tableau récapitulatif — où va chaque idée ?
@@ -159,7 +186,8 @@
 | 13 | PWA / téléphone | Oui — mobile, installation | Oui — debug SW/manifest, notifications | Moyenne |
 | 15 | Écran / console box | Oui — dashboard simple | Oui — diagnostic matériel | Moyenne |
 | 16 | App Miles Updates | Oui — guide, notes, alertes | Oui — diagnostic GitHub/OTA | Moyenne |
-| 17 | Intro vidéo MP4 | Oui — MP4 final seulement | Atelier/dépôt uniquement (pas le site) | Plus tard / séparé |
+| 17 | Intro vidéo MP4 | Oui — MP4 final seulement | Atelier/dépôt uniquement (pas le site) | 1.2.0 |
+| 18 | Parc de box (Miles Updates) | Oui — cartes, état, actions confirmées | Oui — diagnostic, réponses brutes, journal | 1.2.0 |
 
 ---
 
@@ -213,11 +241,10 @@
 
 ---
 
-## 6. Questions à trancher avant l’ISO 1.2.0
+## 6. Points restant à préciser avant l’ISO 1.2.0
 
-1. Quelles idées garder pour 1.2.0 : toutes (7, 8, 11, 12, 13, 15, 16) ou prioriser 7, 8, 11, 12 ?
-2. L’idée 17 (intro vidéo MP4) : l’intégrer dans 1.2.0 si le rendu est validé, ou la livrer séparément plus tard ?
-3. Le mode développeur : activable par l’admin du Companion (bascule explicite) ou réservé au fondateur/développeur avec code ?
-4. Notifications mobiles : simples notifications PWA ou autre canal (e-mail/push) ?
-5. Boîtier ESP32 : disponible physiquement pour tester l’idée 11 avant l’ISO ?
-6. Fournisseur d’accès distant préféré : Cloudflare Tunnel en priorité, ngrok en secours ?
+1. **Boîtier ESP32** : disponible physiquement pour tester l’idée 11 avant l’ISO ?
+2. **Notifications mobiles** (idée 13) : simples notifications PWA ou autre canal (e-mail/push) ?
+3. **Contrôle des box depuis Miles Updates** : quelles actions autoriser en plus de « Vérifier / Installer la mise à jour / Redémarrer » (ex. redémarrer services, lancer une mission, couper le tunnel) ?
+4. **ngrok** : domaine statique gratuit ngrok ou URL dynamique affichée dans la carte ?
+5. **Mode développeur** : bascule admin simple confirmée ; faut-il journaliser chaque activation/désactivation (recommandé) ?
