@@ -391,6 +391,81 @@ class UpdatesWebApiTest(unittest.TestCase):
         self.assertTrue(info["private_access"])
         self.assertTrue(info["iso_release_ok"])
 
+    def test_parc_de_box_cartes_et_actions(self) -> None:
+        api = self._api({"token_enc": "enc"})
+        with mock.patch.object(api, "check_boxes", return_value={"ok": True}):
+            res = api.save_box(
+                "Box Test",
+                "http://192.168.1.142:8787/",
+                "https://demo.ngrok-free.app",
+                "tok-status",
+                "tok-control",
+                "",
+            )
+        self.assertTrue(res["ok"])
+        bid = res["id"]
+        items = api.list_boxes()["items"]
+        self.assertEqual(len(items), 1)
+        item = items[0]
+        self.assertEqual(item["local_url"], "http://192.168.1.142:8787")
+        self.assertTrue(item["status_token_saved"])
+        self.assertTrue(item["control_token_saved"])
+        self.assertNotIn("tok-status", str(item))
+        self.assertNotIn("tok-control", str(item))
+
+        status = {
+            "configured": True,
+            "installed": "1.1.0",
+            "slot": "A",
+            "available": None,
+            "downloaded": None,
+            "pending_reboot": None,
+            "checked_at": None,
+            "last_result": None,
+        }
+        with mock.patch.object(web.tracking_mod, "query_box_status", return_value=status) as query:
+            api.check_boxes()
+            events = wait_events(api, lambda evs: any(e["type"] == "boxes" for e in evs))
+        self.assertTrue(query.called)
+        self.assertEqual(query.call_args[0][0], "http://192.168.1.142:8787")
+        self.assertEqual(query.call_args[0][1], "demo-token")
+        ev = [e for e in events if e["type"] == "boxes"][-1]
+        self.assertTrue(ev["items"][0]["online"])
+        self.assertEqual(ev["items"][0]["status"]["slot"], "A")
+
+        with mock.patch.object(web.webbrowser, "open") as opened:
+            self.assertTrue(api.open_box(bid, True)["ok"])
+        opened.assert_called_with("https://demo.ngrok-free.app")
+
+        class FakeBoxResponse:
+            def read(self):
+                return b'{"ok":true,"action":"ota_check"}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with mock.patch.object(web.urllib.request, "urlopen", return_value=FakeBoxResponse()) as call, \
+                mock.patch.object(api, "check_boxes", return_value={"ok": True}):
+            res = api.box_action(bid, "ota_check")
+            self.assertTrue(res["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "box_action_result" for e in evs))
+        self.assertIn("action", call.call_args[0][0].full_url)
+        self.assertEqual(call.call_args[0][0].get_header("X-miles-box-control"), "demo-token")
+        done = [e for e in events if e["type"] == "box_action_result"][-1]
+        self.assertTrue(done["ok"])
+
+        with mock.patch.object(api, "check_boxes", return_value={"ok": True}):
+            res2 = api.save_box("Sans controle", "http://192.168.1.142:8787", "", "", "", "")
+            self.assertTrue(res2["ok"])
+            self.assertFalse(api.box_action(res2["id"], "reboot")["ok"])
+            self.assertTrue(api.box_action(bid, "inconnue")["ok"] is False)
+
+        self.assertTrue(api.delete_box(bid)["ok"])
+        self.assertEqual(len(api.list_boxes()["items"]), 1)
+
     def test_mise_a_jour_logiciel(self) -> None:
         api = self._api({"token_enc": "enc"})
         self.assertFalse(api.install_app_update("https://evil.example/x.zip", "a" * 64, "9.9.9")["ok"])
@@ -549,6 +624,14 @@ class WebUiFilesTest(unittest.TestCase):
         self.assertIn("check_token", js)
         self.assertIn("applyTokenInfo", js)
         self.assertIn("onOpenRequestOnGitHub", js)
+        # Parc de box : cartes, URLs locale/ngrok, actions de contrôle.
+        self.assertIn('data-view="boxes"', html)
+        self.assertIn("boxes-list", html)
+        self.assertIn("box-form-card", html)
+        self.assertIn("renderBoxes", js)
+        self.assertIn("onBoxesListClick", js)
+        self.assertIn("save_box", js)
+        self.assertIn("box_action", js)
         # Onglet dédié Mise à jour (mise à jour directe sans renvoyer de zip).
         self.assertIn('data-view="maj"', html)
         self.assertIn("app-update-chip", html)

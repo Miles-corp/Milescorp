@@ -45,6 +45,10 @@
         title: 'Suivi des demandes',
         subtitle: 'Progression de l’envoi, de l’approbation et de l’installation sur la box.',
       },
+      boxes: {
+        title: 'Parc de box',
+        subtitle: 'Vos boxes MILES en cartes : état en ligne, version, OTA et actions de contrôle.',
+      },
       maj: {
         title: 'Mise à jour du logiciel',
         subtitle: 'Installez la dernière version de Miles Updates directement depuis le logiciel.',
@@ -79,6 +83,7 @@
       { key: 'publish', label: 'Publier', icon: 'upload' },
       { key: 'approvals', label: 'Approbations', icon: 'check', badge: true },
       { key: 'suivi', label: 'Suivi', icon: 'clock' },
+      { key: 'boxes', label: 'Boxes', icon: 'shield' },
       { key: 'maj', label: 'Mise à jour', icon: 'refresh' },
       { key: 'settings', label: 'Réglages', icon: 'sliders' },
       { key: 'journal', label: 'Journal', icon: 'log' },
@@ -121,6 +126,9 @@
     boxUrl: '',
     boxTokenSaved: false,
     boxConfigured: false,
+    boxes: [],
+    boxesBusy: false,
+    boxEditId: '',
     introDone: true,
     confirmingPublish: false,
     approvalDetails: null,
@@ -129,7 +137,7 @@
     downloadRunId: null,
     downloadResult: null,
     downloadInfo: '',
-    appVersion: '3.4.4',
+    appVersion: '3.5.0',
     appUpdate: null,
     appUpdateBusy: false,
     appUpdateStatus: '',
@@ -184,6 +192,32 @@
     let trackingRefreshed = false;
     let savedBoxUrl = '';
     let savedBoxToken = false;
+    let previewBoxes = [
+      {
+        id: 'box-demo',
+        name: 'MILES Box — Maison',
+        local_url: 'http://192.168.1.142:8787',
+        remote_url: 'https://miles-demo.ngrok-free.app',
+        status_token_saved: true,
+        control_token_saved: true,
+        online: true,
+        active_url: 'http://192.168.1.142:8787',
+        latency_ms: 8,
+        error: '',
+        checked_at: '12:00:00',
+        created_at: '',
+        status: {
+          configured: true,
+          installed: '1.1.0',
+          slot: 'A',
+          available: { version: '1.2.0', notes: 'Miles Update 1.0' },
+          downloaded: null,
+          pending_reboot: null,
+          checked_at: null,
+          last_result: { action: 'check', version: '1.2.0', outcome: 'available' },
+        },
+      },
+    ];
     const STATUS_LABELS = {
       awaiting_approval: 'En attente d’approbation',
       approved: 'Approuvée — publication en cours',
@@ -317,6 +351,7 @@
           box_url: savedBoxUrl,
           box_token_saved: savedBoxToken,
           box_configured: !!(savedBoxUrl && savedBoxToken),
+          boxes: previewBoxes.slice(),
           welcome: saved
             ? null
             : {
@@ -326,7 +361,7 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.4.4',
+          version: '3.5.0',
         };
       },
       async check_token() {
@@ -452,6 +487,53 @@
         if (token) savedBoxToken = true;
         push({ type: 'toast', kind: 'success', title: 'Suivi box enregistré', message: 'URL et jeton de lecture pris en compte.' });
         return { ok: true, box_url: savedBoxUrl, box_token_saved: savedBoxToken, box_configured: !!(savedBoxUrl && savedBoxToken) };
+      },
+      async list_boxes() {
+        return { ok: true, items: previewBoxes.slice() };
+      },
+      async check_boxes() {
+        setTimeout(() => {
+          previewBoxes = previewBoxes.map((b) => ({ ...b, checked_at: now(), online: true }));
+          push({ type: 'boxes', items: previewBoxes.slice(), checked_at: now() });
+        }, 220);
+        return { ok: true, started: true };
+      },
+      async save_box(name, localUrl, remoteUrl, statusToken, controlToken, boxId) {
+        const id = boxId || 'box-' + Math.random().toString(16).slice(2, 10);
+        const existing = previewBoxes.find((b) => b.id === id);
+        const item = {
+          id,
+          name: (name || '').trim() || 'Box MILES',
+          local_url: (localUrl || '').trim(),
+          remote_url: (remoteUrl || '').trim(),
+          status_token_saved: !!(statusToken || existing?.status_token_saved),
+          control_token_saved: !!(controlToken || existing?.control_token_saved),
+          online: existing?.online ?? false,
+          active_url: existing?.active_url || '',
+          latency_ms: existing?.latency_ms ?? null,
+          error: existing?.error || '',
+          checked_at: existing?.checked_at || '',
+          created_at: existing?.created_at || '',
+          status: existing?.status || null,
+        };
+        if (!item.local_url && !item.remote_url) return { ok: false, error: 'Indiquez au moins une URL.' };
+        if (existing) previewBoxes = previewBoxes.map((b) => (b.id === id ? item : b));
+        else previewBoxes = previewBoxes.concat([item]);
+        setTimeout(() => push({ type: 'boxes', items: previewBoxes.slice(), checked_at: now() }), 160);
+        return { ok: true, items: previewBoxes.slice(), id };
+      },
+      async delete_box(boxId) {
+        previewBoxes = previewBoxes.filter((b) => b.id !== boxId);
+        return { ok: true, items: previewBoxes.slice() };
+      },
+      async open_box() {
+        return { ok: true };
+      },
+      async box_action(boxId, action) {
+        setTimeout(() => {
+          push({ type: 'boxes', items: previewBoxes.slice(), checked_at: now() });
+        }, 420);
+        return { ok: true, started: true };
       },
       async clear_finished_tracking() {
         for (let i = trackingItems.length - 1; i >= 0; i -= 1) {
@@ -586,7 +668,7 @@
             push({
               type: 'app_update',
               available: true,
-              current: '3.4.4',
+              current: '3.5.0',
               latest: '3.5.0',
               notes: 'Correctifs et améliorations du suivi et des approbations.',
               size: 4123456,
@@ -595,7 +677,7 @@
               sha256: 'a'.repeat(64),
             });
           } else {
-            push({ type: 'app_update', available: false, current: '3.4.4', latest: '3.4.4', notes: '', size: 0, size_text: '', url: '', sha256: '' });
+            push({ type: 'app_update', available: false, current: '3.5.0', latest: '3.5.0', notes: '', size: 0, size_text: '', url: '', sha256: '' });
           }
         }, 220);
         return { ok: true };
@@ -874,6 +956,10 @@
     }
     if (key === 'suivi') {
       renderTracking();
+    }
+    if (key === 'boxes') {
+      renderBoxes();
+      if (state.boxes.length) requestBoxesRefresh();
     }
     if (key === 'maj') {
       renderAppUpdateUI();
@@ -2447,6 +2533,24 @@
         }
         updateApprovalDownloadButtons();
         break;
+      case 'boxes':
+        state.boxes = Array.isArray(ev.items) ? ev.items : [];
+        state.boxesBusy = false;
+        {
+          const refreshBtn = $('#boxes-refresh-btn');
+          if (refreshBtn) refreshBtn.disabled = false;
+          const sync = $('#boxes-sync');
+          if (sync) {
+            sync.textContent = ev.checked_at
+              ? `Dernière vérification à ${ev.checked_at}`
+              : 'Aucune vérification';
+          }
+        }
+        renderBoxes();
+        break;
+      case 'box_action_result':
+        state.boxesBusy = false;
+        break;
       case 'app_update':
         state.appUpdate = ev;
         state.appUpdateStatus = ev.available
@@ -2766,6 +2870,347 @@
     }
   }
 
+  // ---------------------------------------------------------------------
+  // Parc de box (cartes)
+  // ---------------------------------------------------------------------
+
+  function boxOtaText(box) {
+    const s = box && box.status ? box.status : null;
+    if (!s) return 'Inconnu';
+    if (s.pending_reboot && s.pending_reboot.version) {
+      return `Installée v${s.pending_reboot.version} — redémarrage planifié`;
+    }
+    if (s.downloaded && s.downloaded.version) return `Téléchargée v${s.downloaded.version}`;
+    if (s.available && s.available.version) return `Mise à jour dispo v${s.available.version}`;
+    return 'À jour';
+  }
+
+  function renderBoxes() {
+    const list = $('#boxes-list');
+    if (!list) return;
+    list.innerHTML = '';
+    const boxes = Array.isArray(state.boxes) ? state.boxes : [];
+    if (!boxes.length) {
+      const empty = document.createElement('div');
+      empty.className = 'boxes-empty';
+      empty.textContent = 'Aucune box enregistrée. Cliquez sur « Ajouter une box » pour créer une carte (URL locale et/ou ngrok, jeton de suivi).';
+      list.append(empty);
+      return;
+    }
+    const controlMissing = 'Jeton de contrôle requis (Companion 1.2.0).';
+    for (const box of boxes) {
+      const card = document.createElement('article');
+      card.className = 'card box-card';
+
+      const head = document.createElement('div');
+      head.className = 'box-card-head';
+      const title = document.createElement('div');
+      title.className = 'box-card-title';
+      const orb = document.createElement('div');
+      orb.className = 'box-orb' + (box.online ? '' : ' offline');
+      orb.innerHTML = iconSvg('shield');
+      const titleText = document.createElement('div');
+      titleText.style.minWidth = '0';
+      const strong = document.createElement('strong');
+      strong.textContent = box.name || 'Box MILES';
+      const urlLine = document.createElement('span');
+      urlLine.textContent = box.active_url || box.local_url || box.remote_url || 'Aucune URL';
+      titleText.append(strong, urlLine);
+      title.append(orb, titleText);
+      const stateChip = document.createElement('span');
+      stateChip.className = `chip ${box.online ? 'green' : 'gold'}`;
+      stateChip.textContent = box.online ? 'En ligne' : 'Hors ligne';
+      head.append(title, stateChip);
+      card.append(head);
+
+      const chips = document.createElement('div');
+      chips.className = 'box-state-row';
+      const verChip = document.createElement('span');
+      verChip.className = 'chip cyan';
+      verChip.textContent = `v${(box.status && box.status.installed) || '—'}`;
+      const slotChip = document.createElement('span');
+      slotChip.className = 'chip gold';
+      slotChip.textContent = `Slot ${(box.status && box.status.slot) || '—'}`;
+      const controlChip = document.createElement('span');
+      controlChip.className = `chip ${box.control_token_saved ? 'green' : ''}`;
+      controlChip.textContent = box.control_token_saved ? 'Contrôle prêt' : 'Suivi seul';
+      chips.append(verChip, slotChip, controlChip);
+      if (box.remote_url) {
+        const remoteChip = document.createElement('span');
+        remoteChip.className = 'chip';
+        remoteChip.textContent = 'ngrok';
+        chips.append(remoteChip);
+      }
+      card.append(chips);
+
+      const meta = document.createElement('div');
+      meta.className = 'box-meta-grid';
+      const rows = [
+        ['Version système', (box.status && box.status.installed) || '—'],
+        ['Slot actif', (box.status && box.status.slot) || '—'],
+        ['OTA', boxOtaText(box)],
+        ['Dernière vérif.', box.checked_at || '—'],
+        ['Latence', box.latency_ms !== null && box.latency_ms !== undefined ? `${box.latency_ms} ms` : '—'],
+        ['Jeton contrôle', box.control_token_saved ? 'Enregistré' : 'Absent'],
+      ];
+      for (const [label, value] of rows) {
+        const cell = document.createElement('div');
+        cell.className = 'box-meta';
+        const lab = document.createElement('span');
+        lab.textContent = label;
+        const val = document.createElement('strong');
+        val.textContent = value;
+        cell.append(lab, val);
+        meta.append(cell);
+      }
+      card.append(meta);
+
+      if (box.error) {
+        const err = document.createElement('p');
+        err.className = 'box-error';
+        err.textContent = box.error;
+        card.append(err);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'box-actions';
+      const addBtn = (label, action, cls = 'btn btn-ghost', opts = {}) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = cls;
+        btn.textContent = label;
+        btn.dataset.boxAction = action;
+        btn.dataset.boxId = box.id;
+        if (opts.disabled) {
+          btn.disabled = true;
+          btn.title = opts.title || '';
+        }
+        actions.append(btn);
+        return btn;
+      };
+      addBtn('Ouvrir Companion', 'open-local', 'btn btn-primary');
+      if (box.remote_url) addBtn('Ouvrir ngrok', 'open-remote', 'btn btn-ghost');
+      const noControl = !box.control_token_saved;
+      addBtn('Vérifier MAJ', 'ota_check', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
+      addBtn('Installer MAJ', 'ota_install', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
+      addBtn('Redémarrer', 'reboot', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
+      addBtn('Redémarrer services', 'restart_services', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
+      addBtn('Couper tunnel', 'tunnel_stop', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
+      addBtn('Modifier', 'edit', 'btn btn-ghost');
+      addBtn('Supprimer', 'delete', 'btn btn-danger');
+      card.append(actions);
+
+      const mission = document.createElement('div');
+      mission.className = 'box-mission';
+      const mInput = document.createElement('input');
+      mInput.type = 'text';
+      mInput.placeholder = noControl ? 'Mission (jeton de contrôle requis)' : 'Mission à lancer sur la box…';
+      mInput.dataset.boxMissionInput = '1';
+      mInput.disabled = noControl;
+      const mBtn = document.createElement('button');
+      mBtn.type = 'button';
+      mBtn.className = 'btn btn-ghost';
+      mBtn.textContent = 'Lancer';
+      mBtn.dataset.boxAction = 'mission';
+      mBtn.dataset.boxId = box.id;
+      mBtn.disabled = noControl;
+      if (noControl) mBtn.title = controlMissing;
+      mission.append(mInput, mBtn);
+      card.append(mission);
+
+      list.append(card);
+    }
+  }
+
+  function openBoxForm(box) {
+    const card = $('#box-form-card');
+    if (!card) return;
+    card.hidden = false;
+    state.boxEditId = box ? box.id : '';
+    const title = $('#box-form-title');
+    if (title) title.textContent = box ? `Modifier ${box.name || 'la box'}` : 'Ajouter une box';
+    const setVal = (selector, value) => {
+      const el = $(selector);
+      if (el) el.value = value || '';
+    };
+    setVal('#box-name-input', box ? box.name : '');
+    setVal('#box-local-input', box ? box.local_url : '');
+    setVal('#box-remote-input', box ? box.remote_url : '');
+    setVal('#box-status-token-input', '');
+    setVal('#box-control-token-input', '');
+    const st = $('#box-status-token-input');
+    const ct = $('#box-control-token-input');
+    if (st) st.placeholder = box && box.status_token_saved ? 'Enregistré — laisser vide pour conserver' : 'X-Miles-Box-Token';
+    if (ct) ct.placeholder = box && box.control_token_saved ? 'Enregistré — laisser vide pour conserver' : 'X-Miles-Box-Control (Companion 1.2.0)';
+    const fb = $('#box-form-feedback');
+    if (fb) {
+      fb.textContent = '';
+      fb.className = 'feedback';
+    }
+    try {
+      card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (_e) {
+      /* ignore */
+    }
+    setTimeout(() => {
+      const nameEl = $('#box-name-input');
+      if (nameEl) nameEl.focus();
+    }, 60);
+  }
+
+  function closeBoxForm() {
+    const card = $('#box-form-card');
+    if (card) card.hidden = true;
+    state.boxEditId = '';
+  }
+
+  async function onSaveBox() {
+    if (!state.api || !state.api.save_box) return;
+    const val = (selector) => {
+      const el = $(selector);
+      return el ? el.value.trim() : '';
+    };
+    const name = val('#box-name-input');
+    const localUrl = val('#box-local-input');
+    const remoteUrl = val('#box-remote-input');
+    const statusToken = val('#box-status-token-input');
+    const controlToken = val('#box-control-token-input');
+    const fb = $('#box-form-feedback');
+    if (!localUrl && !remoteUrl) {
+      if (fb) {
+        fb.textContent = 'Indiquez au moins l’URL locale ou l’URL ngrok de la box.';
+        fb.className = 'feedback error';
+      }
+      return;
+    }
+    try {
+      const res = await state.api.save_box(name, localUrl, remoteUrl, statusToken, controlToken, state.boxEditId || '');
+      if (!res || res.ok === false) {
+        if (fb) {
+          fb.textContent = (res && res.error) || 'Enregistrement impossible.';
+          fb.className = 'feedback error';
+        }
+        return;
+      }
+      state.boxes = Array.isArray(res.items) ? res.items : state.boxes;
+      closeBoxForm();
+      renderBoxes();
+      requestBoxesRefresh();
+    } catch (_err) {
+      if (fb) {
+        fb.textContent = 'Enregistrement impossible : service local injoignable.';
+        fb.className = 'feedback error';
+      }
+    }
+  }
+
+  function onBoxesListClick(event) {
+    const btn = event.target.closest('button[data-box-action]');
+    if (!btn || btn.disabled || !state.api) return;
+    const boxId = btn.dataset.boxId;
+    const action = btn.dataset.boxAction;
+    const box = state.boxes.find((b) => b.id === boxId);
+    if (!box) return;
+    if (action === 'edit') {
+      openBoxForm(box);
+      return;
+    }
+    if (action === 'delete') {
+      openModal({
+        title: 'Supprimer cette box ?',
+        message: `La carte « ${box.name} » sera retirée du parc et les jetons enregistrés pour cette box sur ce PC seront supprimés.`,
+        details: [{ text: box.local_url || box.remote_url || '', strong: true }],
+        confirmLabel: 'Supprimer',
+        confirmClass: 'btn btn-danger',
+        onConfirm: async () => {
+          const res = await state.api.delete_box(boxId);
+          if (res && res.ok) {
+            state.boxes = Array.isArray(res.items) ? res.items : [];
+            renderBoxes();
+            showToast('info', 'Box supprimée', 'La carte a été retirée du parc.');
+          } else if (res && res.error) {
+            showToast('warn', 'Suppression impossible', res.error);
+          }
+        },
+      });
+      return;
+    }
+    if (action === 'open-local' || action === 'open-remote') {
+      if (!state.api.open_box) return;
+      state.api
+        .open_box(boxId, action === 'open-remote')
+        .then((res) => {
+          if (res && res.ok === false) showToast('warn', 'Ouverture impossible', res.error || '');
+        })
+        .catch(() => showToast('error', 'Ouverture impossible', 'Service local injoignable.'));
+      return;
+    }
+    let payload = null;
+    if (action === 'mission') {
+      const input = btn.closest('.box-card') ? btn.closest('.box-card').querySelector('[data-box-mission-input]') : null;
+      const prompt = input ? input.value.trim() : '';
+      if (!prompt) {
+        showToast('warn', 'Mission vide', 'Écrivez la mission à lancer sur la box.');
+        return;
+      }
+      payload = { prompt };
+    }
+    const run = () => {
+      if (!state.api.box_action) return;
+      state.api
+        .box_action(boxId, action, payload)
+        .then((res) => {
+          if (res && res.ok === false) showToast('warn', 'Action impossible', res.error || '');
+        })
+        .catch(() => showToast('error', 'Action impossible', 'Service local injoignable.'));
+    };
+    const confirmations = {
+      ota_install: {
+        title: 'Installer la mise à jour ?',
+        message: 'La box vérifie le manifeste, télécharge le bundle, l’installe sur le slot inactif puis planifie le redémarrage (03h00 par défaut). Action définitive.',
+        label: 'Installer',
+      },
+      reboot: { title: 'Redémarrer la box ?', message: 'La box va redémarrer dans quelques secondes.', label: 'Redémarrer' },
+      restart_services: {
+        title: 'Redémarrer les services MILES ?',
+        message: 'MILES, Companion et le backend boîtier seront redémarrés sur la box.',
+        label: 'Redémarrer les services',
+      },
+      tunnel_stop: { title: 'Couper le tunnel ngrok ?', message: 'L’accès distant à la box sera interrompu.', label: 'Couper le tunnel' },
+    };
+    const conf = confirmations[action];
+    if (conf) {
+      openModal({
+        title: conf.title,
+        message: conf.message,
+        details: [{ text: box.name, strong: true }, { text: box.active_url || box.local_url || box.remote_url || '' }],
+        confirmLabel: conf.label,
+        confirmClass: 'btn btn-approve',
+        onConfirm: run,
+      });
+    } else {
+      run();
+    }
+  }
+
+  async function requestBoxesRefresh() {
+    if (!state.api || !state.api.check_boxes) return;
+    const btn = $('#boxes-refresh-btn');
+    if (btn) btn.disabled = true;
+    const sync = $('#boxes-sync');
+    if (sync) sync.textContent = 'Vérification des box…';
+    try {
+      const res = await state.api.check_boxes();
+      if (!res || res.ok === false) {
+        if (btn) btn.disabled = false;
+        if (sync) sync.textContent = 'Vérification impossible';
+      }
+    } catch (_err) {
+      if (btn) btn.disabled = false;
+      if (sync) sync.textContent = 'Vérification impossible';
+    }
+  }
+
   function wireEvents() {
     const wm = window.pywebview ? window.pywebview.api : null;
     void wm;
@@ -2813,6 +3258,16 @@
       if (cancelBtn) cancelBtn.addEventListener('click', onCancelPublish);
       const refreshBtn = $('#refresh-btn');
       if (refreshBtn) refreshBtn.addEventListener('click', onRefreshClick);
+      const boxesRefreshBtn = $('#boxes-refresh-btn');
+      if (boxesRefreshBtn) boxesRefreshBtn.addEventListener('click', requestBoxesRefresh);
+      const boxesAddBtn = $('#boxes-add-btn');
+      if (boxesAddBtn) boxesAddBtn.addEventListener('click', () => openBoxForm(null));
+      const boxSaveBtn = $('#box-save-btn');
+      if (boxSaveBtn) boxSaveBtn.addEventListener('click', onSaveBox);
+      const boxCancelBtn = $('#box-cancel-btn');
+      if (boxCancelBtn) boxCancelBtn.addEventListener('click', closeBoxForm);
+      const boxesListEl = $('#boxes-list');
+      if (boxesListEl) boxesListEl.addEventListener('click', onBoxesListClick);
       const approveBtn = $('#approve-btn');
       if (approveBtn) approveBtn.addEventListener('click', () => confirmDecision(true));
       const refuseBtn = $('#refuse-btn');
@@ -2924,6 +3379,7 @@
     state.boxUrl = boot.box_url || '';
     state.boxTokenSaved = !!boot.box_token_saved;
     state.boxConfigured = !!boot.box_configured;
+    state.boxes = Array.isArray(boot.boxes) ? boot.boxes : [];
     state.appVersion = boot.version || state.appVersion;
 
     document.title =
@@ -2947,6 +3403,14 @@
       updateBoxSettingsFeedback();
     }
     wireEvents();
+    if (state.mode === 'updates') {
+      renderBoxes();
+      if (state.boxes.length) {
+        setTimeout(() => {
+          if (state.api && state.api.check_boxes) state.api.check_boxes().catch(() => {});
+        }, 800);
+      }
+    }
     const initialView = boot.initial_view || (state.mode === 'iso' ? 'send' : 'settings');
     if (initialView === 'suivi') state.forceSuiviTab = true;
     switchView(initialView, false);

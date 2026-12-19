@@ -68,7 +68,7 @@
           </span>
           <svg class="icon icon-sm conn-arrow"><use href="#i-sliders"/></svg>
         </button>
-        <div class="sidebar-foot">MILES v3.4.4 · interface fluide</div>
+        <div class="sidebar-foot">MILES v3.5.0 · interface fluide</div>
       </aside>
 
       <main class="main">
@@ -284,7 +284,59 @@
               <div id="tracking-list" class="tracking-list"></div>
             </section>
 
-                        <section class="view" data-view="maj" data-mode="updates">
+                        <section class="view" data-view="boxes" data-mode="updates">
+              <div class="toolbar">
+                <div class="sync-state">
+                  <span class="pulse-dot"></span>
+                  <span id="boxes-sync">Aucune vérification</span>
+                </div>
+                <div class="action-group">
+                  <button id="boxes-refresh-btn" class="btn btn-ghost btn-sm" type="button">Actualiser</button>
+                  <button id="boxes-add-btn" class="btn btn-primary btn-sm" type="button">Ajouter une box</button>
+                </div>
+              </div>
+
+              <div id="boxes-list" class="boxes-list"></div>
+
+              <article class="card box-form-card" id="box-form-card" hidden>
+                <div class="card-head">
+                  <div>
+                    <h2 id="box-form-title">Ajouter une box</h2>
+                    <p class="muted">URL locale et/ou URL ngrok. Les jetons sont chiffrés localement (DPAPI) et ne sont jamais réaffichés.</p>
+                  </div>
+                  <span class="chip cyan">Parc de box</span>
+                </div>
+                <div class="box-form-grid">
+                  <label class="field">
+                    <span>Nom</span>
+                    <div class="input-wrap"><input id="box-name-input" type="text" placeholder="MILES Box — Maison" autocomplete="off"></div>
+                  </label>
+                  <label class="field">
+                    <span>URL locale du Companion</span>
+                    <div class="input-wrap"><input id="box-local-input" type="text" placeholder="http://192.168.1.142:8787" autocomplete="off"></div>
+                  </label>
+                  <label class="field">
+                    <span>URL ngrok (optionnel)</span>
+                    <div class="input-wrap"><input id="box-remote-input" type="text" placeholder="https://xxxx.ngrok-free.app" autocomplete="off"></div>
+                  </label>
+                  <label class="field">
+                    <span>Jeton de suivi (status.token)</span>
+                    <div class="input-wrap"><input id="box-status-token-input" type="password" placeholder="X-Miles-Box-Token" autocomplete="off"></div>
+                  </label>
+                  <label class="field">
+                    <span>Jeton de contrôle (Companion 1.2.0, optionnel)</span>
+                    <div class="input-wrap"><input id="box-control-token-input" type="password" placeholder="X-Miles-Box-Control" autocomplete="off"></div>
+                  </label>
+                </div>
+                <div class="approval-download-actions">
+                  <button id="box-save-btn" class="btn btn-primary" type="button">Enregistrer la box</button>
+                  <button id="box-cancel-btn" class="btn btn-ghost" type="button">Annuler</button>
+                </div>
+                <p id="box-form-feedback" class="feedback"></p>
+              </article>
+            </section>
+
+            <section class="view" data-view="maj" data-mode="updates">
               <div class="grid grid-settings">
                 <article class="card card-app-update">
                   <div class="card-head">
@@ -292,7 +344,7 @@
                       <h2>Mise à jour du logiciel</h2>
                       <p class="muted">Installez la dernière version de Miles Updates directement depuis le logiciel, sans renvoyer de zip.</p>
                     </div>
-                    <span id="app-update-chip" class="chip cyan">v3.4.4</span>
+                    <span id="app-update-chip" class="chip cyan">v3.5.0</span>
                   </div>
                   <div class="info-row">
                     <code>Version installée</code>

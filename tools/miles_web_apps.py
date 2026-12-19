@@ -24,6 +24,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import uuid
 import webbrowser
 import zipfile
 from pathlib import Path
@@ -39,7 +40,7 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.4.4"
+APP_VERSION = "3.5.0"
 APP_UPDATE_MANIFEST_URL = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
 )
@@ -231,6 +232,9 @@ class UpdatesWebApi(_WebApiBase):
         self._update_busy = False
         self._token_info: dict[str, Any] = {}
         self._token_check_inflight = False
+        self._box_status: dict[str, dict[str, Any]] = {}
+        self._boxes_lock = threading.Lock()
+        self._boxes_inflight = False
 
     # -- Jeton / configuration ---------------------------------------------
 
@@ -280,6 +284,7 @@ class UpdatesWebApi(_WebApiBase):
             "box_configured": bool(
                 str(self._config.get("box_url") or "").strip() and self._box_token()
             ),
+            "boxes": self._boxes_public(),
             "version": APP_VERSION,
         }
 
@@ -381,6 +386,318 @@ class UpdatesWebApi(_WebApiBase):
             "box_token_saved": bool(config.get("box_token_enc")),
             "box_configured": bool(url_text and self._box_token()),
         }
+
+    # -- Parc de box (cartes, suivi, actions de contrôle) -------------------
+
+    def _boxes(self) -> list[dict[str, Any]]:
+        with self._boxes_lock:
+            boxes = self._config.get("boxes")
+            if not isinstance(boxes, list):
+                boxes = []
+                legacy_url = str(self._config.get("box_url") or "").strip().rstrip("/")
+                legacy_tok = str(self._config.get("box_token_enc") or "").strip()
+                if legacy_url and legacy_tok:
+                    boxes.append(
+                        {
+                            "id": "box-" + uuid.uuid4().hex[:8],
+                            "name": "Box MILES",
+                            "local_url": legacy_url,
+                            "remote_url": "",
+                            "status_token_enc": legacy_tok,
+                            "control_token_enc": "",
+                            "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                        }
+                    )
+                self._config["boxes"] = boxes
+                if boxes:
+                    updates_mod.save_config(self._config)
+            return boxes
+
+    @staticmethod
+    def _box_secret(box: dict[str, Any], key: str) -> str:
+        encrypted = str(box.get(key) or "").strip()
+        if not encrypted:
+            return ""
+        try:
+            return updates_mod.unprotect(encrypted)
+        except (OSError, ValueError):
+            return ""
+
+    def _box_public(self, box: dict[str, Any]) -> dict[str, Any]:
+        bid = str(box.get("id") or "")
+        cache = self._box_status.get(bid, {})
+        return {
+            "id": bid,
+            "name": str(box.get("name") or "Box MILES"),
+            "local_url": str(box.get("local_url") or ""),
+            "remote_url": str(box.get("remote_url") or ""),
+            "status_token_saved": bool(box.get("status_token_enc")),
+            "control_token_saved": bool(box.get("control_token_enc")),
+            "online": bool(cache.get("online")),
+            "active_url": str(cache.get("active_url") or ""),
+            "latency_ms": cache.get("latency_ms"),
+            "error": str(cache.get("error") or ""),
+            "status": cache.get("status"),
+            "checked_at": str(cache.get("checked_at") or ""),
+            "created_at": str(box.get("created_at") or ""),
+        }
+
+    def _boxes_public(self) -> list[dict[str, Any]]:
+        return [self._box_public(box) for box in self._boxes()]
+
+    def check_boxes(self) -> dict[str, Any]:
+        """Interroge en arrière-plan chaque box (URL locale puis ngrok)."""
+        boxes = self._boxes()
+        if not boxes:
+            self._emit("boxes", items=[], checked_at=time.strftime("%H:%M:%S"))
+            return {"ok": True, "items": []}
+        if self._boxes_inflight:
+            return {"ok": True, "skipped": True}
+        self._boxes_inflight = True
+
+        def worker() -> None:
+            cache: dict[str, dict[str, Any]] = {}
+            try:
+                for box in boxes:
+                    bid = str(box.get("id") or "")
+                    token = self._box_secret(box, "status_token_enc")
+                    urls = [
+                        str(u or "").strip().rstrip("/")
+                        for u in (box.get("local_url"), box.get("remote_url"))
+                        if str(u or "").strip()
+                    ]
+                    entry: dict[str, Any] = {
+                        "online": False,
+                        "active_url": "",
+                        "latency_ms": None,
+                        "error": "",
+                        "status": None,
+                    }
+                    for url in urls:
+                        started = time.monotonic()
+                        try:
+                            if token:
+                                status = tracking_mod.query_box_status(url, token, timeout=3.5)
+                                entry.update(
+                                    {
+                                        "online": True,
+                                        "active_url": url,
+                                        "latency_ms": int((time.monotonic() - started) * 1000),
+                                        "status": {
+                                            "configured": status.get("configured"),
+                                            "installed": status.get("installed"),
+                                            "slot": status.get("slot"),
+                                            "available": status.get("available"),
+                                            "downloaded": status.get("downloaded"),
+                                            "pending_reboot": status.get("pending_reboot"),
+                                            "checked_at": status.get("checked_at"),
+                                            "last_result": status.get("last_result"),
+                                        },
+                                    }
+                                )
+                                break
+                            request = urllib.request.Request(
+                                url + "/healthz",
+                                headers={"Accept": "application/json", "User-Agent": "miles-updates-console/1.0"},
+                            )
+                            with urllib.request.urlopen(request, timeout=3.5) as response:
+                                json.loads(response.read(4096).decode("utf-8", "replace"))
+                            entry.update(
+                                {
+                                    "online": True,
+                                    "active_url": url,
+                                    "latency_ms": int((time.monotonic() - started) * 1000),
+                                    "error": "Jeton de suivi manquant : l’état OTA n’est pas lisible.",
+                                }
+                            )
+                            break
+                        except Exception as exc:  # noqa: BLE001
+                            entry["error"] = str(exc)[:160] or "box injoignable"
+                    entry["checked_at"] = time.strftime("%H:%M:%S")
+                    cache[bid] = entry
+            finally:
+                self._boxes_inflight = False
+            self._box_status = cache
+            self._emit(
+                "boxes",
+                items=self._boxes_public(),
+                checked_at=time.strftime("%H:%M:%S"),
+            )
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "started": True}
+
+    def list_boxes(self) -> dict[str, Any]:
+        return {"ok": True, "items": self._boxes_public()}
+
+    def save_box(
+        self,
+        name: Any = "",
+        local_url: Any = "",
+        remote_url: Any = "",
+        status_token: Any = "",
+        control_token: Any = "",
+        box_id: Any = "",
+    ) -> dict[str, Any]:
+        def clean_url(raw: Any) -> str:
+            value = str(raw or "").strip().rstrip("/")
+            if value and not (value.startswith("http://") or value.startswith("https://")):
+                return "!"
+            return value
+
+        local = clean_url(local_url)
+        remote = clean_url(remote_url)
+        if local == "!" or remote == "!":
+            return {"ok": False, "error": "URL invalide : commencez par http:// ou https://."}
+        if not local and not remote:
+            return {"ok": False, "error": "Indiquez au moins une URL locale ou ngrok."}
+        name_text = str(name or "").strip()[:60] or "Box MILES"
+        tokens = {"status_token": str(status_token or "").strip(), "control_token": str(control_token or "").strip()}
+        encrypted: dict[str, str] = {}
+        for key, value in tokens.items():
+            if value:
+                try:
+                    encrypted[key] = updates_mod.protect(value)
+                except OSError:
+                    self._log("Chiffrement du jeton box impossible (DPAPI indisponible).", "error")
+                    return {"ok": False, "error": "DPAPI Windows indisponible."}
+        with self._boxes_lock:
+            boxes = list(self._config.get("boxes") or [])
+            target = next((b for b in boxes if str(b.get("id")) == str(box_id or "")), None) if box_id else None
+            if target is None:
+                target = {
+                    "id": "box-" + uuid.uuid4().hex[:8],
+                    "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
+                    "status_token_enc": "",
+                    "control_token_enc": "",
+                }
+                boxes.append(target)
+            target["name"] = name_text
+            target["local_url"] = local
+            target["remote_url"] = remote
+            if encrypted.get("status_token"):
+                target["status_token_enc"] = encrypted["status_token"]
+            if encrypted.get("control_token"):
+                target["control_token_enc"] = encrypted["control_token"]
+            config = dict(self._config)
+            config["boxes"] = boxes
+            updates_mod.save_config(config)
+            self._config = config
+        self._log(f"Box enregistrée : {name_text}.", "success")
+        self._toast("success", "Box enregistrée", f"{name_text} — jetons chiffrés localement (DPAPI).")
+        self.check_boxes()
+        return {"ok": True, "items": self._boxes_public(), "id": str(target["id"])}
+
+    def delete_box(self, box_id: Any) -> dict[str, Any]:
+        with self._boxes_lock:
+            boxes = list(self._config.get("boxes") or [])
+            kept = [b for b in boxes if str(b.get("id")) != str(box_id or "")]
+            if len(kept) == len(boxes):
+                return {"ok": False, "error": "Box introuvable."}
+            config = dict(self._config)
+            config["boxes"] = kept
+            updates_mod.save_config(config)
+            self._config = config
+        self._box_status.pop(str(box_id or ""), None)
+        self._log("Box supprimée du parc.", "info")
+        return {"ok": True, "items": self._boxes_public()}
+
+    def open_box(self, box_id: Any, remote: Any = False) -> dict[str, Any]:
+        box = next((b for b in self._boxes() if str(b.get("id")) == str(box_id or "")), None)
+        if box is None:
+            return {"ok": False, "error": "Box introuvable."}
+        use_remote = bool(remote)
+        url = str(box.get("remote_url") if use_remote else box.get("local_url") or "").strip()
+        if not url:
+            url = str(box.get("local_url") or box.get("remote_url") or "").strip()
+        if not (url.startswith("http://") or url.startswith("https://")):
+            return {"ok": False, "error": "URL de la box invalide."}
+        try:
+            webbrowser.open(url)
+            return {"ok": True}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": str(exc)[:120]}
+
+    def box_action(self, box_id: Any, action: Any, payload: Any = None) -> dict[str, Any]:
+        allowed = {"ota_check", "ota_install", "reboot", "restart_services", "tunnel_stop", "mission"}
+        act = str(action or "").strip()
+        if act not in allowed:
+            return {"ok": False, "error": "Action inconnue."}
+        box = next((b for b in self._boxes() if str(b.get("id")) == str(box_id or "")), None)
+        if box is None:
+            return {"ok": False, "error": "Box introuvable."}
+        token = self._box_secret(box, "control_token_enc")
+        if not token:
+            return {
+                "ok": False,
+                "error": "Jeton de contrôle requis (Companion 1.2.0) pour piloter cette box.",
+            }
+        urls = [
+            str(u or "").strip().rstrip("/")
+            for u in (box.get("local_url"), box.get("remote_url"))
+            if str(u or "").strip()
+        ]
+        body_extra = dict(payload) if isinstance(payload, dict) else {}
+        body = json.dumps({"action": act, **body_extra}).encode("utf-8")
+        bid = str(box.get("id") or "")
+
+        def worker() -> None:
+            ok = False
+            message = ""
+            data: Any = None
+            for url in urls:
+                request = urllib.request.Request(
+                    url + "/api/companion/box/action",
+                    data=body,
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "User-Agent": "miles-updates-console/1.0",
+                        "X-Miles-Box-Control": token,
+                    },
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(request, timeout=60) as response:
+                        raw = response.read().decode("utf-8", "replace")
+                        data = json.loads(raw) if raw else {}
+                    ok = True
+                    message = "Action demandée à la box."
+                    break
+                except urllib.error.HTTPError as exc:
+                    detail = ""
+                    try:
+                        detail = exc.read().decode("utf-8", "replace")
+                    except Exception:  # noqa: BLE001
+                        pass
+                    if exc.code in (401, 403):
+                        message = "Jeton de contrôle refusé par la box."
+                    elif exc.code == 404:
+                        message = "Action indisponible sur cette box (Companion 1.2.0 requis)."
+                    else:
+                        message = f"Box HTTP {exc.code} : {detail[:120]}"
+                    data = {"http": exc.code}
+                except Exception as exc:  # noqa: BLE001
+                    message = "Box injoignable : " + str(exc)[:120]
+                    data = None
+            self._log(f"Action box ({act}) : " + ("OK" if ok else message), "success" if ok else "warn")
+            self._toast(
+                "success" if ok else "warn",
+                "Action box" + (" envoyée" if ok else " impossible"),
+                message,
+            )
+            self._emit(
+                "box_action_result",
+                ok=ok,
+                box_id=bid,
+                action=act,
+                message=message,
+                data=data,
+            )
+            self.check_boxes()
+
+        threading.Thread(target=worker, daemon=True).start()
+        return {"ok": True, "started": True}
 
     def ranger(self, entry_id: Any) -> dict[str, Any]:
         entry = tracking_mod.find_entry(str(entry_id or ""))
