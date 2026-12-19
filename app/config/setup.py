@@ -20,7 +20,9 @@ from typing import Callable
 
 #: Catalogue connu : nom affichable -> (base_url, modèle par défaut).
 PROVIDERS: dict[str, tuple[str, str]] = {
-    "groq": ("https://api.groq.com/openai/v1", "llama-3.1-8b-instant"),
+    # Groq : Llama 3.1 8B est passe en offre Enterprise (doc Groq 2026-12-19) ;
+    # GPT-OSS 20B est le modele production accessible avec une cle standard.
+    "groq": ("https://api.groq.com/openai/v1", "openai/gpt-oss-20b"),
     "gemini": (
         "https://generativelanguage.googleapis.com/v1beta/openai",
         "gemini-2.0-flash",
