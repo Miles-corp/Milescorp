@@ -681,3 +681,16 @@ tion et les règles de collaboration.
   2. **Guide** : ajout du dossier `guide/` dans le depot : page autonome (`index.html`) avec fiches par categories, recherche et **assistant local a barre de chat**. L'assistant est un petit moteur de recherche lexicale avec synonymes/intentions qui lit uniquement `knowledge.js`, sans appel reseau ni secret.
   3. **Intro video** : pas de nouvelle video tant que la documentation de recherche n'est pas terminee et integree (`docs/design/INTRO_REALISTE_RECHERCHE.md`), puis entrainement/maquette avant creation.
 - **Consequences** : documentation utilisateur consultable hors ligne ; les prochaines livraisons systeme utiliseront le nom Miles Update 1.0 (ISO + bundle OTA).
+
+## DEC-055 - Miles Update 1.0 (version systeme 1.2.0) : app 1.2.0, ISO ab9 et bundle OTA 1.2.0
+
+- **Date** : 2026-12-19
+- **Decide par** : Agent A, a la demande utilisateur (« fait le 4 »).
+- **Decisions** :
+  1. **Version** : `app/version.py` passe a `1.2.0` en meme temps que `miles-system-version` 1.2.0 ; l'ancien helper de mise a jour applicative ne peut plus proposer 1.1.3 par-dessus le systeme 1.2.0.
+  2. **ISO ab9** : construite sous WSL avec le socle 1.2.0 (GRUB UEFI MILES prioritaire, cles persistantes, backend-box, jeton MILES auto), validee par installation QEMU complete, publiee dans la release privee `isos` puis soumise a l'approbation `ota-production` (`publish-iso.yml`).
+  3. **Bundle OTA 1.2.0** : construit depuis le rootfs installe de la VM QEMU 1.2.0 (memes liens persistants), verifie par `rauc info` (signature, version 1.2.0, format verity) et manifeste signe, publie dans la release privee `bundles` puis soumis a l'approbation `ota-production` (`publish-ab-update.yml`). Aucun bundle n'est publie comme manifeste public avant l'approbation du second fondateur.
+  4. **Miles Updates 3.5.0** : publie dans la release publique `updates` (zip + manifeste 3.5.0).
+  5. **Avant OTA depuis ab8** : convertir `/etc/miles-ab-update` et `/etc/miles-update` en liens vers `/var/lib/miles-data/system/...` pour conserver le jeton GitHub et la configuration ; les installations neuves ab9 le font via `miles-ab-setup` 1.2.0.
+- **Consequences / limites** : l'approbation d'une ISO ne flashe pas la box ; seul le bundle `.raucb` approuve est installe en ligne. Le declenchement des actions du Parc de box exige `control.token` sur la box (non cree dans cette tache). Test QEMU realise en BIOS ; `miles-ab-controller` demarre apres le marqueur `miles-ab-configured` (actif au reboot suivant).
+

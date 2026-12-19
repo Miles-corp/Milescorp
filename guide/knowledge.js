@@ -16,7 +16,7 @@ window.MILES_KB = {
         "Approbation à deux : l’environnement protégé ota-production exige l’approbation de l’autre fondateur (prevent_self_review) avant de signer et publier un manifeste.",
         "Box MILES : Companion (site de contrôle, port 8787) + contrôleur A/B (slot A/B, RAUC). Elle télécharge uniquement les bundles OTA privés avec son jeton lecture seule et redémarre à l’heure planifiée (03h00 par défaut).",
         "Deux canaux différents : l’ISO (.iso) sert au flash manuel par clé USB (Rufus mode DD) ; le bundle OTA (.raucb) sert à la mise à jour en ligne automatique d’une box déjà installée.",
-        "Prochaine version système : Miles Update 1.0 (anciennement appelée ab9), avec de grosses corrections et fonctionnalités ; ab8 reste la version de référence si elle ne montre pas de bug."
+        "Miles Update 1.0 (version système 1.2.0, build ISO ab9) est construite avec son bundle OTA et soumise à l’approbation du second fondateur ; ab8 (1.1.0) reste la version de référence déployée tant que 1.2.0 n’est pas approuvée et installée."
       ],
       note: "Règle d’or : approuver une ISO ne flashe jamais la box automatiquement. Seul un bundle .raucb approuvé est installé en ligne par la box.",
       related: ["installer-logiciel", "publier-iso", "publier-bundle", "miles-update-1-0"]
@@ -35,15 +35,15 @@ window.MILES_KB = {
         "Ouvrir Miles Updates, aller dans Réglages et coller le jeton dans Nouveau jeton puis Enregistrer le jeton. Le jeton est chiffré localement par DPAPI Windows et n’est jamais affiché ni journalisé.",
         "Vérifier dans Réglages et Approbations le compte GitHub affiché (ex. IopjklAd) et la mention « dépôt privé OK » ; la ligne « Synchronisé à … » confirme que les approbations se chargent. Depuis la v3.4.1, une demande en attente reste visible et téléchargeable même si le compte connecté ne peut pas approuver (badge « Téléchargement seul »)."
       ],
-      note: "Le collègue doit avoir sa propre version du paquet (3.4.4 recommandée ; 3.4.0+ reçoit la mise à jour automatique) pour recevoir ensuite les mises à jour du logiciel depuis l’onglet Mise à jour.",
+      note: "Le collègue doit avoir sa propre version du paquet (3.5.0 recommandée ; 3.4.4+ reçoit la mise à jour automatique) pour recevoir ensuite les mises à jour du logiciel depuis l’onglet Mise à jour.",
       related: ["maj-logiciel-collegues", "tokens-github", "depannage-app"]
     },
     {
       id: "maj-logiciel-collegues",
       category: "Logiciel",
       title: "Mettre à jour le logiciel des collègues",
-      tags: ["mettre", "mise", "jour", "maj", "update", "logiciel", "application", "app", "collegue", "collegues", "fondateur", "recevoir", "automatique", "auto", "version", "3.4.4", "onglet", "paquet", "release updates", "miles-updates-app.json"],
-      summary: "Depuis la version 3.4.4, un onglet dédié « Mise à jour » dans Miles Updates vérifie la dernière version publiée et l’installe en un clic : téléchargement, contrôle SHA-256, remplacement des fichiers au redémarrage et relance. Le collègue reçoit donc les nouvelles versions sans zip à renvoyer.",
+      tags: ["mettre", "mise", "jour", "maj", "update", "logiciel", "application", "app", "collegue", "collegues", "fondateur", "recevoir", "automatique", "auto", "version", "3.5.0", "3.4.4", "onglet", "paquet", "release updates", "miles-updates-app.json"],
+      summary: "Depuis la version 3.4.4, un onglet dédié « Mise à jour » dans Miles Updates vérifie la dernière version publiée et l’installe en un clic : téléchargement, contrôle SHA-256, remplacement des fichiers au redémarrage et relance. Version publiée actuelle : 3.5.0 (onglet Boxes). Le collègue reçoit donc les nouvelles versions sans zip à renvoyer.",
       steps: [
         "Côté collègue : ouvrir Miles Updates normalement. Au démarrage, le logiciel lit le manifeste public https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json.",
         "S’il existe une version plus récente, un toast « Mise à jour disponible » apparaît, l’onglet « Mise à jour » reçoit un badge « MAJ » et affiche la version installée, la version disponible et le bouton « Installer la version X ».",
@@ -146,12 +146,13 @@ window.MILES_KB = {
       summary: "La mise à jour en ligne de la box passe uniquement par un bundle OTA .raucb approuvé et publié (ab-latest.json). La box vérifie périodiquement, télécharge le bundle privé avec son jeton lecture seule, l’installe sur le slot inactif et redémarre à l’heure planifiée (03h00 par défaut).",
       steps: [
         "Prérequis : la box doit être installée et provisionnée (ab8 ou correctif SSH), avec le service miles-ab-auto.timer actif et le jeton /etc/miles-ab-update/github.token en lecture seule.",
+        "Avant le premier OTA 1.2.0 depuis ab8 : convertir les clés vers la partition persistante, sinon le jeton github.token disparaît au changement de slot. Créer /var/lib/miles-data/system/miles-ab-update et /var/lib/miles-data/system/miles-update (0755 root), y copier le contenu de /etc/miles-ab-update et /etc/miles-update (sans afficher les secrets), puis remplacer ces deux dossiers /etc par des liens symboliques vers les dossiers persistants. Sur une installation neuve ab9, miles-ab-setup 1.2.0 le fait automatiquement.",
         "Publier un bundle .raucb signé depuis Miles Updates > Publier ; l’autre fondateur l’approuve dans Approbations ; GitHub Actions signe et publie ab-latest.json.",
         "La box vérifie automatiquement à 01h, 07h, 13h et 19h (timer miles-ab-auto.timer) : elle télécharge le bundle depuis la release privée bundles, vérifie la signature RAUC et l’installe sur le slot inactif.",
         "Un redémarrage est planifié à 03h00 (auto_reboot_hour dans /etc/miles-ab-update/config.json). Au boot, le nouveau slot est validé par miles-ab-health ; en cas de problème, rollback vers l’ancien slot.",
         "Suivre l’avancement réel dans l’onglet Suivi de Miles Updates (configurer Suivi de la box) ou sur la box : cat /etc/miles-system-version, sudo journalctl -u miles-ab-auto.service, sudo journalctl -u miles-ab-controller."
       ],
-      note: "Une ISO ne peut pas être installée en ligne : elle nécessite un flash USB manuel. Pour que Miles Update 1.0 (ex-ab9) arrive en ligne sur une box déjà sous ab8, il faut la livrer sous forme de bundle OTA .raucb approuvé.",
+      note: "Une ISO ne peut pas être installée en ligne : elle nécessite un flash USB manuel. Pour que Miles Update 1.0 (version système 1.2.0, bundle miles-ab-1.2.0.raucb) arrive en ligne sur une box déjà sous ab8, convertir d’abord les clés vers la partition persistante puis approuver le bundle OTA.",
       related: ["publier-bundle", "box-ssh-jeton", "flash-ab8", "miles-update-1-0"]
     },
     {
@@ -174,17 +175,18 @@ window.MILES_KB = {
     {
       id: "miles-update-1-0",
       category: "Découvrir",
-      title: "Prochaine version : Miles Update 1.0 (ex-ab9)",
-      tags: ["miles", "update", "1.0", "ab9", "prochaine", "version", "nouvelle", "nom", "renommage", "roadmap", "corrections", "ajouts", "fonctionnalites"],
-      summary: "La prochaine grande version système ne s’appellera plus ab9 mais Miles Update 1.0. Elle doit apporter de grosses corrections et de nombreux ajouts pour donner vie au projet, au-delà du simple envoi de mises à jour.",
+      title: "Miles Update 1.0 (version système 1.2.0, ex-ab9)",
+      tags: ["miles", "update", "1.0", "1.2.0", "ab9", "ab8", "prochaine", "version", "nouvelle", "nom", "renommage", "roadmap", "corrections", "ajouts", "fonctionnalites", "iso", "bundle", "raucb", "miles-ab-1.2.0.raucb", "grub", "uefi", "persistance", "parc", "box", "20261219-ab9"],
+      summary: "Miles Update 1.0 est la version système 1.2.0 : ISO d’installation ab9 et bundle OTA miles-ab-1.2.0.raucb. Elle corrige le démarrage UEFI (entrée GRUB MILES prioritaire), rend les jetons persistants, ajoute les actions du Parc de box côté Companion et intègre l’application Miles Updates 3.5.0.",
       steps: [
-        "Nom officiel : Miles Update 1.0 (remplace le nom de travail ab9). Les anciennes ISO ab6/ab7/ab8 gardent leurs noms de fichiers.",
-        "Prérequis : valider d’abord ab8 sur la box physique (provisionnement, services, Companion, jeton box) ; si ab8 est stable, elle sert de base de départ.",
-        "Contenu prévu : corrections importantes et nouvelles fonctionnalités du projet MILES (à cadrer ensemble avant construction), puis construction d’une ISO et d’un bundle OTA signé.",
-        "Diffusion : ISO Miles Update 1.0 pour les installations/flashs manuels, et bundle OTA .raucb pour la mise à jour en ligne des box déjà installées (via approbation à deux).",
-        "Ne pas confondre les numéros : l’application Windows Miles Updates est en v3.4.4 ; le système de la box est en 1.1.0 (ab8) et passera à Miles Update 1.0."
+        "Nom officiel : Miles Update 1.0 ; version système 1.2.0 ; ISO ab9 miles-debian13-autoinstall-20261219-ab9.iso (873 791 488 octets, SHA-256 06e92cd4a9eb8fe3fa9c4117950fc63b93d21080840f920340f2a34d6493c1c5) et bundle OTA miles-ab-1.2.0.raucb.",
+        "Contenu : version système et application MILES 1.2.0 ; miles-ab-setup crée l’entrée UEFI MILES et la place en premier, convertit /etc/miles-ab-update et /etc/miles-update en liens vers /var/lib/miles-data/system/..., installe miles-backend-box ; miles-provision génère MILES_WEB_AUTH_TOKEN ; le Companion expose POST /api/companion/box/action protégé par control.token ; le contrôleur A/B détecte le slot robustement, refuse d’installer si le slot est inconnu et ajoute auto_now, reboot_now et restart_services.",
+        "Application Windows Miles Updates 3.5.0 : onglet Boxes (cartes des box avec état en ligne/hors ligne, version, slot, OTA, URL locale et ngrok, actions Vérifier MAJ, Installer MAJ, Redémarrer, Redémarrer services, Couper le tunnel, Lancer une mission), formulaire Ajouter/Modifier et jetons chiffrés DPAPI.",
+        "Avant un OTA 1.2.0 depuis ab8 : convertir /etc/miles-ab-update et /etc/miles-update vers /var/lib/miles-data/system/... (sinon le jeton github.token disparaît au changement de slot) ; les nouvelles installations ab9 le font automatiquement.",
+        "Diffusion : ISO pour flash USB manuel (Rufus mode DD) ; bundle OTA .raucb via approbation à deux puis téléchargement par la box avec son jeton lecture seule. L’approbation d’une ISO ne flashe jamais la box.",
+        "Statut : ISO et bundle construits et soumis à l’approbation du second fondateur ; ne pas annoncer 1.2.0 comme déployée tant que l’approbation n’est pas donnée. L’application Windows est en 3.5.0 ; la box ab8 est en 1.1.0."
       ],
-      note: "Miles Update 1.0 ne doit pas être construit avant d’avoir cadré et validé les corrections/ajouts à intégrer.",
+      note: "Ne pas confondre : ISO = flash USB manuel ; bundle OTA = mise à jour en ligne ; application Windows = 3.5.0.",
       related: ["vue-ensemble", "flash-ab8", "maj-box-en-ligne", "maj-logiciel-collegues"]
     },
     {

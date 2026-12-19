@@ -5,4 +5,4 @@ annoncer une version strictement supérieure. L'ISO et le site peuvent évoluer
 indépendamment ; c'est cette version qui est comparée par `miles-update-helper`.
 """
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
