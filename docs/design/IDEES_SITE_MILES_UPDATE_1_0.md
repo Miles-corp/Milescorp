@@ -13,6 +13,11 @@
 - **Mode développeur** : **simple bascule dans le Companion**, réservée au compte **admin** (pas de code secret supplémentaire), désactivée par défaut ; les pages/outils développeur n’apparaissent que lorsqu’elle est activée.
 - **Accès distant** : **ngrok d’abord** (offre gratuite), Cloudflare Tunnel en second temps.
 - **Nouvelle idée 18** : interface **« Parc de box »** dans l’application Windows **Miles Updates** (cartes des box en ligne, contrôle et publication des mises à jour).
+- **Notifications mobiles (idée 13)** : notifications **PWA**.
+- **Actions de contrôle des box** depuis Miles Updates : **Vérifier / Installer / Redémarrer** + **redémarrer les services**, **couper le tunnel**, **lancer une mission** (toutes avec confirmation et journal).
+- **ngrok** : **domaine statique gratuit** ngrok (l’URL publique reste stable dans la carte).
+- **Mode développeur** : bascule admin simple + **journalisation** de chaque activation/désactivation.
+- **Correctif système 1.2.0 (découvert sur la box physique)** : la box a démarré via le GRUB Debian (`root=UUID=...` sans `rauc.slot`) au lieu du GRUB MILES → `booted_slot()` renvoie `?` et l’OTA ciblerait le mauvais slot. `miles-ab-setup` doit créer/mettre l’entrée UEFI **MILES** en premier, et `booted_slot()` doit se replier sur `findmnt /` / `rauc status` et refuser l’installation si le slot est inconnu.
 
 ---
 
@@ -241,10 +246,7 @@
 
 ---
 
-## 6. Points restant à préciser avant l’ISO 1.2.0
+## 6. Point restant à préciser avant l’ISO 1.2.0
 
 1. **Boîtier ESP32** : disponible physiquement pour tester l’idée 11 avant l’ISO ?
-2. **Notifications mobiles** (idée 13) : simples notifications PWA ou autre canal (e-mail/push) ?
-3. **Contrôle des box depuis Miles Updates** : quelles actions autoriser en plus de « Vérifier / Installer la mise à jour / Redémarrer » (ex. redémarrer services, lancer une mission, couper le tunnel) ?
-4. **ngrok** : domaine statique gratuit ngrok ou URL dynamique affichée dans la carte ?
-5. **Mode développeur** : bascule admin simple confirmée ; faut-il journaliser chaque activation/désactivation (recommandé) ?
+2. **Correctif GRUB UEFI** : appliquer aussi le correctif de détection du slot sur la box ab8 actuelle (en plus de la 1.2.0) pour sécuriser le premier OTA.
