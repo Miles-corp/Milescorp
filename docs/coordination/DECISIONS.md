@@ -771,3 +771,13 @@ tion et les règles de collaboration.
   4. **Tailscale** : box rejointe au tailnet `starcrasher372@gmail.com` (`tail95b199.ts.net`), nom `miles-box`, IP `100.78.98.16`, SSH par cle verifie (empreinte `SHA256:3Hr6xwbOcU56icULFazS10yw31ip2UVEPQF7cNkCnGQ`) ; Miles Updates local configure avec `http://100.78.98.16:8787` et `https://miles-box.tail95b199.ts.net`. Scripts `scripts/box_apply_system_update.sh` (root) et `scripts/box_voice_offline_setup.sh` (root) copies dans `/opt/Milescorp/scripts` sur la box.
 - **Consequences / limites** : l'installation root (controleur/GRUB/tailscale serve + voix hors ligne) attend la commande sudo sur la box ; les fichiers Companion/dist sont deja copies dans `/opt/Milescorp` (sauvegardes `backups/box-update-*`). Validation reelle micro/haut-parleur et du round-trip vocal sur la box a faire apres installation.
 
+## DEC-063 - Audit materiel reel de la box et outils d'audit/preuves
+
+- **Date** : 2026-12-20
+- **Decide par** : Agent A, constat via SSH Tailscale.
+- **Constats** :
+  1. La box joignable via Tailscale (`miles-box`, `100.78.98.16`) rapporte DMI `HP ProDesk 405 G4 Desktop Mini` (carte 8626, BIOS R24 02.09.00), CPU `AMD Athlon PRO 200GE w/ Radeon Vega Graphics` (2 cœurs / 4 threads), 6,7 Gio RAM, NVMe 119,2 Go (A/B 26,1 Go chacune, donnees 51,4 Go, swap 15,3 Go). Ce n'est pas le Lenovo ThinkCentre M75q Tiny annonce dans la checklist : ecart a confirmer avec l'utilisateur.
+  2. Audio : capture `CyberTrack H6` USB (carte 0) + `CX20632 Analog` (carte 2) ; lecture HDMI 0/1/2 (carte 1) + `CX20632 Analog` (carte 2) ; aucun haut-parleur externe detecte. Video `/dev/video0` et `/dev/video1` presents.
+  3. Scripts ajoutes : `scripts/box_hardware_audit.sh` (audit lecture seule, root optionnel pour dmidecode/SMART, execute sur la box dans `/tmp/hardware-audit.txt`) et `scripts/run_tests_evidence.py` (archive chaque sortie pytest dans `logs/tests/` avec date et commit).
+- **Consequences** : la matrice `docs/CAPACITES_MILES.md` est mise a jour avec le materiel reellement observe ; l'audit root (barrettes RAM, SMART, temperatures) et les tests audio restent a executer.
+

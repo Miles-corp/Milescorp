@@ -28,9 +28,9 @@
 | Erreur de connexion affichée clairement | Testée | `app/ai_providers/public_errors.py`, `tests/test_provider_errors.py`, `test_provider_headers.py` |
 | Fournisseur distant testé avec une connexion fonctionnelle | À vérifier | adaptateurs testés hors ligne ; preuve de connexion réelle récente non consignée dans ce lot |
 | Fournisseur local réellement testé | Validée | Ollama 0.40.25 + `qwen2.5:3b` sur la box ; réponse MILES « Paris » en 17,8 s à chaud (`DEC-058`) |
-| Reconnaissance vocale intégrée et testée | Partielle | site Companion : Web Speech API (`src/lib/voice.ts`, mode mains libres) ; build et 15 tests site OK, `dist/` copié sur la box ; pas encore validé dans un navigateur sur la box. CLI : `app/voice/base.py` reste un stub |
-| Synthèse vocale intégrée et testée | Partielle | `speechSynthesis` français dans le site Companion ; pas encore validé sur la box ; CLI non implémentée |
-| Conversation vocale complète testée de bout en bout | Prévue | dépend de la validation micro/haut-parleur et du déploiement navigateur sur la box |
+| Reconnaissance vocale intégrée et testée | Testée (pas encore validée box) | voix locale Vosk (`voice_local.py`, routes `/voice/transcribe`) + repli Web Speech API ; tests `test_voice_local.py` et site 18 OK ; installation root sur la box en attente |
+| Synthèse vocale intégrée et testée | Testée (pas encore validée box) | Piper `fr_FR-siwis-medium` via `/voice/synthesize` + repli speechSynthesis ; tests OK ; lecture audio réelle à valider |
+| Conversation vocale complète testée de bout en bout | Prévue | dépend de l’installation `box_voice_offline_setup.sh --smoke-test` et d’un essai micro/haut-parleur sur la box |
 
 ## 2. Mémoire et personnalisation
 
@@ -94,10 +94,10 @@
 
 | Point | Statut | Preuve / limite |
 |---|---|---|
-| Mini-PC Lenovo ThinkCentre M75q Tiny retenu | Validée | docs ISO/STATUS ; APU AMD Raven Ridge, 8 Go, Debian 13 |
-| Configuration réelle du processeur vérifiée | À vérifier | modèle exact non consigné dans les preuves récentes |
-| Capacité et disposition des barrettes RAM vérifiées | À vérifier | 8 Go / ~6,7 Go utilisables connus ; nombre de barrettes/slots non consigné |
-| Capacité et état du SSD vérifiés | Partielle | racine ~103 Go et partitions A/B 28 Go documentées ; santé SMART à vérifier |
+| Mini-PC Lenovo ThinkCentre M75q Tiny retenu | À vérifier — écart constaté | La box jointe via Tailscale le 2026-12-20 rapporte `HP ProDesk 405 G4 Desktop Mini` (HP, carte 8626, BIOS R24 02.09.00), pas un Lenovo M75q. Confirmer s’il s’agit d’une autre box ou d’un changement de matériel |
+| Configuration réelle du processeur vérifiée | Validée (matériel observé) | `AMD Athlon PRO 200GE w/ Radeon Vega Graphics`, 2 cœurs / 4 threads, 1 socket, 3,2 GHz max (`lscpu` sur la box, 2026-12-20) — différent du M75q annoncé |
+| Capacité et disposition des barrettes RAM vérifiées | Partielle | 6,7 Gio utilisables (`free -h`, 56 blocs mémoire) ; nombre de barrettes/slots à confirmer avec `dmidecode` (root) |
+| Capacité et état du SSD vérifiés | Partielle | NVMe 119,2 Go (`nvme0n1`) : ESP 487 Mo, swap 15,3 Go, racines A/B 26,1 Go, données 51,4 Go ; santé SMART à vérifier avec `smartctl` (root) |
 | Debian installé et stable | Validée | box 1.2.0 slot A, services actifs, OTA A/B testée |
 | Démarrage automatique de MILES testé | Validée | `miles.service` actif au boot, `miles-companion`, `rauc`, `miles-ab-*`, Ollama |
 | Refroidissement et fonctionnement prolongé testés | À vérifier | pas de campagne thermique/endurance consignée |
@@ -106,10 +106,10 @@
 
 | Point | Statut | Preuve / limite |
 |---|---|---|
-| Microphone choisi et testé | Partielle | micro USB `CyberTrack H6` identifié (`CAMERA_PRIVACY_V1.md`) ; capture non testée |
-| Capture vocale depuis le microphone testée | Non commencée | aucune capture/enregistrement réalisé |
-| Haut-parleur choisi et testé | Non commencée | aucun haut-parleur validé |
-| Réponses vocales audibles et intelligibles | Prévue | synthèse navigateur côté client ; sortie audio box non testée |
+| Microphone choisi et testé | Partielle | deux entrées détectées : `CyberTrack H6` USB (carte 0) et `CX20632 Analog` (carte 2) ; capture non testée |
+| Capture vocale depuis le microphone testée | Non commencée | aucune capture/enregistrement réalisé (script d’installation voix avec test prévu) |
+| Haut-parleur choisi et testé | Non commencée | sorties détectées : HDMI 0/1/2 (carte 1) et `CX20632 Analog` (carte 2) ; aucun haut-parleur externe détecté ; lecture non testée |
+| Réponses vocales audibles et intelligibles | Prévue | synthèse Piper hors ligne + repli navigateur prêts ; sortie audio box non testée |
 | Contrôle du volume fonctionnel | Non commencée | à définir selon le matériel retenu |
 | Mode muet défini et testé | Prévue | bouton mute TTS côté site ; pas de coupure micro matérielle |
 | ESP32-S3 intégré aux périphériques, si nécessaire | Partielle | paquet `hardware/packages/esp32-s3` (PlatformIO + `src/main.cpp`) présent ; intégration box non validée |
@@ -117,7 +117,7 @@
 | Bouton physique testé | Non commencée | aucune preuve |
 | Capteurs et extensions éventuels intégrés et testés | Partielle | télémétrie boîtier (`backend-box/boxtelemetry.py`) ; extensions matérielles non testées |
 | Pièces LG WK7 vérifiées avant branchement | Non commencée | aucune trace de compatibilité WK7 dans le dépôt |
-| Caméra (prochaine étape) | Prévue | cadrage confidentialité `docs/specs/CAMERA_PRIVACY_V1.md` ; capture volontairement désactivée |
+| Caméra (prochaine étape) | Prévue | `/dev/video0` et `/dev/video1` présents ; cadrage `docs/specs/CAMERA_PRIVACY_V1.md` ; capture volontairement désactivée |
 
 ## 8. Commandes de l’interface
 
