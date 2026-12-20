@@ -704,3 +704,14 @@ tion et les règles de collaboration.
   3. **Asset distant conserve** : `MilesUpdatesApp.zip` et `miles-updates-app.json` restent publies dans la release `updates` : ce sont eux qui permettent l'auto-update a distance et ils ne doivent jamais etre supprimes.
 - **Consequences** : plus de zip a renvoyer ni a reconstruire a chaque version ; un poste jamais installe (ou casse) necessite un zip fourni a la demande.
 
+## DEC-057 - Message « Version deja a jour » (box + Companion + Miles Updates 3.5.1)
+
+- **Date** : 2026-12-20
+- **Decide par** : Agent A, a la demande utilisateur.
+- **Decisions** :
+  1. **Controleur A/B** : `validate_manifest` renvoie « version deja a jour » ; `check()` et `auto_once_locked()` traitent ce cas comme un succes (`last_result.outcome = up_to_date`, `available = null`, message « Version deja a jour (X.Y.Z). ») au lieu d'une erreur.
+  2. **Companion** : `POST /api/companion/box/action` action `ota_check` renvoie 200 avec `ok: true` et le message « Version deja a jour (X.Y.Z). » ; repli compatible avec un controleur renvoyant l'ancien texte « aucune version plus recente ».
+  3. **Miles Updates 3.5.1** : l'application lit le message renvoye par la box et affiche le toast « Box a jour » ; publiee dans la release `updates` (`MilesUpdatesApp.zip` 374 613 o, SHA-256 `902e7edb36fb3dda352348f51a3d6af981244098f0b024376cfd391db6d7c173`), sans zip de livraison sur le Bureau (DEC-056).
+  4. **Box physique** : fichiers controleur et `server.py` mis a jour a chaud sur la box 1.2.0 et services redemarres ; `ota_check` verifie : HTTP 200, message « Version deja a jour (1.2.0). ».
+- **Consequences** : une verification sur une box deja a jour n'est plus presentee comme une erreur.
+

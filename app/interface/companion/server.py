@@ -1011,8 +1011,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
         audit.log_event("box.action", target=action, outcome="demande")
         try:
             if action == "ota_check":
-                result = ab_status.call_controller("check", timeout=120.0)
-                self._send_json(200, {"ok": True, "action": action, "data": result})
+                try:
+                    result = ab_status.call_controller("check", timeout=120.0)
+                except ab_status.BoxStatusError as exc:
+                    text = str(exc)
+                    if "déjà à jour" in text or "plus récente" in text:
+                        self._send_json(
+                            200,
+                            {
+                                "ok": True,
+                                "action": action,
+                                "message": "Version déjà à jour.",
+                                "data": {"up_to_date": True},
+                            },
+                        )
+                        return
+                    raise
+                message = "Vérification terminée."
+                if isinstance(result, dict):
+                    last = result.get("last_result")
+                    if isinstance(last, dict) and last.get("outcome") == "up_to_date":
+                        message = str(last.get("message") or "Version déjà à jour.")
+                self._send_json(
+                    200, {"ok": True, "action": action, "message": message, "data": result}
+                )
                 return
             if action == "ota_install":
                 def worker() -> None:

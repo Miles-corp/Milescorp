@@ -40,7 +40,7 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.5.0"
+APP_VERSION = "3.5.1"
 APP_UPDATE_MANIFEST_URL = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
 )
@@ -662,7 +662,8 @@ class UpdatesWebApi(_WebApiBase):
                         raw = response.read().decode("utf-8", "replace")
                         data = json.loads(raw) if raw else {}
                     ok = True
-                    message = "Action demandée à la box."
+                    server_message = str(data.get("message") or "").strip() if isinstance(data, dict) else ""
+                    message = server_message or "Action demandée à la box."
                     break
                 except urllib.error.HTTPError as exc:
                     detail = ""
@@ -680,10 +681,13 @@ class UpdatesWebApi(_WebApiBase):
                 except Exception as exc:  # noqa: BLE001
                     message = "Box injoignable : " + str(exc)[:120]
                     data = None
+            toast_title = "Action box" + (" envoyée" if ok else " impossible")
+            if ok and act == "ota_check" and "déjà à jour" in message.lower():
+                toast_title = "Box à jour"
             self._log(f"Action box ({act}) : " + ("OK" if ok else message), "success" if ok else "warn")
             self._toast(
                 "success" if ok else "warn",
-                "Action box" + (" envoyée" if ok else " impossible"),
+                toast_title,
                 message,
             )
             self._emit(

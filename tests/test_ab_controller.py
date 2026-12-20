@@ -275,6 +275,31 @@ class AutoTest(unittest.TestCase):
         self.assertEqual(store["pending"]["version"], "1.2.0")
         self.assertEqual(store["last_result"]["outcome"], "reboot_schedule_failed")
 
+    def test_check_deja_a_jour_renvoie_un_succes(self) -> None:
+        store: dict = {"available": {"version": "1.2.0"}}
+        with mock.patch.object(controller, "read_state", side_effect=lambda: dict(store)), \
+                mock.patch.object(controller, "write_state", side_effect=lambda s: store.update(s)), \
+                mock.patch.object(controller, "fetch_manifest", side_effect=controller.BadRequest("version déjà à jour")), \
+                mock.patch.object(controller, "installed_version", return_value="1.2.0"), \
+                mock.patch.object(controller, "booted_slot", return_value="B"):
+            result = controller.check()
+        self.assertIsNone(result["available"])
+        self.assertEqual(result["last_result"]["outcome"], "up_to_date")
+        self.assertEqual(result["last_result"]["message"], "Version déjà à jour (1.2.0).")
+
+    def test_auto_deja_a_jour_renseigne_le_message(self) -> None:
+        store: dict = {}
+        with mock.patch.object(controller, "config", return_value=self.cfg), \
+                mock.patch.object(controller, "Lock", DummyLock), \
+                mock.patch.object(controller, "read_state", side_effect=lambda: dict(store)), \
+                mock.patch.object(controller, "write_state", side_effect=lambda s: store.update(s)), \
+                mock.patch.object(controller, "fetch_manifest", side_effect=controller.BadRequest("version déjà à jour")), \
+                mock.patch.object(controller, "installed_version", return_value="1.2.0"):
+            self.assertEqual(controller.auto_once(), 0)
+        self.assertEqual(store["last_result"]["outcome"], "up_to_date")
+        self.assertEqual(store["last_result"]["message"], "Version déjà à jour (1.2.0).")
+
+
 class BootedSlotTest(unittest.TestCase):
     def test_slot_depuis_cmdline_rauc(self) -> None:
         with mock.patch.object(Path, "read_text", return_value="root=PARTLABEL=MILES_ROOT_A rauc.slot=A rw\n"):

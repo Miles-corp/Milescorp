@@ -456,6 +456,24 @@ class UpdatesWebApiTest(unittest.TestCase):
         self.assertEqual(call.call_args[0][0].get_header("X-miles-box-control"), "demo-token")
         done = [e for e in events if e["type"] == "box_action_result"][-1]
         self.assertTrue(done["ok"])
+        self.assertEqual(done["message"], "Action demandée à la box.")
+
+        class FakeBoxUpToDate:
+            def read(self):
+                return '{"ok":true,"action":"ota_check","message":"Version déjà à jour (1.2.0)."}'.encode("utf-8")
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with mock.patch.object(web.urllib.request, "urlopen", return_value=FakeBoxUpToDate()), \
+                mock.patch.object(api, "check_boxes", return_value={"ok": True}):
+            self.assertTrue(api.box_action(bid, "ota_check")["ok"])
+            events = wait_events(api, lambda evs: any(e["type"] == "box_action_result" for e in evs))
+        done = [e for e in events if e["type"] == "box_action_result"][-1]
+        self.assertEqual(done["message"], "Version déjà à jour (1.2.0).")
 
         with mock.patch.object(api, "check_boxes", return_value={"ok": True}):
             res2 = api.save_box("Sans controle", "http://192.168.1.142:8787", "", "", "", "")

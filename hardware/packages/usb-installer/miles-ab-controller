@@ -324,7 +324,7 @@ def validate_manifest(data: Any, installed: str) -> dict[str, Any]:
         raise BadRequest("type ou compatibilité invalide")
     version_tuple(version)
     if version_tuple(version) <= version_tuple(installed):
-        raise BadRequest("aucune version plus récente")
+        raise BadRequest("version déjà à jour")
     if not SHA_RE.fullmatch(digest):
         raise BadRequest("empreinte invalide")
     if type(size) is not int or size <= 0 or size > MAX_BUNDLE:
@@ -526,7 +526,23 @@ def status() -> dict[str, Any]:
 
 def check() -> dict[str, Any]:
     state = read_state()
-    manifest = fetch_manifest()
+    try:
+        manifest = fetch_manifest()
+    except BadRequest as exc:
+        text = str(exc)
+        if "déjà à jour" in text or "plus récente" in text:
+            installed = installed_version()
+            state["available"] = None
+            state["checked_at"] = now()
+            state["last_result"] = {
+                "action": "check",
+                "version": installed,
+                "outcome": "up_to_date",
+                "message": "Version déjà à jour (%s)." % installed,
+            }
+            write_state(state)
+            return public_state(state)
+        raise
     state["available"] = {
         key: manifest[key] for key in ("version", "sha256", "size", "notes", "created_at")
     }
@@ -676,8 +692,19 @@ def auto_once_locked() -> dict[str, Any]:
     try:
         manifest = fetch_manifest()
     except BadRequest as exc:
-        if "plus récente" in str(exc):
+        text = str(exc)
+        if "déjà à jour" in text or "plus récente" in text:
             log("système à jour")
+            installed = installed_version()
+            state["available"] = None
+            state["checked_at"] = now()
+            state["last_result"] = {
+                "action": "auto",
+                "version": installed,
+                "outcome": "up_to_date",
+                "message": "Version déjà à jour (%s)." % installed,
+            }
+            write_state(state)
             return public_state(state)
         raise
     state["available"] = {
