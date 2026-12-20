@@ -737,3 +737,14 @@ tion et les règles de collaboration.
   4. **Version 3.5.3** publiee dans `updates` (zip 376 457 o, SHA-256 `321c0aedf57d62e1a6d7f6a05edece9d42469fa46986d0e2d810bc0b4554e9cb`), application locale relancee (fenetre native detectee).
 - **Consequences / limites** : la box etait injoignable lors de la copie du nouveau `dist/` ; l'interface vocale sera disponible sur la box des qu'elle sera de nouveau accessible (copie de `dist/` ou prochain bundle). Le bouton Forcer MAJ necessite un jeton de controle et une box en 1.2.0+. Premiere piste d'amelioration : detection de mot-cle/hands-free, memoire des conversations vocales, et notification push mobile.
 
+## DEC-060 - Mise a jour rapide conditionnelle, mains libres vocal et parc multi-box (3.5.4)
+
+- **Date** : 2026-12-20
+- **Decide par** : Agent A, a la demande utilisateur.
+- **Decisions** :
+  1. **Mise a jour rapide conditionnelle** : apres l'approbation d'un bundle, `_auto_push_update_to_boxes` lance `ota_install` puis `_maybe_quick_reboot` attend jusqu'a 120 s (`AUTO_REBOOT_FAST_SECONDS`) l'apparition de `pending_reboot` ; si l'installation est prete dans ce delai la box redemarre immediatement (toast « Mise a jour rapide »), sinon le redemarrage reste planifie a 03h00 pour ne pas gener les utilisateurs.
+  2. **Assistant vocal mains libres** : site Companion (`miles-companion-site` commit `4abde0b`) : bouton **Mains libres** memorise (`miles_voice_handsfree`), reecoute automatique apres chaque reponse, arret de la synthese quand l'utilisateur reparle, etat/erreurs accessibles. Build `dist/` recopie dans `app/interface/companion/dist` (tests Companion 32 OK).
+  3. **Parc multi-box** : onglet Boxes de Miles Updates avec case par box, **Tout selectionner**, compteur de selection et actions groupees **Verifier / Installer / Forcer la selection** (confirmation pour les actions sensibles).
+  4. **Miles Updates 3.5.4** publiee dans `updates` (zip 378 168 o, SHA-256 `1ded8b496b23f86c263df84f3d67b851e88d80e8089e2588e26037772bec5f30`), application locale relancee.
+- **Consequences / limites** : le redemarrage rapide n'est declenche que si l'installation se termine en moins de 120 s ; au-dela, le creneau 03h00 est conserve. La box etait toujours injoignable : le nouveau `dist/` (vocal + mains libres) reste a copier sur la box au retour en ligne.
+

@@ -277,6 +277,17 @@
                 </div>
               </div>
 
+              <div class="boxes-batch-bar" id="boxes-batch-bar" aria-label="Actions sur plusieurs box">
+                <label class="box-select-all">
+                  <input id="boxes-select-all" type="checkbox">
+                  <span>Tout sélectionner</span>
+                </label>
+                <span id="boxes-selected-count" class="muted small">0 sélectionnée</span>
+                <button id="boxes-batch-check" class="btn btn-ghost btn-sm" type="button" disabled>Vérifier la sélection</button>
+                <button id="boxes-batch-install" class="btn btn-ghost btn-sm" type="button" disabled>Installer la sélection</button>
+                <button id="boxes-batch-force" class="btn btn-ghost btn-sm" type="button" disabled>Forcer la sélection</button>
+              </div>
+
               <div id="boxes-list" class="boxes-list"></div>
 
               <article class="card box-form-card" id="box-form-card" hidden>
@@ -325,7 +336,7 @@
                       <h2>Mise à jour du logiciel</h2>
                       <p class="muted">Installez la dernière version de Miles Updates directement depuis le logiciel, sans renvoyer de zip.</p>
                     </div>
-                    <span id="app-update-chip" class="chip cyan">v3.5.3</span>
+                    <span id="app-update-chip" class="chip cyan">v3.5.4</span>
                   </div>
                   <div class="info-row">
                     <code>Version installée</code>

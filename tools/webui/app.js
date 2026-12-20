@@ -130,6 +130,7 @@
     boxesBusy: false,
     boxesPendingRender: false,
     boxesAutoTimer: null,
+    selectedBoxIds: [],
     boxEditId: '',
     introDone: true,
     confirmingPublish: false,
@@ -363,7 +364,7 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.5.3',
+          version: '3.5.4',
         };
       },
       async check_token() {
@@ -2926,11 +2927,14 @@
     list.innerHTML = '';
     state.boxesPendingRender = false;
     const boxes = Array.isArray(state.boxes) ? state.boxes : [];
+    const existingIds = new Set(boxes.map((b) => b.id));
+    state.selectedBoxIds = state.selectedBoxIds.filter((id) => existingIds.has(id));
     if (!boxes.length) {
       const empty = document.createElement('div');
       empty.className = 'boxes-empty';
       empty.textContent = 'Aucune box enregistrée. Cliquez sur « Ajouter une box » pour créer une carte (URL locale et/ou ngrok, jeton de suivi).';
       list.append(empty);
+      updateBoxesBatchBar();
       return;
     }
     const controlMissing = 'Jeton de contrôle requis (Companion 1.2.0).';
@@ -2940,6 +2944,16 @@
 
       const head = document.createElement('div');
       head.className = 'box-card-head';
+      const selectLabel = document.createElement('label');
+      selectLabel.className = 'box-select';
+      selectLabel.title = 'Sélectionner cette box';
+      const selectBox = document.createElement('input');
+      selectBox.type = 'checkbox';
+      selectBox.dataset.boxSelect = '1';
+      selectBox.dataset.boxId = box.id;
+      selectBox.checked = state.selectedBoxIds.includes(box.id);
+      selectBox.setAttribute('aria-label', `Sélectionner ${box.name || 'Box MILES'}`);
+      selectLabel.append(selectBox);
       const title = document.createElement('div');
       title.className = 'box-card-title';
       const orb = document.createElement('div');
@@ -2956,7 +2970,7 @@
       const stateChip = document.createElement('span');
       stateChip.className = `chip ${box.online ? 'green' : 'gold'}`;
       stateChip.textContent = box.online ? 'En ligne' : 'Hors ligne';
-      head.append(title, stateChip);
+      head.append(selectLabel, title, stateChip);
       card.append(head);
 
       const chips = document.createElement('div');
@@ -3074,6 +3088,68 @@
         }
       }
     }
+    updateBoxesBatchBar();
+  }
+
+  function updateBoxesBatchBar() {
+    const boxes = Array.isArray(state.boxes) ? state.boxes : [];
+    const count = state.selectedBoxIds.length;
+    const selectAll = $('#boxes-select-all');
+    if (selectAll) {
+      selectAll.disabled = !boxes.length;
+      selectAll.checked = boxes.length > 0 && count === boxes.length;
+      selectAll.indeterminate = count > 0 && count < boxes.length;
+    }
+    const countEl = $('#boxes-selected-count');
+    if (countEl) {
+      countEl.textContent = `${count} sélectionnée${count > 1 ? 's' : ''}`;
+    }
+    for (const id of ['#boxes-batch-check', '#boxes-batch-install', '#boxes-batch-force']) {
+      const btn = $(id);
+      if (btn) btn.disabled = count === 0;
+    }
+  }
+
+  function runBatchBoxAction(action) {
+    const ids = state.selectedBoxIds.slice();
+    if (!ids.length || !state.api || !state.api.box_action) return;
+    const send = () => {
+      let sent = 0;
+      for (const id of ids) {
+        state.api
+          .box_action(id, action)
+          .then((res) => {
+            if (res && res.ok === false) showToast('warn', 'Action impossible', res.error || '');
+          })
+          .catch(() => showToast('error', 'Action impossible', 'Service local injoignable.'));
+        sent += 1;
+      }
+      if (sent) {
+        const labels = {
+          ota_check: 'Vérification demandée',
+          ota_install: 'Installation demandée',
+          force_update: 'Mise à jour forcée demandée',
+        };
+        showToast('info', labels[action] || 'Action demandée', `${sent} box sélectionnée${sent > 1 ? 's' : ''}.`);
+      }
+    };
+    if (action === 'ota_check') {
+      send();
+      return;
+    }
+    const isForce = action === 'force_update';
+    openModal({
+      title: isForce
+        ? `Forcer la mise à jour sur ${ids.length} box ?`
+        : `Installer la mise à jour sur ${ids.length} box ?`,
+      message: isForce
+        ? 'Chaque box installe immédiatement la dernière mise à jour publiée puis redémarre dès que l’installation est prête.'
+        : 'Chaque box installe la mise à jour sur le slot inactif et planifie le redémarrage à 03h00.',
+      details: [{ text: `${ids.length} box sélectionnée${ids.length > 1 ? 's' : ''}`, strong: true }],
+      confirmLabel: isForce ? 'Forcer la mise à jour' : 'Installer',
+      confirmClass: 'btn btn-approve',
+      onConfirm: send,
+    });
   }
 
   function openBoxForm(box) {
@@ -3338,8 +3414,33 @@
       const boxesListEl = $('#boxes-list');
       if (boxesListEl) {
         boxesListEl.addEventListener('click', onBoxesListClick);
+        boxesListEl.addEventListener('change', (event) => {
+          const target = event.target;
+          if (!target || !target.matches || !target.matches('input[data-box-select]')) return;
+          const boxId = target.dataset.boxId || '';
+          if (!boxId) return;
+          if (target.checked) {
+            if (!state.selectedBoxIds.includes(boxId)) state.selectedBoxIds.push(boxId);
+          } else {
+            state.selectedBoxIds = state.selectedBoxIds.filter((id) => id !== boxId);
+          }
+          updateBoxesBatchBar();
+        });
         boxesListEl.addEventListener('focusout', () => setTimeout(flushPendingBoxesRender, 0));
       }
+      const boxesSelectAll = $('#boxes-select-all');
+      if (boxesSelectAll) {
+        boxesSelectAll.addEventListener('change', () => {
+          state.selectedBoxIds = boxesSelectAll.checked ? state.boxes.map((b) => b.id) : [];
+          renderBoxes();
+        });
+      }
+      const batchCheck = $('#boxes-batch-check');
+      if (batchCheck) batchCheck.addEventListener('click', () => runBatchBoxAction('ota_check'));
+      const batchInstall = $('#boxes-batch-install');
+      if (batchInstall) batchInstall.addEventListener('click', () => runBatchBoxAction('ota_install'));
+      const batchForce = $('#boxes-batch-force');
+      if (batchForce) batchForce.addEventListener('click', () => runBatchBoxAction('force_update'));
       document.addEventListener('keydown', (event) => {
         if (event.key === 'F11') {
           event.preventDefault();

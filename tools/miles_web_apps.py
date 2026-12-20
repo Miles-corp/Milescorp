@@ -40,7 +40,10 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.5.3"
+APP_VERSION = "3.5.4"
+#: Apres une approbation, la box est redemarree tout de suite si l'installation
+#: se termine dans ce delai ; sinon le redemarrage reste planifie a 03h00.
+AUTO_REBOOT_FAST_SECONDS = 120
 APP_UPDATE_MANIFEST_URL = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
 )
@@ -717,6 +720,72 @@ class UpdatesWebApi(_WebApiBase):
             return True, "Installation en cours sur la box ; le redémarrage reste planifié à 03h00.", None
         return False, last_error or "Box injoignable.", None
 
+    def _maybe_quick_reboot(
+        self,
+        url: str,
+        control_token: str,
+        status_token: str,
+        version: str,
+        box_name: str = "",
+    ) -> bool:
+        """Redemarrer immediatement si l'installation se termine rapidement."""
+        deadline = time.time() + AUTO_REBOOT_FAST_SECONDS
+        while time.time() < deadline:
+            time.sleep(3)
+            try:
+                status_request = urllib.request.Request(
+                    url + "/api/companion/ab-status",
+                    headers={
+                        "Accept": "application/json",
+                        "User-Agent": "miles-updates-console/1.0",
+                        "X-Miles-Box-Token": status_token,
+                    },
+                )
+                with urllib.request.urlopen(status_request, timeout=8) as response:
+                    status = json.loads(response.read().decode("utf-8", "replace") or "{}")
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(status, dict):
+                continue
+            pending = status.get("pending_reboot")
+            last = status.get("last_result") if isinstance(status.get("last_result"), dict) else {}
+            if isinstance(pending, dict) and pending.get("version"):
+                try:
+                    reboot_request = urllib.request.Request(
+                        url + "/api/companion/box/action",
+                        data=json.dumps({"action": "reboot"}).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "Accept": "application/json",
+                            "User-Agent": "miles-updates-console/1.0",
+                            "X-Miles-Box-Control": control_token,
+                        },
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(reboot_request, timeout=20) as response:
+                        response.read()
+                except Exception:  # noqa: BLE001
+                    return False
+                label = box_name or url
+                self._log(
+                    f"Mise à jour {version} rapide : redémarrage immédiat de {label}.",
+                    "success",
+                )
+                self._toast(
+                    "success",
+                    "Mise à jour rapide",
+                    f"{label} : version {version} installée, redémarrage immédiat.",
+                )
+                return True
+            if str(last.get("outcome") or "") in ("up_to_date", "updated"):
+                return False
+        self._log(
+            f"Mise à jour {version} plus longue que {AUTO_REBOOT_FAST_SECONDS} s : "
+            "redémarrage laissé à 03h00.",
+            "info",
+        )
+        return False
+
     def _auto_push_update_to_boxes(self, version: str) -> int:
         """Apres approbation d'un bundle, demander l'installation aux box configurees."""
         pushed = 0
@@ -724,6 +793,7 @@ class UpdatesWebApi(_WebApiBase):
             token = self._box_secret(box, "control_token_enc")
             if not token:
                 continue
+            status_token = self._box_secret(box, "status_token_enc")
             urls = [
                 str(u or "").strip().rstrip("/")
                 for u in (box.get("local_url"), box.get("remote_url"))
@@ -745,6 +815,12 @@ class UpdatesWebApi(_WebApiBase):
                     with urllib.request.urlopen(request, timeout=20) as response:
                         response.read()
                     pushed += 1
+                    if status_token:
+                        threading.Thread(
+                            target=self._maybe_quick_reboot,
+                            args=(url, token, status_token, version, str(box.get("name") or "")),
+                            daemon=True,
+                        ).start()
                     break
                 except Exception:  # noqa: BLE001
                     continue
@@ -753,7 +829,8 @@ class UpdatesWebApi(_WebApiBase):
             self._toast(
                 "info",
                 "Mise à jour poussée",
-                f"Installation de {version} demandée à {pushed} box (redémarrage planifié à 03h00).",
+                f"Installation de {version} demandée à {pushed} box. "
+                f"Redémarrage immédiat si l'installation prend moins de {AUTO_REBOOT_FAST_SECONDS} s, sinon 03h00.",
             )
         return pushed
 

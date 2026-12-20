@@ -578,6 +578,42 @@ class UpdatesWebApiTest(unittest.TestCase):
         self.assertTrue(calls[2][0].endswith("/api/companion/box/action"))
         self.assertEqual(calls[2][1], "ctl-token")
 
+    def test_redemarrage_rapide_si_installation_courte(self) -> None:
+        class FakeResp:
+            def __init__(self, payload: dict) -> None:
+                self.payload = json.dumps(payload).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self.payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        responses = [
+            FakeResp({"installed": "1.1.0", "pending_reboot": {"version": "1.2.0", "slot": "B"}, "last_result": {}}),
+            FakeResp({"ok": True, "action": "reboot"}),
+        ]
+        calls: list[str] = []
+
+        def fake_urlopen(request, timeout=0):
+            calls.append(request.full_url)
+            return responses.pop(0)
+
+        api = web.UpdatesWebApi()
+        with mock.patch.object(web.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(web.time, "sleep", lambda _s: None), \
+                mock.patch.object(web.time, "time", lambda: 1000.0):
+            result = api._maybe_quick_reboot(
+                "http://192.168.1.142:8787", "ctl", "status", "1.2.0", "Miles Box"
+            )
+        self.assertTrue(result)
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0].endswith("/api/companion/ab-status"))
+        self.assertTrue(calls[1].endswith("/api/companion/box/action"))
+
     def test_auto_push_apres_approbation(self) -> None:
         api = self._api(
             {
@@ -738,6 +774,10 @@ class WebUiFilesTest(unittest.TestCase):
         self.assertIn("startBoxesAutoRefresh", js)
         self.assertIn("35000", js)
         self.assertIn("window_toggle_fullscreen", js)
+        self.assertIn("force_update", js)
+        self.assertIn("boxes-select-all", html)
+        self.assertIn("boxes-batch-force", html)
+        self.assertIn("selectedBoxIds", js)
         py = (TOOLS / "miles_web_apps.py").read_text(encoding="utf-8")
         self.assertIn("frameless=False", py)
         self.assertIn("easy_drag=False", py)
