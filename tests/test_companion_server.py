@@ -231,13 +231,15 @@ class ServedPageTest(unittest.TestCase):
         self.assertIn('lang="fr"', self.html)
 
     def test_no_remote_resource_is_referenced(self) -> None:
-        # og:image / twitter:image sont des metadonnees de partage, jamais
+        # Les metadonnees (og:*, twitter:*, canonical, JSON-LD) ne sont jamais
         # chargees par la page : on les retire avant le controle.
+        html = re.sub(r"<meta\b[^>]*>", "", self.html, flags=re.I)
+        html = re.sub(r'<link[^>]+rel=["\']canonical["\'][^>]*>', "", html, flags=re.I)
         html = re.sub(
-            r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]*>',
+            r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>.*?</script>',
             "",
-            self.html,
-            flags=re.I,
+            html,
+            flags=re.I | re.S,
         )
         for scheme in ("http://", "https://", "//cdn", "unpkg"):
             self.assertNotIn(scheme, html, scheme)
@@ -253,8 +255,11 @@ class ServedPageTest(unittest.TestCase):
         )
 
     def test_favicon_is_local_and_present(self) -> None:
-        self.assertIn("assets/miles.svg", self.html)
-        self.assertTrue((COMPANION_DIR / "assets" / "miles.svg").is_file())
+        icons = re.findall(r'<link[^>]+rel=["\']icon["\'][^>]+href=["\']([^"\']+)["\']', self.html)
+        self.assertTrue(icons, "aucune icone locale declaree")
+        for href in icons:
+            self.assertTrue(href.startswith("/"), href)
+            self.assertTrue((COMPANION_DIR / "dist" / href.lstrip("/")).is_file(), href)
         self.assertNotIn("/vite.svg", self.html)
 
     def test_referenced_local_files_exist(self) -> None:

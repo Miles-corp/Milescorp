@@ -726,3 +726,14 @@ tion et les règles de collaboration.
   4. **IA locale** : Ollama limite a 1 modele charge (`OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_KEEP_ALIVE=2m`) pour eviter l'OOM sur 6,7 Go. Modeles testes : qwen3:1.7b, qwen2.5:3b, llama3.2:3b, gemma3:4b, phi4-mini. Choix : **qwen2.5:3b** (bon francais, 8,8 tok/s, 1,9 Go, reponse MILES « Paris » en 17,8 s a chaud) ; autres modeles retires.
 - **Consequences / limites** : le premier appel IA apres chargement est plus lent (~50 s avec le prompt systeme MILES) ; les appels suivants sont plus rapides. L'OTA future ecrira dans le slot inactif B ; le `grub.cfg` statique A-first devra etre mis a jour par le controleur/une etape de publication pour basculer sur B lors d'une prochaine version.
 
+## DEC-059 - Assistant vocal Companion et flux de mise a jour minimal (3.5.3)
+
+- **Date** : 2026-12-20
+- **Decide par** : Agent A, a la demande utilisateur.
+- **Decisions** :
+  1. **Assistant vocal (site Companion)** : ajout dans `miles-companion-site` (commit `fd1df83`) d'un module `src/lib/voice.ts` et d'un bouton micro dans `Chat.tsx` : reconnaissance vocale navigateur (`SpeechRecognition`/`webkitSpeechRecognition`, fr-FR), envoi automatique de la transcription finale a MILES, lecture vocale des reponses (`speechSynthesis`, fr-FR, activation memorisee), bouton mute, etats accessibles (ecoute, refus micro, API indisponible). Aucune ressource distante ; le chat texte reste le repli. Build `dist/` copie dans `app/interface/companion/dist` (non suivi par Git dans le depot principal).
+  2. **Mise a jour minimale** : poussee automatique (`_auto_push_update_to_boxes`) du bundle aux box configurees avec jeton de controle des que la demande suivie est `published`/`box_waiting` (donc apres approbation du second fondateur), sans action supplementaire ; installation sur slot inactif et redemarrage planifie 03h00.
+  3. **Forcer la mise a jour** : nouvelle action `force_update` dans Miles Updates (bouton **Forcer MAJ** avec confirmation) : lance `ota_install`, attend l'apparition de `pending_reboot` via `ab-status`, puis envoie `reboot` pour basculer immediatement ; si deja a jour, affiche « Version deja a jour ».
+  4. **Version 3.5.3** publiee dans `updates` (zip 376 457 o, SHA-256 `321c0aedf57d62e1a6d7f6a05edece9d42469fa46986d0e2d810bc0b4554e9cb`), application locale relancee (fenetre native detectee).
+- **Consequences / limites** : la box etait injoignable lors de la copie du nouveau `dist/` ; l'interface vocale sera disponible sur la box des qu'elle sera de nouveau accessible (copie de `dist/` ou prochain bundle). Le bouton Forcer MAJ necessite un jeton de controle et une box en 1.2.0+. Premiere piste d'amelioration : detection de mot-cle/hands-free, memoire des conversations vocales, et notification push mobile.
+

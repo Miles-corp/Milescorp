@@ -40,7 +40,7 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.5.2"
+APP_VERSION = "3.5.3"
 APP_UPDATE_MANIFEST_URL = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
 )
@@ -627,8 +627,146 @@ class UpdatesWebApi(_WebApiBase):
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)[:120]}
 
+    def _force_box_update(
+        self,
+        urls: list[str],
+        control_token: str,
+        status_token: str,
+    ) -> tuple[bool, str, Any]:
+        """Installer tout de suite puis redemarrer des que le slot est pret."""
+        last_error = ""
+        for url in urls:
+            base = url.rstrip("/")
+            try:
+                request = urllib.request.Request(
+                    base + "/api/companion/box/action",
+                    data=json.dumps({"action": "ota_install"}).encode("utf-8"),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Accept": "application/json",
+                        "User-Agent": "miles-updates-console/1.0",
+                        "X-Miles-Box-Control": control_token,
+                    },
+                    method="POST",
+                )
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    raw = response.read().decode("utf-8", "replace")
+                    data = json.loads(raw) if raw else {}
+            except urllib.error.HTTPError as exc:
+                if exc.code in (401, 403):
+                    last_error = "Jeton de contrôle refusé par la box."
+                elif exc.code == 404:
+                    last_error = "Action indisponible sur cette box (Companion 1.2.0 requis)."
+                else:
+                    last_error = f"Box HTTP {exc.code}"
+                continue
+            except Exception as exc:  # noqa: BLE001
+                last_error = "Box injoignable : " + str(exc)[:120]
+                continue
+            if not status_token:
+                return True, "Installation demandée à la box ; redémarrage planifié à 03h00.", data
+            deadline = time.time() + 300
+            while time.time() < deadline:
+                time.sleep(3)
+                try:
+                    status_request = urllib.request.Request(
+                        base + "/api/companion/ab-status",
+                        headers={
+                            "Accept": "application/json",
+                            "User-Agent": "miles-updates-console/1.0",
+                            "X-Miles-Box-Token": status_token,
+                        },
+                    )
+                    with urllib.request.urlopen(status_request, timeout=8) as response:
+                        status = json.loads(response.read().decode("utf-8", "replace") or "{}")
+                except Exception:  # noqa: BLE001
+                    continue
+                if not isinstance(status, dict):
+                    continue
+                pending = status.get("pending_reboot")
+                last = status.get("last_result") if isinstance(status.get("last_result"), dict) else {}
+                if isinstance(pending, dict) and pending.get("version"):
+                    version = str(pending.get("version"))
+                    try:
+                        reboot_request = urllib.request.Request(
+                            base + "/api/companion/box/action",
+                            data=json.dumps({"action": "reboot"}).encode("utf-8"),
+                            headers={
+                                "Content-Type": "application/json",
+                                "Accept": "application/json",
+                                "User-Agent": "miles-updates-console/1.0",
+                                "X-Miles-Box-Control": control_token,
+                            },
+                            method="POST",
+                        )
+                        with urllib.request.urlopen(reboot_request, timeout=20) as response:
+                            response.read()
+                    except Exception as exc:  # noqa: BLE001
+                        return (
+                            True,
+                            f"Mise à jour {version} installée ; redémarrage non confirmé ({str(exc)[:80]}).",
+                            status,
+                        )
+                    return True, f"Mise à jour {version} installée ; redémarrage demandé.", status
+                outcome = str(last.get("outcome") or "")
+                if outcome in ("up_to_date", "updated"):
+                    installed = str(status.get("installed") or "")
+                    if outcome == "up_to_date":
+                        return True, f"Version déjà à jour ({installed}).", status
+                    return True, f"Mise à jour {installed} installée.", status
+            return True, "Installation en cours sur la box ; le redémarrage reste planifié à 03h00.", None
+        return False, last_error or "Box injoignable.", None
+
+    def _auto_push_update_to_boxes(self, version: str) -> int:
+        """Apres approbation d'un bundle, demander l'installation aux box configurees."""
+        pushed = 0
+        for box in self._boxes():
+            token = self._box_secret(box, "control_token_enc")
+            if not token:
+                continue
+            urls = [
+                str(u or "").strip().rstrip("/")
+                for u in (box.get("local_url"), box.get("remote_url"))
+                if str(u or "").strip()
+            ]
+            for url in urls:
+                try:
+                    request = urllib.request.Request(
+                        url + "/api/companion/box/action",
+                        data=json.dumps({"action": "ota_install"}).encode("utf-8"),
+                        headers={
+                            "Content-Type": "application/json",
+                            "Accept": "application/json",
+                            "User-Agent": "miles-updates-console/1.0",
+                            "X-Miles-Box-Control": token,
+                        },
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(request, timeout=20) as response:
+                        response.read()
+                    pushed += 1
+                    break
+                except Exception:  # noqa: BLE001
+                    continue
+        if pushed:
+            self._log(f"Mise à jour {version} poussée à {pushed} box.", "success")
+            self._toast(
+                "info",
+                "Mise à jour poussée",
+                f"Installation de {version} demandée à {pushed} box (redémarrage planifié à 03h00).",
+            )
+        return pushed
+
     def box_action(self, box_id: Any, action: Any, payload: Any = None) -> dict[str, Any]:
-        allowed = {"ota_check", "ota_install", "reboot", "restart_services", "tunnel_stop", "mission"}
+        allowed = {
+            "ota_check",
+            "ota_install",
+            "force_update",
+            "reboot",
+            "restart_services",
+            "tunnel_stop",
+            "mission",
+        }
         act = str(action or "").strip()
         if act not in allowed:
             return {"ok": False, "error": "Action inconnue."}
@@ -651,6 +789,30 @@ class UpdatesWebApi(_WebApiBase):
         bid = str(box.get("id") or "")
 
         def worker() -> None:
+            if act == "force_update":
+                self._toast("info", "Mise à jour forcée", "Installation en cours sur la box…")
+                ok_force, message_force, data_force = self._force_box_update(
+                    urls, token, self._box_secret(box, "status_token_enc")
+                )
+                self._log(
+                    f"Action box (force_update) : " + ("OK" if ok_force else message_force),
+                    "success" if ok_force else "warn",
+                )
+                self._toast(
+                    "success" if ok_force else "warn",
+                    "Mise à jour forcée" + ("" if ok_force else " impossible"),
+                    message_force,
+                )
+                self._emit(
+                    "box_action_result",
+                    ok=ok_force,
+                    box_id=bid,
+                    action=act,
+                    message=message_force,
+                    data=data_force,
+                )
+                self.check_boxes()
+                return
             ok = False
             message = ""
             data: Any = None
@@ -1513,6 +1675,17 @@ class UpdatesWebApi(_WebApiBase):
                     box_reachable=reachable,
                 )
                 derived["workflow"] = workflow
+                if (
+                    derived.get("kind") == "bundle"
+                    and str(derived.get("status") or "") in ("published", "box_waiting")
+                ):
+                    pushed_version = str(updated.get("auto_pushed_version") or "")
+                    if pushed_version != str(derived.get("version") or ""):
+                        pushed = self._auto_push_update_to_boxes(str(derived.get("version") or ""))
+                        if pushed:
+                            derived["auto_pushed_version"] = str(derived.get("version") or "")
+                            derived["auto_pushed_at"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                            changed = True
                 old_status = str(entry.get("status") or "")
                 old_detail = str(entry.get("detail") or "")
                 if (

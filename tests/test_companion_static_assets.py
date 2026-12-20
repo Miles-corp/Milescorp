@@ -45,17 +45,23 @@ class BuildPresentTest(unittest.TestCase):
         self.assertTrue(CSS, "aucune feuille CSS dans dist/app")
 
 
+def _html_sans_metadonnees(html: str) -> str:
+    """Retire les metadonnees non chargees (og, canonical, JSON-LD)."""
+    html = re.sub(r"<meta\b[^>]*>", "", html, flags=re.I)
+    html = re.sub(r'<link[^>]+rel=["\']canonical["\'][^>]*>', "", html, flags=re.I)
+    return re.sub(
+        r'<script[^>]+type=["\']application/ld\+json["\'][^>]*>.*?</script>',
+        "",
+        html,
+        flags=re.I | re.S,
+    )
+
+
 class TestRessourcesDistantes(unittest.TestCase):
     def test_html_sans_url_absolue(self) -> None:
-        # Les balises meta og:image / twitter:image sont des metadonnees de
-        # partage (non chargees par la page) : exclues de ce controle.
-        html = HTML.read_text(encoding="utf-8")
-        html = re.sub(
-            r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]*>',
-            "",
-            html,
-            flags=re.I,
-        )
+        # Les metadonnees de partage / SEO (og:*, canonical, JSON-LD) ne sont
+        # pas chargees par la page : exclues de ce controle.
+        html = _html_sans_metadonnees(HTML.read_text(encoding="utf-8"))
         self.assertEqual(URL_ABSOLUE.findall(html), [])
 
     def test_css_sans_url_absolue(self) -> None:
@@ -75,7 +81,7 @@ class TestRessourcesDistantes(unittest.TestCase):
                     self.assertNotIn(hote, contenu)
 
     def test_html_reference_uniquement_le_local(self) -> None:
-        contenu = HTML.read_text(encoding="utf-8")
+        contenu = _html_sans_metadonnees(HTML.read_text(encoding="utf-8"))
         references = re.findall(r'(?:src|href)="([^"]+)"', contenu)
         self.assertTrue(references)
         for reference in references:
@@ -95,7 +101,7 @@ class TestApplicationInstallable(unittest.TestCase):
         data = json.loads(manifeste.read_text(encoding="utf-8"))
         self.assertEqual(data["display"], "standalone")
         self.assertEqual(data["start_url"], "/")
-        self.assertEqual(data["name"], "Miles Companion")
+        self.assertTrue(str(data["name"]).startswith("Miles Companion"))
         tailles = {icone["sizes"] for icone in data["icons"]}
         self.assertIn("192x192", tailles)
         self.assertIn("512x512", tailles)

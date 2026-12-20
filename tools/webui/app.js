@@ -363,7 +363,7 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.5.2',
+          version: '3.5.3',
         };
       },
       async check_token() {
@@ -3029,6 +3029,7 @@
       const noControl = !box.control_token_saved;
       addBtn('Vérifier MAJ', 'ota_check', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Installer MAJ', 'ota_install', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
+      addBtn('Forcer MAJ', 'force_update', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Redémarrer', 'reboot', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Redémarrer services', 'restart_services', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Couper tunnel', 'tunnel_stop', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
@@ -3222,6 +3223,11 @@
         title: 'Installer la mise à jour ?',
         message: 'La box vérifie le manifeste, télécharge le bundle, l’installe sur le slot inactif puis planifie le redémarrage (03h00 par défaut). Action définitive.',
         label: 'Installer',
+      },
+      force_update: {
+        title: 'Forcer la mise à jour maintenant ?',
+        message: 'La box installe immédiatement la dernière mise à jour publiée, puis redémarre dès que l’installation est prête. La box sera indisponible quelques instants.',
+        label: 'Forcer la mise à jour',
       },
       reboot: { title: 'Redémarrer la box ?', message: 'La box va redémarrer dans quelques secondes.', label: 'Redémarrer' },
       restart_services: {

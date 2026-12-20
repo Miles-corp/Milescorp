@@ -537,6 +537,84 @@ class UpdatesWebApiTest(unittest.TestCase):
             self.assertEqual(upd["latest"], "9.9.9")
             self.assertEqual(upd["current"], web.APP_VERSION)
 
+    def test_force_update_installe_puis_redemarre(self) -> None:
+        calls: list[tuple[str, str | None]] = []
+
+        class FakeResp:
+            def __init__(self, payload: dict) -> None:
+                self.payload = json.dumps(payload).encode("utf-8")
+
+            def read(self) -> bytes:
+                return self.payload
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        responses = [
+            FakeResp({"ok": True, "action": "ota_install", "started": True}),
+            FakeResp({"installed": "1.1.0", "pending_reboot": {"version": "1.2.0", "slot": "B"}, "last_result": {}}),
+            FakeResp({"ok": True, "action": "reboot"}),
+        ]
+
+        def fake_urlopen(request, timeout=0):
+            calls.append((request.full_url, request.get_header("X-miles-box-control")))
+            return responses.pop(0)
+
+        api = web.UpdatesWebApi()
+        with mock.patch.object(web.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(web.time, "sleep", lambda _s: None):
+            ok, message, _data = api._force_box_update(
+                ["http://192.168.1.142:8787"], "ctl-token", "status-token"
+            )
+        self.assertTrue(ok)
+        self.assertIn("redémarrage demandé", message)
+        self.assertEqual(len(calls), 3)
+        self.assertTrue(calls[0][0].endswith("/api/companion/box/action"))
+        self.assertEqual(calls[0][1], "ctl-token")
+        self.assertTrue(calls[1][0].endswith("/api/companion/ab-status"))
+        self.assertTrue(calls[2][0].endswith("/api/companion/box/action"))
+        self.assertEqual(calls[2][1], "ctl-token")
+
+    def test_auto_push_apres_approbation(self) -> None:
+        api = self._api(
+            {
+                "token_enc": "enc",
+                "boxes": [
+                    {
+                        "id": "box-1",
+                        "name": "Miles Box",
+                        "local_url": "http://192.168.1.142:8787",
+                        "remote_url": "",
+                        "status_token_enc": "enc",
+                        "control_token_enc": "enc",
+                    }
+                ],
+            }
+        )
+        seen: list[str] = []
+
+        class FakeResp:
+            def read(self) -> bytes:
+                return b'{"ok":true}'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        def fake_urlopen(request, timeout=0):
+            seen.append(request.full_url)
+            return FakeResp()
+
+        with mock.patch.object(web.urllib.request, "urlopen", side_effect=fake_urlopen):
+            pushed = api._auto_push_update_to_boxes("1.2.0")
+        self.assertEqual(pushed, 1)
+        self.assertTrue(seen and seen[0].endswith("/api/companion/box/action"))
+
     def test_controles_fenetre(self) -> None:
         api = web.UpdatesWebApi()
         api._attach(FakeWindow())
