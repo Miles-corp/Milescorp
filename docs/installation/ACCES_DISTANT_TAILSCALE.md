@@ -84,3 +84,7 @@ Dans Miles Updates, renseigner l'URL distante (`http://<tailscale-ip-box>:8787` 
 | SSH timeout sur l'IP Tailscale | `ufw`/pare-feu local, ou `tailscaled` arrêté (`systemctl status tailscaled`) |
 | Companion inaccessible | Service `miles-companion` arrêté, ou `tailscale serve` non configuré (HTTPS/MagicDNS) |
 | Box absente de `tailscale status` | Box éteinte ou sans Internet |
+
+## 7. Activer HTTPS privé (tailscale serve)
+
+Si `tailscale serve --bg 8787` répond `Serve is not enabled on your tailnet`, ouvrir le lien d'activation affiché (console Tailscale) puis relancer la commande. Sans HTTPS, `http://<tailscale-ip>:8787` reste chiffré par WireGuard ; HTTPS est utile pour installer la PWA et autoriser les notifications navigateur.

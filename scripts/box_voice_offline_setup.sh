@@ -1,17 +1,17 @@
 #!/bin/bash
-# Installe la voix 100 % hors ligne sur la box MILES (a executer en root).
+# Installe la voix 100 % hors ligne sur la box MILES.
 # - Vosk (reconnaissance vocale francaise) + Piper (synthese vocale francaise)
-# - venv et modeles sur la partition persistante /var/lib/miles-data/system/voice
-#   (conserves lors des mises a jour A/B)
+# - venv et modeles dans /var/lib/miles-data/miles/voice (partition persistante,
+#   appartient a l'utilisateur miles : aucune elevation root necessaire)
 # Aucun redemarrage de la box ; redemarrer miles-companion a la fin si demande.
 set -euo pipefail
 
-if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
-    echo "A executer en root : sudo bash $0" >&2
-    exit 1
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    VOICE_DIR="/var/lib/miles-data/miles/voice"
+else
+    VOICE_DIR="/var/lib/miles-data/miles/voice"
 fi
-
-VOICE_DIR="/var/lib/miles-data/system/voice"
+VOICE_DIR="${MILES_VOICE_DIR:-$VOICE_DIR}"
 VENV="$VOICE_DIR/venv"
 MODELS="$VOICE_DIR/models"
 VOSK_MODEL="$MODELS/vosk-fr"
@@ -40,22 +40,15 @@ esac
 
 command -v curl >/dev/null 2>&1 || { echo "curl absent" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "python3 absent" >&2; exit 1; }
+python3 -c "import venv, zipfile" >/dev/null 2>&1 || {
+    echo "python3-venv/zipfile requis (sudo apt-get install -y python3-venv)" >&2
+    exit 1
+}
 
-# Dependances systeme minimales (venv, unzip, certificats).
-NEED_PKGS=""
-for cmd in unzip curl; do
-    command -v "$cmd" >/dev/null 2>&1 || NEED_PKGS="$NEED_PKGS $cmd"
-done
-if ! python3 -c "import venv" >/dev/null 2>&1; then
-    NEED_PKGS="$NEED_PKGS python3-venv"
-fi
-if [[ -n "$NEED_PKGS" ]]; then
-    echo "Installation des paquets :$NEED_PKGS"
-    apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y $NEED_PKGS
-fi
-
-install -d -m 0755 "$VOICE_DIR" "$MODELS" "$PIPER_DIR"
+install -d -m 0750 "$VOICE_DIR" "$MODELS" "$PIPER_DIR" 2>/dev/null || {
+    install -d -m 0755 "$VOICE_DIR"
+    install -d -m 0755 "$MODELS" "$PIPER_DIR"
+}
 TMP="$(mktemp -d /tmp/miles-voice-setup.XXXXXX)"
 cleanup() { rm -rf "$TMP"; }
 trap cleanup EXIT
@@ -71,7 +64,7 @@ echo "Installation de vosk==0.3.45 et piper-tts==1.9.2..."
 if [[ ! -d "$VOSK_MODEL/conf" ]]; then
     echo "Telechargement du modele Vosk francais (environ 42 Mo)..."
     curl -fSL --retry 3 --connect-timeout 20 "$VOSK_URL" -o "$TMP/vosk.zip"
-    unzip -q "$TMP/vosk.zip" -d "$TMP/vosk"
+    python3 -m zipfile -e "$TMP/vosk.zip" "$TMP/vosk"
     rm -rf "$VOSK_MODEL"
     if [[ -d "$TMP/vosk/vosk-model-small-fr-0.22" ]]; then
         mv "$TMP/vosk/vosk-model-small-fr-0.22" "$VOSK_MODEL"
@@ -94,8 +87,12 @@ else
     echo "Voix Piper deja presente."
 fi
 
-chown -R root:miles "$VOICE_DIR"
-chmod -R u=rwX,g=rX,o= "$VOICE_DIR"
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+    chown -R root:miles "$VOICE_DIR" 2>/dev/null || chown -R root:root "$VOICE_DIR"
+    chmod -R u=rwX,g=rX,o= "$VOICE_DIR"
+else
+    chmod -R u=rwX,g=rX,o= "$VOICE_DIR" 2>/dev/null || true
+fi
 
 if [[ "$SMOKE" -eq 1 ]]; then
     echo "Test de synthese vocale..."

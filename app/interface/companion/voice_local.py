@@ -1,7 +1,8 @@
 """Voix locale hors ligne sur la box (Vosk pour la reconnaissance, Piper pour la synthèse).
 
 Les binaires et modèles vivent sur la partition persistante
-`/var/lib/miles-data/system/voice` afin de survivre aux mises à jour A/B.
+`/var/lib/miles-data/miles/voice` (appartenant à `miles`) afin de survivre
+aux mises à jour A/B sans nécessiter de privilège root.
 Le Companion appelle ces fonctions uniquement pour une session authentifiée.
 Aucun audio n'est conservé : les fichiers temporaires sont supprimés.
 """
@@ -17,7 +18,7 @@ import wave
 from pathlib import Path
 from typing import Any
 
-VOICE_DIR = Path(os.environ.get("MILES_VOICE_DIR", "/var/lib/miles-data/system/voice"))
+VOICE_DIR = Path(os.environ.get("MILES_VOICE_DIR", "/var/lib/miles-data/miles/voice"))
 VENV_PYTHON = VOICE_DIR / "venv" / "bin" / "python"
 PIPER_BIN = VOICE_DIR / "venv" / "bin" / "piper"
 VOSK_MODEL = VOICE_DIR / "models" / "vosk-fr"

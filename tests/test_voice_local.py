@@ -138,6 +138,25 @@ class VoiceLocalTest(unittest.TestCase):
                 with self.assertRaises(voice_local.VoiceLocalError):
                     voice_local.synthesize_wav_bytes("Bonjour")
 
+    def test_helper_vosk_reechantillonne_en_16k(self) -> None:
+        import importlib.util
+
+        path = Path(__file__).resolve().parents[1] / "app" / "voice" / "vosk_transcribe.py"
+        spec = importlib.util.spec_from_file_location("vosk_transcribe_test", path)
+        assert spec and spec.loader
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "piper.wav"
+            frames = 22050
+            with wave.open(str(wav), "wb") as handle:
+                handle.setnchannels(1)
+                handle.setsampwidth(2)
+                handle.setframerate(22050)
+                handle.writeframes(b"\x00\x01" * frames)
+            pcm = helper.read_pcm16k(str(wav))
+        self.assertEqual(len(pcm), 16000 * 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -781,3 +781,14 @@ tion et les règles de collaboration.
   3. Scripts ajoutes : `scripts/box_hardware_audit.sh` (audit lecture seule, root optionnel pour dmidecode/SMART, execute sur la box dans `/tmp/hardware-audit.txt`) et `scripts/run_tests_evidence.py` (archive chaque sortie pytest dans `logs/tests/` avec date et commit).
 - **Consequences** : la matrice `docs/CAPACITES_MILES.md` est mise a jour avec le materiel reellement observe ; l'audit root (barrettes RAM, SMART, temperatures) et les tests audio restent a executer.
 
+## DEC-064 - Voix hors ligne installee et validee sur la box, mises a jour sans commandes root
+
+- **Date** : 2026-12-20
+- **Decide par** : Agent A.
+- **Decisions / constats** :
+  1. **Voix hors ligne sans root** : le venv et les modeles Vosk/Piper sont installes dans `/var/lib/miles-data/miles/voice` (partition persistante appartenant a `miles`), via `scripts/box_voice_offline_setup.sh` execute en simple utilisateur `miles` par SSH Tailscale. `voice_local.py` pointe par defaut sur ce dossier.
+  2. **Validation reelle** : smoke test Piper -> Vosk OK (« bonjour je suis mille ») ; routes HTTP authentifiees validees depuis le PC via Tailscale (`GET /voice/status` → stt/tts true ; `POST /voice/synthesize` → WAV 22,05 kHz 75 820 octets ; `POST /voice/transcribe` → texte reconnu).
+  3. **Script root box execute par le pote** : sauvegarde `box-update-20261220-203002`, `grubenv ORDER=A B`, `grub.cfg` regenere avec selection dynamique (`load_env` present), `grub-script-check` OK, controleur rollback installe, `miles-ab-controller`/`miles-companion`/`miles` actifs, socket present. Seul `tailscale serve` n'est pas actif : la fonctionnalite Serve n'est pas activee sur le tailnet (`https://login.tailscale.com/f/serve?node=nhgbUWVYw121CNTRL` a ouvrir dans la console Tailscale) ; l'acces HTTP via Tailscale reste chiffre par WireGuard.
+  4. **Plus de commandes root pour l'application** : `/opt/Milescorp` appartient a `miles` (copie SSH directe), les redemarrages passent par le controleur (`restart_services` via `control.token`), la voix s'installe en utilisateur `miles`. Les correctifs systeme futurs seront publies par bundle OTA via Miles Updates.
+- **Consequences / limites** : `https://miles-box.tail95b199.ts.net` reste a activer (Serve/HTTPS Tailscale) ; test micro/haut-parleur reel et conversation vocale navigateur sur la box a faire ; ecart materiel HP ProDesk 405 G4 / Athlon PRO 200GE vs Lenovo M75q toujours a confirmer.
+

@@ -13,7 +13,7 @@ class BoxVoiceOfflineSetupTest(unittest.TestCase):
         script = (ROOT / "scripts" / "box_voice_offline_setup.sh").read_text(encoding="utf-8")
         self.assertIn("vosk==0.3.45", script)
         self.assertIn("piper-tts==1.9.2", script)
-        self.assertIn("/var/lib/miles-data/system/voice", script)
+        self.assertIn("/var/lib/miles-data/miles/voice", script)
         self.assertIn("vosk-model-small-fr-0.22.zip", script)
         self.assertIn("fr_FR-siwis-medium.onnx", script)
         self.assertIn("--smoke-test", script)

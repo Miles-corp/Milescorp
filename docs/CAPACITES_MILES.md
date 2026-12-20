@@ -28,9 +28,9 @@
 | Erreur de connexion affichée clairement | Testée | `app/ai_providers/public_errors.py`, `tests/test_provider_errors.py`, `test_provider_headers.py` |
 | Fournisseur distant testé avec une connexion fonctionnelle | À vérifier | adaptateurs testés hors ligne ; preuve de connexion réelle récente non consignée dans ce lot |
 | Fournisseur local réellement testé | Validée | Ollama 0.40.25 + `qwen2.5:3b` sur la box ; réponse MILES « Paris » en 17,8 s à chaud (`DEC-058`) |
-| Reconnaissance vocale intégrée et testée | Testée (pas encore validée box) | voix locale Vosk (`voice_local.py`, routes `/voice/transcribe`) + repli Web Speech API ; tests `test_voice_local.py` et site 18 OK ; installation root sur la box en attente |
-| Synthèse vocale intégrée et testée | Testée (pas encore validée box) | Piper `fr_FR-siwis-medium` via `/voice/synthesize` + repli speechSynthesis ; tests OK ; lecture audio réelle à valider |
-| Conversation vocale complète testée de bout en bout | Prévue | dépend de l’installation `box_voice_offline_setup.sh --smoke-test` et d’un essai micro/haut-parleur sur la box |
+| Reconnaissance vocale intégrée et testée | Validée (hors micro réel) | Vosk `vosk-model-small-fr-0.22` installé sur la box (`/var/lib/miles-data/miles/voice`), route `POST /api/companion/voice/transcribe` validée par HTTP Tailscale (test Piper→Vosk : « bonjour je suis mille ») ; repli Web Speech API ; capture micro réelle à tester |
+| Synthèse vocale intégrée et testée | Validée (hors sortie audio box) | Piper `fr_FR-siwis-medium` installé sur la box ; route `POST /api/companion/voice/synthesize` validée (WAV 22,05 kHz, 75 820 octets) ; repli speechSynthesis ; sortie haut-parleur box à tester |
+| Conversation vocale complète testée de bout en bout | Partielle | chaîne texte→Piper→Vosk validée sur la box via HTTP Tailscale ; essai micro/haut-parleur réel dans le navigateur restant à faire |
 
 ## 2. Mémoire et personnalisation
 
@@ -107,7 +107,7 @@
 | Point | Statut | Preuve / limite |
 |---|---|---|
 | Microphone choisi et testé | Partielle | deux entrées détectées : `CyberTrack H6` USB (carte 0) et `CX20632 Analog` (carte 2) ; capture non testée |
-| Capture vocale depuis le microphone testée | Non commencée | aucune capture/enregistrement réalisé (script d’installation voix avec test prévu) |
+| Capture vocale depuis le microphone testée | Non commencée | moteur Vosk installé et validé sur WAV ; aucun enregistrement micro réel (`arecord`/navigateur) réalisé pour l’instant |
 | Haut-parleur choisi et testé | Non commencée | sorties détectées : HDMI 0/1/2 (carte 1) et `CX20632 Analog` (carte 2) ; aucun haut-parleur externe détecté ; lecture non testée |
 | Réponses vocales audibles et intelligibles | Prévue | synthèse Piper hors ligne + repli navigateur prêts ; sortie audio box non testée |
 | Contrôle du volume fonctionnel | Non commencée | à définir selon le matériel retenu |
