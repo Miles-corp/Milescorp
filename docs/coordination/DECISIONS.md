@@ -760,3 +760,14 @@ tion et les règles de collaboration.
   5. **Miles Updates 3.5.5** publiee dans `updates` (zip 380 074 o, SHA-256 `6dce60a33e848106b6963d505a7e36f2f2d85913906c980e733bc3631e82496a`), application locale relancee.
 - **Consequences / limites** : la box etait toujours injoignable ; Tailscale, le nouveau `dist/` et les correctifs controleur/GRUB seront deployes a son retour. Les notifications PWA fonctionnent lorsque la PWA/onglet est ouvert ou installe (pas de Web Push serveur app ferme). L'installation de Tailscale sur Windows necessite l'acceptation de l'elevation UAC par l'utilisateur.
 
+## DEC-062 - Voix locale hors ligne (Vosk/Piper) et deploiement Tailscale
+
+- **Date** : 2026-12-20
+- **Decide par** : Agent A, a la demande utilisateur.
+- **Decisions** :
+  1. **Voix locale hors ligne** : moteur STT Vosk (`vosk==0.3.45`, modele `vosk-model-small-fr-0.22`) et TTS Piper (`piper-tts==1.9.2`, voix `fr_FR-siwis-medium`) installes dans la partition persistante `/var/lib/miles-data/system/voice` (venv + modeles), survivant aux OTA A/B. Script racine `scripts/box_voice_offline_setup.sh` (option `--smoke-test`).
+  2. **Companion** : module `app/interface/companion/voice_local.py` + helper `app/voice/vosk_transcribe.py` ; routes authentifiees `GET /api/companion/voice/status`, `POST /api/companion/voice/transcribe` (WAV 16 kHz mono 16 bits, 15 s max, base64 JSON) et `POST /api/companion/voice/synthesize` (WAV base64). Aucun audio conserve ; audit `voice.transcribe`/`voice.synthesize`.
+  3. **Site Companion** (`miles-companion-site` commit `7e051ea`) : `src/lib/voiceLocal.ts` (enregistrement WAV 16 kHz mono avec detection de silence, lecture WAV base64) et integration dans `Chat.tsx` : voix locale prioritaire si installee sur la box, repli automatique Web Speech API / speechSynthesis sinon. 18 tests site OK.
+  4. **Tailscale** : box rejointe au tailnet `starcrasher372@gmail.com` (`tail95b199.ts.net`), nom `miles-box`, IP `100.78.98.16`, SSH par cle verifie (empreinte `SHA256:3Hr6xwbOcU56icULFazS10yw31ip2UVEPQF7cNkCnGQ`) ; Miles Updates local configure avec `http://100.78.98.16:8787` et `https://miles-box.tail95b199.ts.net`. Scripts `scripts/box_apply_system_update.sh` (root) et `scripts/box_voice_offline_setup.sh` (root) copies dans `/opt/Milescorp/scripts` sur la box.
+- **Consequences / limites** : l'installation root (controleur/GRUB/tailscale serve + voix hors ligne) attend la commande sudo sur la box ; les fichiers Companion/dist sont deja copies dans `/opt/Milescorp` (sauvegardes `backups/box-update-*`). Validation reelle micro/haut-parleur et du round-trip vocal sur la box a faire apres installation.
+

@@ -30,6 +30,7 @@ Variables :
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import hmac
 import http.server
@@ -65,6 +66,7 @@ from app.interface.companion import (
     store as store_module,
     tunnel,
     updates,
+    voice_local,
     wifi,
 )
 from app.interface.companion.miles_client import MilesClient, MilesError, get_client, reset_client
@@ -1363,6 +1365,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json(503, {"error": str(exc)})
             return
 
+        if suffix == "voice/status":
+            self._send_json(200, voice_local.status())
+            return
+
         if suffix == "updates/status":
             if session["role"] != "admin":
                 self._error(403, "Action réservée aux administrateurs.")
@@ -1451,6 +1457,52 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if not self._csrf_ok(session):
             self._error(403, "Jeton CSRF absent ou invalide.")
+            return
+
+        if suffix == "voice/transcribe":
+            data = self._read_json()
+            if data is None:
+                return
+            encoded = data.get("audio_base64")
+            if not isinstance(encoded, str) or not encoded:
+                self._error(400, "Audio manquant.")
+                return
+            try:
+                raw_audio = base64.b64decode(encoded, validate=True)
+            except Exception:  # noqa: BLE001
+                self._error(400, "Audio invalide.")
+                return
+            try:
+                text = voice_local.transcribe_wav_bytes(raw_audio)
+            except voice_local.VoiceLocalError as exc:
+                self._send_json(503, {"ok": False, "error": str(exc)[:160]})
+                return
+            audit.log_event("voice.transcribe", account=session, outcome="ok")
+            self._send_json(200, {"ok": True, "text": text})
+            return
+
+        if suffix == "voice/synthesize":
+            data = self._read_json()
+            if data is None:
+                return
+            text = str(data.get("text") or "").strip()
+            if not text:
+                self._error(400, "Texte vide.")
+                return
+            try:
+                audio = voice_local.synthesize_wav_bytes(text)
+            except voice_local.VoiceLocalError as exc:
+                self._send_json(503, {"ok": False, "error": str(exc)[:160]})
+                return
+            audit.log_event("voice.synthesize", account=session, outcome="ok")
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "mime": "audio/wav",
+                    "audio_base64": base64.b64encode(audio).decode("ascii"),
+                },
+            )
             return
 
         if suffix == "auth/logout":
