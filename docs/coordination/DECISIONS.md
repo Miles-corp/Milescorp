@@ -792,3 +792,15 @@ tion et les règles de collaboration.
   4. **Plus de commandes root pour l'application** : `/opt/Milescorp` appartient a `miles` (copie SSH directe), les redemarrages passent par le controleur (`restart_services` via `control.token`), la voix s'installe en utilisateur `miles`. Les correctifs systeme futurs seront publies par bundle OTA via Miles Updates.
 - **Consequences / limites** : `https://miles-box.tail95b199.ts.net` reste a activer (Serve/HTTPS Tailscale) ; test micro/haut-parleur reel et conversation vocale navigateur sur la box a faire ; ecart materiel HP ProDesk 405 G4 / Athlon PRO 200GE vs Lenovo M75q toujours a confirmer.
 
+## DEC-065 - Forfaits IA, cles API chiffrees admin, identite MILES et camera
+
+- **Date** : 2026-12-20
+- **Decide par** : Agent A, reponses utilisateur (innovation forfaits + camera).
+- **Decisions** :
+  1. **Forfaits sur la box** : table `plans` (id, nom, prix, duree en jours, quota tokens/jour, fournisseurs, gratuit/actif), `subscriptions` (actif/en attente/expire) et `usage_daily` (tokens/messages par jour). Forfaits par defaut : `gratuit` (Groq, 10 000 tokens/j), `essentiel_30j` (Groq+Gemini, 100 000 tokens/j, 4,99 EUR/30 j), `pro_30j` (tous, 500 000 tokens/j, 9,99 EUR/30 j). Un utilisateur choisit un forfait : gratuit actif immediatement, payant `pending` jusqu'a activation admin.
+  2. **Cles API admin chiffrees au repos** : coffre stdlib `app/config/keyvault.py` (`provider_keys.key` 0600 + `provider_keys.json` chiffre nonce/HMAC-SHA256) ; ajout/suppression via routes admin (`POST /admin/providers/key`, `/admin/providers/key/delete`) avec test de cle avant enregistrement (`test_credentials`), jamais de cle renvoyee ni journalisee. MILES construit le fournisseur a la demande avec la cle du coffre.
+  3. **Identite MILES** : `app/core/identity.py` (prompt systeme unique MILES + remplacement des mentions fournisseurs/modeles par MILES). `POST /message` Companion verifie le forfait, le quota de tokens/jour (blocage clair 402/429), choisit un fournisseur autorise configure, appelle MILES avec `provider` + `identity: true` et enregistre l'usage.
+  4. **Camera** : module `camera.py` + worker `camera_worker.py` (venv `/var/lib/miles-data/miles/camera` avec OpenCV 5.1 + imageio-ffmpeg, deja installe). Opt-in admin, detection de mouvement, clips MP4 + audio (arecord + mux ffmpeg), retention 3 jours modifiable (1-30), flux MJPEG live relaye apres session, telechargement des clips par tout compte connecte, aucun lien public. Routes `/camera/status`, `/camera/clips`, `/camera/live`, `/camera/clips/<id>/download`, `/camera/settings`, `/camera/clips/delete`.
+  5. **Site Companion** (`miles-companion-site` commit `6ec341a`) : page `Forfaits & IA` (choix forfait, jauge quota, admin cles/plans/attribution) et page `Camera` (etat, direct, reglages admin, clips telechargeables), 18 tests site OK.
+- **Consequences / limites** : test camera reel sur la box a faire (worker non demarre par defaut) ; les cles API doivent etre ajoutees par l'admin sur la box pour que les forfaits fonctionnent ; l'utilisateur doit choisir un forfait avant de converser.
+

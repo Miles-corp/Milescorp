@@ -676,9 +676,22 @@ class WebApp:
 
     # --- Conversation ---
 
-    def send_message(self, text: str) -> dict[str, Any]:
+    def send_message(
+        self,
+        text: str,
+        provider_name: Optional[str] = None,
+        identity: bool = False,
+    ) -> dict[str, Any]:
         """Envoyer un message à l'IA et retourner la réponse ou l'erreur."""
-        if self.provider is None:
+        provider = self.provider
+        if provider_name:
+            provider = self._provider_for_name(provider_name)
+            if provider is None:
+                return {
+                    "error": "Fournisseur indisponible pour ce forfait.",
+                    "context_preserved": True,
+                }
+        if provider is None:
             return {
                 "error": "Aucun fournisseur IA configuré.",
                 "provider": self.settings.provider,
@@ -686,9 +699,13 @@ class WebApp:
 
         self.conversation.add_user_message(text)
         context = self.conversation.get_context()
+        if identity:
+            from app.core.identity import build_identity_messages
+
+            context = build_identity_messages(context)
 
         try:
-            response = self.provider.chat(context)
+            response = provider.chat(context)
         except AIProviderError as exc:
             # La conversation est conservée : le message utilisateur reste.
             # Le détail technique reste interne et assaini de tout secret.
@@ -716,12 +733,48 @@ class WebApp:
                 "context_preserved": True,
             }
 
+        if identity:
+            from app.core.identity import enforce_identity
+
+            response = enforce_identity(response)
         self.conversation.add_assistant_message(response)
-        return {
+        result = {
             "response": response,
-            "provider": self.settings.provider,
+            "provider": "miles" if identity else (provider_name or self.settings.provider),
             "context_preserved": True,
         }
+        return result
+
+    def _provider_for_name(self, provider_name: str) -> Optional[AIProvider]:
+        """Construire un fournisseur distant à la demande (clé du coffre ou .env)."""
+        name = str(provider_name or "").strip().lower()
+        if name == "local":
+            return self.provider
+        from app.ai_providers.registry import build_provider, est_soutenu
+        from app.config import keyvault
+        from app.config.provider_config import cle_pour, modele_fournisseur
+        from app.config.setup import PROVIDERS as SETUP_PROVIDERS
+
+        if not est_soutenu(name):
+            return None
+        vault = keyvault.get_provider_key(name)
+        model = (
+            (vault or {}).get("model")
+            or modele_fournisseur(name)
+            or (SETUP_PROVIDERS.get(name) or ("", ""))[1]
+        )
+        api_key = (vault or {}).get("api_key") or cle_pour(name)
+        if not api_key:
+            return None
+        try:
+            return build_provider(
+                name,
+                model=model or "",
+                api_key=api_key,
+                timeout=int(self.settings.get("remote_timeout", 30)),
+            )
+        except Exception:  # noqa: BLE001
+            return None
 
     # --- Mémoire persistante ---
 
@@ -1569,7 +1622,16 @@ class MilesHandler(BaseHTTPRequestHandler):
         if not isinstance(text, str) or not text.strip():
             self._send_json(400, {"error": "Message vide ou invalide."})
             return
-        result = self.app.send_message(text.strip())
+        provider_name = data.get("provider")
+        if provider_name is not None and not isinstance(provider_name, str):
+            self._send_json(400, {"error": "Fournisseur invalide."})
+            return
+        identity = bool(data.get("identity", False))
+        result = self.app.send_message(
+            text.strip(),
+            provider_name=(provider_name.strip().lower() if provider_name else None),
+            identity=identity,
+        )
         status = 200 if "response" in result else 400
         self._send_json(status, result)
 

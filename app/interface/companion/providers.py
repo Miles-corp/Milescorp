@@ -74,11 +74,25 @@ def fournisseur_actif() -> Optional[str]:
 def _model_for(provider: str) -> str:
     if provider == "local":
         return _env_value("MILES_LOCAL_MODEL") or ""
+    vault = _vault_entries().get(provider)
+    if vault and vault.get("model"):
+        return str(vault["model"])
     return _env_value("MILES_MODEL_%s" % provider.upper())
+
+
+def _vault_entries() -> dict[str, dict[str, Any]]:
+    try:
+        from app.config import keyvault
+
+        return {item["provider"]: item for item in keyvault.list_provider_keys() if item.get("configured")}
+    except Exception:  # noqa: BLE001
+        return {}
 
 
 def _configured(provider: str) -> bool:
     if provider in KEYLESS:
+        return True
+    if provider in _vault_entries():
         return True
     return bool(_env_value("MILES_API_KEY_%s" % provider.upper()) or (
         os.environ.get("MILES_API_KEY_%s" % provider.upper()) or ""
@@ -192,7 +206,7 @@ def test(provider: str) -> dict[str, Any]:
             adapter = build_provider(
                 provider,
                 model=model,
-                api_key=provider_config.cle_pour(provider, env_path=_env_file()),
+                api_key=key_for(provider),
                 base_url=_env_value("MILES_REMOTE_BASE_URL") or None,
                 timeout=5,
             )
@@ -215,7 +229,46 @@ def key_for(provider: str) -> Optional[str]:
     provider = (provider or "").strip().lower()
     if provider == "local" or provider not in fournisseurs_soutenus():
         return None
+    try:
+        from app.config import keyvault
+
+        vault = keyvault.get_provider_key(provider)
+        if vault and vault.get("api_key"):
+            return str(vault["api_key"])
+    except Exception:  # noqa: BLE001
+        pass
     return provider_config.cle_pour(provider, env_path=_env_file())
+
+
+def test_credentials(provider: str, api_key: str, model: str = "") -> dict[str, Any]:
+    """Tester une clé fournie par l'admin sans jamais la renvoyer ni la stocker."""
+    from app.config import keyvault
+
+    try:
+        name = keyvault.normalize_provider(provider)
+        clean_key = keyvault.validate_key(api_key)
+    except keyvault.KeyVaultError as exc:
+        return {"provider": str(provider or ""), "available": False, "reason": str(exc)}
+    if name not in fournisseurs_soutenus():
+        return {"provider": name, "available": False, "reason": "fournisseur non soutenu"}
+    clean_model = str(model or "").strip()[:120] or keyvault.DEFAULT_MODELS.get(name, "")
+    if not clean_model:
+        return {"provider": name, "available": False, "reason": "modèle manquant"}
+    try:
+        adapter = build_provider(name, model=clean_model, api_key=clean_key, timeout=8)
+        available = bool(adapter.is_available())
+    except Exception as exc:  # noqa: BLE001
+        return {
+            "provider": name,
+            "available": False,
+            "reason": "échec de la sonde (%s)" % type(exc).__name__,
+        }
+    return {
+        "provider": name,
+        "model": clean_model,
+        "available": available,
+        "reason": "joignable" if available else "clé refusée ou service injoignable",
+    }
 
 
 def save_key(provider: str, api_key: str, model: str = "") -> dict[str, Any]:

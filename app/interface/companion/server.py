@@ -54,13 +54,16 @@ from typing import Any, Optional
 if __package__ in (None, ""):  # pragma: no cover - dépend du mode d'appel
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
+from app.config import keyvault
 from app.interface.companion import (
     ab_status,
     applets,
     audit,
     auth,
+    camera,
     devtools,
     pairing,
+    plans,
     providers,
     sensors,
     store as store_module,
@@ -1202,11 +1205,80 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
             return
 
+        if suffix == "camera/status":
+            self._send_json(200, camera.status())
+            return
+
+        if suffix == "camera/clips":
+            self._send_json(200, {"clips": camera.list_clips()})
+            return
+
+        if suffix == "camera/live":
+            self._serve_camera_live()
+            return
+
+        if suffix.startswith("camera/clips/") and suffix.endswith("/download"):
+            clip_id = suffix[len("camera/clips/") : -len("/download")]
+            found = camera.get_clip(clip_id)
+            if found is None:
+                self._error(404, "Clip introuvable.")
+                return
+            clip_path, _meta = found
+            try:
+                clip_bytes = clip_path.read_bytes()
+            except OSError:
+                self._error(404, "Clip illisible.")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4")
+            self.send_header(
+                "Content-Disposition",
+                'attachment; filename="miles-camera-%s.mp4"' % clip_id,
+            )
+            self.send_header("Content-Length", str(len(clip_bytes)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(clip_bytes)
+            return
+
         if suffix == "providers":
             self._send_json(
                 200,
                 {"providers": providers.catalog(), "status": providers.status()},
             )
+            return
+
+        if suffix == "plans":
+            summary = plans.plan_summary(session["account_id"])
+            env_providers = [
+                str(item.get("id"))
+                for item in providers.catalog()
+                if item.get("configured") and item.get("id") != "local"
+            ]
+            payload: dict[str, Any] = {
+                "plans": plans.list_plans(),
+                "subscription": summary["subscription"],
+                "usage": summary["usage"],
+                "providers_available": plans.configured_providers(env_providers),
+                "identity": "miles",
+                "is_admin": session["role"] == "admin",
+            }
+            if session["role"] == "admin":
+                payload["provider_keys"] = keyvault.list_provider_keys()
+                payload["admin_plans"] = plans.list_plans(include_inactive=True)
+                accounts_payload = []
+                for account in auth.list_accounts():
+                    accounts_payload.append(
+                        {
+                            "account_id": account.get("id"),
+                            "username": account.get("username"),
+                            "display_name": account.get("display_name"),
+                            "role": account.get("role"),
+                            "subscription": plans.get_subscription(str(account.get("id") or "")),
+                        }
+                    )
+                payload["accounts"] = accounts_payload
+            self._send_json(200, payload)
             return
 
         if suffix == "status":
@@ -1391,6 +1463,38 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         self._error(404, "Route inconnue.")
+
+    def _serve_camera_live(self) -> None:
+        """Relayer le flux MJPEG du worker (127.0.0.1) après authentification."""
+        status_payload = camera.status()
+        if not status_payload.get("enabled") or not status_payload.get("running"):
+            self._error(503, "Caméra désactivée ou indisponible.")
+            return
+        port = int(status_payload.get("live_port") or 8791)
+        try:
+            upstream = urllib.request.urlopen("http://127.0.0.1:%d/stream" % port, timeout=8)
+        except Exception:  # noqa: BLE001
+            self._error(503, "Flux caméra indisponible.")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        try:
+            while True:
+                chunk = upstream.read(16384)
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                self.wfile.flush()
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            try:
+                upstream.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self.close_connection = True
 
     def _api_post(self, path: str) -> None:
         suffix = path[len("/api/companion/"):]
@@ -1691,6 +1795,171 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._updates_reply("system-" + action)
             return
 
+        if suffix == "camera/settings":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            try:
+                result = camera.update_settings(data)
+            except camera.CameraError as exc:
+                self._send_json(503 if "non installé" in str(exc) else 400, {"ok": False, "error": str(exc)[:160]})
+                return
+            audit.log_event(
+                "camera.settings",
+                account=session,
+                target="enabled" if result.get("enabled") else "disabled",
+                outcome="ok",
+            )
+            self._send_json(200, {"ok": True, **result})
+            return
+
+        if suffix == "camera/clips/delete":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            removed = camera.delete_clip(str(data.get("clip_id") or ""))
+            audit.log_event("camera.clip.delete", account=session, target=str(data.get("clip_id") or "")[:32], outcome="ok" if removed else "absent")
+            self._send_json(200, {"ok": True, "removed": removed, "clips": camera.list_clips()})
+            return
+
+        if suffix == "plans/select":
+            data = self._read_json()
+            if data is None:
+                return
+            try:
+                result = plans.select_plan(session["account_id"], str(data.get("plan_id") or ""))
+            except ValueError as exc:
+                self._error(400, str(exc))
+                return
+            audit.log_event("plan.select", account=session, target=str(result["plan"]["id"]), outcome=str(result["status"]))
+            summary = plans.plan_summary(session["account_id"])
+            self._send_json(200, {"ok": True, **result, "subscription": summary["subscription"], "usage": summary["usage"]})
+            return
+
+        if suffix == "admin/providers/key":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            provider_name = str(data.get("provider") or "").strip().lower()
+            api_key = str(data.get("api_key") or "").strip()
+            model = str(data.get("model") or "").strip()
+            skip_test = bool(data.get("skip_test", False))
+            try:
+                provider_name = keyvault.normalize_provider(provider_name)
+                keyvault.validate_key(api_key)
+            except keyvault.KeyVaultError as exc:
+                self._error(400, str(exc))
+                return
+            if provider_name not in providers.fournisseurs_soutenus():
+                self._error(400, "Fournisseur non soutenu par MILES.")
+                return
+            tested = False
+            if not skip_test:
+                probe = providers.test_credentials(provider_name, api_key, model)
+                tested = bool(probe.get("available"))
+                if not tested:
+                    self._send_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": "Clé refusée : " + str(probe.get("reason") or "test impossible"),
+                            "provider": provider_name,
+                        },
+                    )
+                    return
+            try:
+                saved = keyvault.set_provider_key(provider_name, api_key, model, tested_ok=tested)
+            except keyvault.KeyVaultError as exc:
+                self._error(400, str(exc))
+                return
+            audit.log_event("provider.key.set", account=session, target=provider_name, outcome="ok")
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "provider": saved["provider"],
+                    "model": saved["model"],
+                    "tested_ok": saved["tested_ok"],
+                    "provider_keys": keyvault.list_provider_keys(),
+                },
+            )
+            return
+
+        if suffix == "admin/providers/key/delete":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            try:
+                provider_name = keyvault.normalize_provider(str(data.get("provider") or ""))
+            except keyvault.KeyVaultError as exc:
+                self._error(400, str(exc))
+                return
+            removed = keyvault.delete_provider_key(provider_name)
+            audit.log_event("provider.key.delete", account=session, target=provider_name, outcome="ok" if removed else "absent")
+            self._send_json(200, {"ok": True, "removed": removed, "provider_keys": keyvault.list_provider_keys()})
+            return
+
+        if suffix == "admin/plans/save":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            try:
+                saved_plan = plans.save_plan(data)
+            except ValueError as exc:
+                self._error(400, str(exc))
+                return
+            audit.log_event("plan.save", account=session, target=str(saved_plan.get("id")), outcome="ok")
+            self._send_json(200, {"ok": True, "plan": saved_plan, "plans": plans.list_plans(include_inactive=True)})
+            return
+
+        if suffix == "admin/plans/deactivate":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            ok = plans.deactivate_plan(str(data.get("plan_id") or ""))
+            audit.log_event("plan.deactivate", account=session, target=str(data.get("plan_id") or ""), outcome="ok" if ok else "absent")
+            self._send_json(200, {"ok": ok, "plans": plans.list_plans(include_inactive=True)})
+            return
+
+        if suffix == "admin/subscriptions":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            account_id = str(data.get("account_id") or "").strip()
+            if not account_id or auth.get_account(account_id) is None:
+                self._error(404, "Compte introuvable.")
+                return
+            days = data.get("days")
+            try:
+                result = plans.admin_assign_plan(account_id, str(data.get("plan_id") or ""), int(days) if days is not None else None)
+            except (ValueError, TypeError) as exc:
+                self._error(400, str(exc))
+                return
+            audit.log_event("plan.assign", account=session, target=account_id + ":" + str(result["plan"]["id"]), outcome="ok")
+            self._send_json(200, {"ok": True, **result})
+            return
+
         if suffix == "message":
             data = self._read_json()
             if data is None:
@@ -1703,12 +1972,81 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not client.available:
                 self._send_json(503, {"error": "MILES non configuré sur la box."})
                 return
+            account_id = session["account_id"]
+            subscription = plans.get_subscription(account_id)
+            if not subscription or subscription["status"] != "active":
+                status_value = subscription["status"] if subscription else "none"
+                if status_value == "pending":
+                    text_error = "Votre forfait est en attente d'activation par un administrateur."
+                elif status_value == "expired":
+                    text_error = "Votre forfait a expiré. Choisissez un nouveau forfait pour continuer."
+                else:
+                    text_error = "Choisissez d'abord un forfait pour utiliser MILES."
+                self._send_json(
+                    402,
+                    {"error": text_error, "code": "plan_required", "plan_status": status_value},
+                )
+                return
+            plan = subscription["plan"]
+            usage = plans.get_usage_today(account_id)
+            estimated = plans.estimate_tokens(message)
+            if usage["tokens"] + estimated > int(plan["daily_token_limit"]):
+                self._send_json(
+                    429,
+                    {
+                        "error": (
+                            "Quota quotidien atteint (%d / %d tokens) pour le forfait %s. "
+                            "Revenez demain ou passez à un forfait supérieur."
+                            % (usage["tokens"], plan["daily_token_limit"], plan["name"])
+                        ),
+                        "code": "quota_exceeded",
+                        "usage": {
+                            "tokens_today": usage["tokens"],
+                            "daily_token_limit": plan["daily_token_limit"],
+                        },
+                    },
+                )
+                return
+            env_providers = [
+                str(item.get("id"))
+                for item in providers.catalog()
+                if item.get("configured") and item.get("id") != "local"
+            ]
+            available = plans.configured_providers(env_providers)
+            chosen = plans.pick_provider(plan, available)
+            if not chosen:
+                self._send_json(
+                    503,
+                    {
+                        "error": (
+                            "Aucun fournisseur configuré pour le forfait %s. "
+                            "Un administrateur doit ajouter une clé API." % plan["name"]
+                        ),
+                        "code": "no_provider",
+                    },
+                )
+                return
             try:
-                status, payload = client.request("POST", "/message", {"message": message[:4000]})
+                status, payload = client.request(
+                    "POST",
+                    "/message",
+                    {"message": message[:4000], "provider": chosen, "identity": True},
+                )
             except MilesError as exc:
                 self._send_json(exc.status, {"error": exc.message})
                 return
-            audit.log_event("chat.message", account=session, outcome="ok")
+            if status == 200 and isinstance(payload, dict) and "response" in payload:
+                response_text = str(payload.get("response") or "")
+                tokens = plans.estimate_tokens(message) + plans.estimate_tokens(response_text)
+                usage_after = plans.add_usage(account_id, tokens, 1)
+                payload.pop("provider", None)
+                payload["plan"] = {
+                    "id": plan["id"],
+                    "name": plan["name"],
+                    "tokens_today": usage_after["tokens"],
+                    "daily_token_limit": plan["daily_token_limit"],
+                }
+                audit.log_event("chat.message", account=session, target=plan["id"], outcome="ok")
             self._send_json(status, payload)
             return
 

@@ -111,6 +111,35 @@ CREATE TABLE IF NOT EXISTS paired_devices (
 -- code ; elle n'a jamais contenu de ligne en dehors du développement.
 DROP TABLE IF EXISTS boxes;
 
+CREATE TABLE IF NOT EXISTS plans (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    price_cents INTEGER NOT NULL DEFAULT 0,
+    duration_days INTEGER NOT NULL DEFAULT 0,
+    daily_token_limit INTEGER NOT NULL DEFAULT 10000,
+    providers TEXT NOT NULL DEFAULT '["groq"]',
+    is_free INTEGER NOT NULL DEFAULT 0,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS subscriptions (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+    plan_id TEXT NOT NULL REFERENCES plans(id),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'pending')),
+    started_at REAL,
+    expires_at REAL,
+    requested_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS usage_daily (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    tokens INTEGER NOT NULL DEFAULT 0,
+    messages INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, day)
+);
+
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit(at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 CREATE INDEX IF NOT EXISTS idx_tokens_account ON confirmation_tokens(account_id);

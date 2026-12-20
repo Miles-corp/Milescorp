@@ -133,12 +133,16 @@ def _build_provider(settings: Settings):
 
     nom = fournisseur_actif(defaut=None)
     if nom and est_soutenu(nom):
-        modele = modele_fournisseur(nom) or settings.get("remote_model")
+        from app.config import keyvault
+
+        vault = keyvault.get_provider_key(nom)
+        modele = (vault or {}).get("model") or modele_fournisseur(nom) or settings.get("remote_model")
+        api_key = (vault or {}).get("api_key") or cle_pour(nom) or settings.get("remote_api_key")
         try:
             return build_provider(
                 nom,
                 model=modele or "",
-                api_key=cle_pour(nom) or settings.get("remote_api_key"),
+                api_key=api_key,
                 base_url=settings.get("remote_base_url") or None,
                 timeout=int(settings.get("remote_timeout", 30)),
             )
