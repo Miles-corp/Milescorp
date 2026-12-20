@@ -694,3 +694,13 @@ tion et les règles de collaboration.
   5. **Avant OTA depuis ab8** : convertir `/etc/miles-ab-update` et `/etc/miles-update` en liens vers `/var/lib/miles-data/system/...` pour conserver le jeton GitHub et la configuration ; les installations neuves ab9 le font via `miles-ab-setup` 1.2.0.
 - **Consequences / limites** : l'approbation d'une ISO ne flashe pas la box ; seul le bundle `.raucb` approuve est installe en ligne. Le declenchement des actions du Parc de box exige `control.token` sur la box (non cree dans cette tache). Test QEMU realise en BIOS ; `miles-ab-controller` demarre apres le marqueur `miles-ab-configured` (actif au reboot suivant).
 
+## DEC-056 - Plus de zip de livraison systematique : mises a jour a distance, zip sur demande
+
+- **Date** : 2026-12-19 (consigne utilisateur, appliquee le 2026-12-20)
+- **Decide par** : Agent A, a la demande utilisateur.
+- **Decisions** :
+  1. **Arret des reconstructions systematiques** du paquet Bureau `Miles Updates a donner.zip` a chaque version : les applications deja installees (3.4.4+) se mettent a jour a distance via l'onglet Mise a jour et la release `updates`.
+  2. **Suppression des zip locaux de livraison** : `Bureau\Miles Updates a donner.zip`, le dossier extrait `Bureau\Miles Updates a donner` et la copie locale de staging `releases/updates/MilesUpdatesApp.zip` ont ete supprimes. Les sources `tools/miles-updates-package/` et `tools/build_miles_updates_package.ps1` restent disponibles pour produire le zip uniquement sur demande (premiere installation ou depannage).
+  3. **Asset distant conserve** : `MilesUpdatesApp.zip` et `miles-updates-app.json` restent publies dans la release `updates` : ce sont eux qui permettent l'auto-update a distance et ils ne doivent jamais etre supprimes.
+- **Consequences** : plus de zip a renvoyer ni a reconstruire a chaque version ; un poste jamais installe (ou casse) necessite un zip fourni a la demande.
+

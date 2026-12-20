@@ -28,14 +28,14 @@ window.MILES_KB = {
       tags: ["installer", "installation", "miles updates", "logiciel", "paquet", "zip", "python", "pywebview", "token", "jeton", "github", "permissions", "iopjklad", "collegue"],
       summary: "Chaque fondateur installe le même paquet Miles Updates a donner.zip, puis enregistre son propre jeton GitHub fine-grained dans Réglages. Ne partagez jamais le même jeton entre les deux PC.",
       steps: [
-        "Récupérer le paquet complet Miles Updates a donner.zip (environ 360 Ko, sans vidéo) et l’extraire en entier : garder assets/ et webui/ à côté des fichiers Python.",
+        "En principe rien à télécharger : une application déjà installée se met à jour toute seule via l’onglet Mise à jour. Le paquet Miles Updates a donner.zip (environ 375 Ko, sans vidéo) n’est reconstruit que sur demande, pour une première installation ou un dépannage : l’extraire en entier et garder assets/ et webui/ à côté des fichiers Python.",
         "Double-cliquer sur Installer Miles Updates.cmd (ou clic droit sur install-miles-updates.ps1 > Exécuter avec PowerShell). L’installateur installe pywebview si besoin et crée le raccourci Bureau ; en cas d’échec de pywebview, l’interface Tkinter de secours est utilisée.",
         "Accepter les invitations Write sur Miles-corp/Milescorp et Miles-corp/miles-iso-private (compte IopjklAd pour le collègue).",
         "Créer un jeton fine-grained sur https://github.com/settings/personal-access-tokens/new : Resource owner Miles-corp, dépôts Miles-corp/Milescorp et Miles-corp/miles-iso-private, permissions Contents: Read and write, Actions: Read and write, Deployments: Read and write (sur Milescorp, requis pour approuver), Metadata: Read-only.",
         "Ouvrir Miles Updates, aller dans Réglages et coller le jeton dans Nouveau jeton puis Enregistrer le jeton. Le jeton est chiffré localement par DPAPI Windows et n’est jamais affiché ni journalisé.",
         "Vérifier dans Réglages et Approbations le compte GitHub affiché (ex. IopjklAd) et la mention « dépôt privé OK » ; la ligne « Synchronisé à … » confirme que les approbations se chargent. Depuis la v3.4.1, une demande en attente reste visible et téléchargeable même si le compte connecté ne peut pas approuver (badge « Téléchargement seul »)."
       ],
-      note: "Le collègue doit avoir sa propre version du paquet (3.5.0 recommandée ; 3.4.4+ reçoit la mise à jour automatique) pour recevoir ensuite les mises à jour du logiciel depuis l’onglet Mise à jour.",
+      note: "Plus de zip à reconstruire ni à renvoyer à chaque version : les applications déjà installées (3.4.4+) se mettent à jour à distance depuis l’onglet Mise à jour. Le paquet zip n’est refait que sur demande (première installation ou dépannage). Le fichier MilesUpdatesApp.zip de la release updates reste indispensable au fonctionnement de l’auto-update : ne pas le supprimer.",
       related: ["maj-logiciel-collegues", "tokens-github", "depannage-app"]
     },
     {
@@ -50,7 +50,7 @@ window.MILES_KB = {
         "Cliquer sur « Installer la version X » dans l’onglet Mise à jour : le logiciel télécharge MilesUpdatesApp.zip, vérifie son empreinte SHA-256, prépare les fichiers puis un script PowerShell remplace l’application et la relance automatiquement. Les jetons et le suivi local sont conservés.",
         "Côté développeur (toi) pour publier une nouvelle version : incrémenter APP_VERSION dans tools/miles_web_apps.py, reconstruire le paquet avec powershell -ExecutionPolicy Bypass -File tools/build_miles_updates_package.ps1 -Zip.",
         "Déposer le zip sous le nom MilesUpdatesApp.zip dans la release publique updates (dépôt Miles-corp/Milescorp) avec un fichier miles-updates-app.json contenant version, url, sha256, size et notes.",
-        "Le collègue n’a besoin de récupérer le zip manuellement qu’une seule fois (version 3.4.0 minimum) : ensuite les mises à jour arrivent toutes seules à l’ouverture du logiciel."
+        "Plus de zip reconstruit à chaque version : les postes déjà équipés (3.4.4+) reçoivent les suivantes à distance. Seul un poste jamais installé ou cassé a besoin du paquet zip, fourni sur demande.",
       ],
       note: "Ne pas confondre : la mise à jour du logiciel PC (Miles Updates, via la release updates) est différente de la mise à jour de la box (ISO ou bundle OTA .raucb).",
       related: ["maj-box-en-ligne", "tokens-github", "miles-update-1-0"]
