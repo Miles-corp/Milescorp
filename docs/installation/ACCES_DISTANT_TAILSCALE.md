@@ -36,12 +36,12 @@ sudo bash scripts/box_tailscale_setup.sh --hostname miles-box
 Le script :
 
 1. installe Tailscale depuis le dépôt officiel Debian (trixie/bookworm) ;
-2. demande la clé d'authentification en saisie masquée (ou `--key-file` racine-only), l'écrit dans un fichier temporaire 0600 puis le supprime — la clé n'apparaît jamais dans les arguments ;
-3. exécute `tailscale up --hostname miles-box` (SSH par clé standard via l'interface `tailscale0`, sans exposition publique) ;
+2. exécute `tailscale up --hostname miles-box` : un lien d'autorisation `https://login.tailscale.com/a/...` s'affiche dans le terminal — l'ouvrir dans le navigateur du compte Tailscale propriétaire pour autoriser la box (aucune clé à transmettre). Optionnel : `--key-file /chemin/cle` pour une clé d'authentification racine-only, copiée en fichier temporaire 0600 puis supprimée (jamais dans les arguments) ;
+3. conserve SSH par clé standard via l'interface `tailscale0`, sans exposition publique ;
 4. tente `tailscale serve --bg 8787` pour publier le Companion en HTTPS **privé sur le tailnet** (jamais Funnel) ;
 5. si `ufw` est actif, autorise SSH et 8787 uniquement sur `tailscale0`.
 
-Créer la clé d'authentification dans la console Tailscale : **Settings → Keys → Generate auth key** (préférer une clé limitée au tag `tag:miles-box`, ou à défaut une clé à durée limitée). Ne jamais coller cette clé dans un chat, un document ou un dépôt.
+Le propriétaire du compte doit simplement ouvrir le lien d'autorisation affiché par le script (ou générer une clé dans **Settings → Keys** s'il préfère l'option `--key-file`). Ne jamais coller de clé dans un chat, un document ou un dépôt.
 
 Si la box n'est pas joignable en SSH à distance, la personne sur place peut copier le script (clé USB) et l'exécuter directement sur la box, ou le récupérer avec `git` si le dépôt est accessible.
 

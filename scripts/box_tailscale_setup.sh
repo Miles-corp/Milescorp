@@ -5,9 +5,11 @@
 # Usage :
 #   sudo bash scripts/box_tailscale_setup.sh [--hostname miles-box] [--key-file /chemin/cle]
 #
-# La cle d'authentification Tailscale (tskey-...) est lue depuis un fichier
-# racine-only ou saisie en mode masque, ecrite dans un fichier temporaire 0600
-# puis supprimee : elle n'apparait jamais dans les arguments des processus.
+# Sans --key-file, Tailscale affiche un lien d'autorisation a ouvrir dans le
+# navigateur du proprietaire du compte (aucune cle a transmettre).
+# Avec --key-file, la cle (tskey-...) est lue depuis un fichier racine-only,
+# copiee dans un fichier temporaire 0600 puis supprimee : elle n'apparait
+# jamais dans les arguments des processus.
 set -euo pipefail
 
 HOSTNAME_TS="miles-box"
@@ -78,26 +80,9 @@ cleanup() {
 }
 trap cleanup EXIT
 
-KEY=""
 if [[ -n "$KEY_FILE" ]]; then
     [[ -r "$KEY_FILE" ]] || { echo "Cle illisible : $KEY_FILE" >&2; exit 1; }
     KEY="$(tr -d '[:space:]' < "$KEY_FILE")"
-elif [[ -t 0 ]]; then
-    read -r -s -p "Cle d'authentification Tailscale (tskey-..., saisie masquee) : " KEY
-    echo
-else
-    IFS= read -r KEY || true
-fi
-KEY="$(printf '%s' "$KEY" | tr -d '[:space:]')"
-
-if [[ -z "$KEY" ]]; then
-    if tailscale status >/dev/null 2>&1; then
-        echo "Tailscale deja connecte sur cette box."
-    else
-        echo "Cle d'authentification requise (console Tailscale > Settings > Keys)." >&2
-        exit 1
-    fi
-else
     if [[ ! "$KEY" =~ ^tskey-[A-Za-z0-9_-]+$ ]]; then
         echo "Format de cle invalide (attendu tskey-...)." >&2
         exit 1
@@ -111,9 +96,11 @@ else
     tailscale up --auth-key="file:$TMP_KEY" --hostname="$HOSTNAME_TS"
     cleanup
     TMP_KEY=""
-    if [[ -n "$KEY_FILE" ]]; then
-        shred -u "$KEY_FILE" 2>/dev/null || rm -f "$KEY_FILE"
-    fi
+    shred -u "$KEY_FILE" 2>/dev/null || rm -f "$KEY_FILE"
+else
+    echo "Connexion Tailscale : si un lien https://login.tailscale.com/a/... s'affiche,"
+    echo "ouvrez-le dans le navigateur du compte Tailscale proprietaire pour autoriser la box."
+    tailscale up --hostname="$HOSTNAME_TS"
 fi
 
 # Companion en HTTPS prive sur le tailnet uniquement (jamais Funnel).
