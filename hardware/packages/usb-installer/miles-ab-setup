@@ -126,6 +126,28 @@ if [[ -d /etc/miles-update && ! -L /etc/miles-update ]]; then
     ln -s "$DATA/system/miles-update" /etc/miles-update
 fi
 
+# Cles d'hote SSH : conservees dans la partition persistante pour rester
+# identiques entre les slots A/B et apres un OTA (evite le changement
+# d'empreinte a chaque bascule de slot).
+install -d -o root -g root -m 0755 "$DATA/system/ssh"
+for KEYTYPE in rsa ecdsa ed25519; do
+    KEY="/etc/ssh/ssh_host_${KEYTYPE}_key"
+    PUB="${KEY}.pub"
+    if [[ -f "$KEY" && ! -L "$KEY" ]]; then
+        cp -a "$KEY" "$DATA/system/ssh/"
+        if [[ -f "$PUB" ]]; then
+            cp -a "$PUB" "$DATA/system/ssh/"
+        fi
+        rm -f "$KEY" "$PUB"
+    fi
+    if [[ -f "$DATA/system/ssh/ssh_host_${KEYTYPE}_key" && ! -L "$KEY" ]]; then
+        ln -sfn "$DATA/system/ssh/ssh_host_${KEYTYPE}_key" "$KEY"
+        if [[ -f "$DATA/system/ssh/ssh_host_${KEYTYPE}_key.pub" ]]; then
+            ln -sfn "$DATA/system/ssh/ssh_host_${KEYTYPE}_key.pub" "$PUB"
+        fi
+    fi
+done
+
 install -d -m 0755 /etc/rauc
 install -o root -g root -m 0644 \
     /opt/Milescorp/hardware/packages/updates/rauc-cert.pem /etc/rauc/keyring.pem

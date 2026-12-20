@@ -1,16 +1,43 @@
 #!/bin/sh
-# Confirme le slot après démarrage des services critiques; en cas d'échec
-# visible depuis systemd, demande à RAUC de revenir au slot précédemment sain.
+# Confirme le slot apres demarrage des services critiques; en cas d'echec
+# visible depuis systemd, demande a RAUC de revenir au slot precedemment sain.
 set -eu
 
 LOG_TAG=miles-ab-health
+GRUBENV=/boot/efi/EFI/MILES/grub/grubenv
+
+slot_name() {
+    case "$(cat /proc/cmdline 2>/dev/null)" in
+        *rauc.slot=A*) echo A ;;
+        *rauc.slot=B*) echo B ;;
+        *MILES_ROOT_A*) echo A ;;
+        *MILES_ROOT_B*) echo B ;;
+        *) echo "" ;;
+    esac
+}
+
+confirm_grub_slot() {
+    SLOT="$(slot_name)"
+    [ -n "$SLOT" ] || return 0
+    if [ "$SLOT" = "A" ]; then OTHER=B; else OTHER=A; fi
+    GRUB_ED="$(command -v grub-editenv 2>/dev/null || true)"
+    [ -n "$GRUB_ED" ] || GRUB_ED=/usr/bin/grub-editenv
+    if [ -x "$GRUB_ED" ] && [ -f "$GRUBENV" ]; then
+        "$GRUB_ED" "$GRUBENV" set \
+            "ORDER=$SLOT $OTHER" \
+            "${SLOT}_OK=1" "${SLOT}_TRY=0" \
+            "${OTHER}_OK=1" "${OTHER}_TRY=0" || true
+    fi
+}
+
 tries=0
 while [ "$tries" -lt 36 ]; do
     if mountpoint -q /var/lib/miles-data \
         && systemctl is-active --quiet miles.service \
         && systemctl is-active --quiet miles-companion.service; then
         if /usr/bin/rauc status mark-good booted; then
-            logger -t "$LOG_TAG" "slot de démarrage confirmé"
+            confirm_grub_slot
+            logger -t "$LOG_TAG" "slot de demarrage confirme"
             exit 0
         fi
         logger -t "$LOG_TAG" "RAUC n'a pas pu confirmer le slot"
@@ -21,6 +48,6 @@ while [ "$tries" -lt 36 ]; do
 done
 
 /usr/bin/rauc status mark-bad booted || true
-logger -t "$LOG_TAG" "contrôle de santé en échec; retour au slot précédent"
+logger -t "$LOG_TAG" "controle de sante en echec; retour au slot precedent"
 /usr/bin/systemctl reboot
 exit 1
