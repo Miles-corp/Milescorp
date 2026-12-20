@@ -37,7 +37,7 @@ Le script :
 
 1. installe Tailscale depuis le dépôt officiel Debian (trixie/bookworm) ;
 2. demande la clé d'authentification en saisie masquée (ou `--key-file` racine-only), l'écrit dans un fichier temporaire 0600 puis le supprime — la clé n'apparaît jamais dans les arguments ;
-3. exécute `tailscale up --hostname miles-box --ssh` (SSH par identité tailnet, sans exposition publique) ;
+3. exécute `tailscale up --hostname miles-box` (SSH par clé standard via l'interface `tailscale0`, sans exposition publique) ;
 4. tente `tailscale serve --bg 8787` pour publier le Companion en HTTPS **privé sur le tailnet** (jamais Funnel) ;
 5. si `ufw` est actif, autorise SSH et 8787 uniquement sur `tailscale0`.
 

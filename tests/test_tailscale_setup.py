@@ -14,7 +14,7 @@ class TailscaleSetupTest(unittest.TestCase):
         self.assertIn("pkgs.tailscale.com/stable/debian", script)
         self.assertIn("apt-get install -y tailscale", script)
         self.assertIn("tailscale up", script)
-        self.assertIn("--ssh", script)
+        self.assertNotIn("--ssh", script)
         self.assertIn("file:$TMP_KEY", script)
         self.assertIn("tailscale serve --bg 8787", script)
         self.assertIn("tailscale0", script)

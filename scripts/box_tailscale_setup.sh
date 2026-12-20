@@ -106,8 +106,9 @@ else
     chmod 0600 "$TMP_KEY"
     printf '%s\n' "$KEY" > "$TMP_KEY"
     unset KEY
-    # --ssh : SSH par identite tailnet (WireGuard + politiques ACL), sans exposer SSH publiquement.
-    tailscale up --auth-key="file:$TMP_KEY" --hostname="$HOSTNAME_TS" --ssh
+    # SSH standard par cle reste servi par sshd sur l'interface tailscale0
+    # (pas de Tailscale SSH pour ne pas entrer en conflit avec authorized_keys).
+    tailscale up --auth-key="file:$TMP_KEY" --hostname="$HOSTNAME_TS"
     cleanup
     TMP_KEY=""
     if [[ -n "$KEY_FILE" ]]; then
