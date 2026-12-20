@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import unittest
 import urllib.error
@@ -230,8 +231,16 @@ class ServedPageTest(unittest.TestCase):
         self.assertIn('lang="fr"', self.html)
 
     def test_no_remote_resource_is_referenced(self) -> None:
+        # og:image / twitter:image sont des metadonnees de partage, jamais
+        # chargees par la page : on les retire avant le controle.
+        html = re.sub(
+            r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]*>',
+            "",
+            self.html,
+            flags=re.I,
+        )
         for scheme in ("http://", "https://", "//cdn", "unpkg"):
-            self.assertNotIn(scheme, self.html, scheme)
+            self.assertNotIn(scheme, html, scheme)
 
     def test_unused_icon_font_is_gone(self) -> None:
         """FontAwesome n'était référencé nulle part : il a été supprimé."""
@@ -249,10 +258,22 @@ class ServedPageTest(unittest.TestCase):
         self.assertNotIn("/vite.svg", self.html)
 
     def test_referenced_local_files_exist(self) -> None:
-        for name in ("assets/fonts.css", "assets/remixicon/remixicon.min.css"):
-            with self.subTest(name=name):
-                self.assertIn(name, self.html)
-                self.assertTrue((COMPANION_DIR / name).is_file(), name)
+        references = re.findall(r'(?:src|href)="(/[^"]+)"', self.html)
+        self.assertTrue(references)
+        roots = {
+            "/app/": COMPANION_DIR / "dist" / "app",
+            "/assets/": COMPANION_DIR / "assets",
+            "/icons/": COMPANION_DIR / "dist" / "icons",
+        }
+        for reference in references:
+            with self.subTest(reference=reference):
+                if reference == "/manifest.webmanifest":
+                    target = COMPANION_DIR / "dist" / "manifest.webmanifest"
+                else:
+                    prefix = next((p for p in roots if reference.startswith(p)), None)
+                    self.assertIsNotNone(prefix, reference)
+                    target = roots[prefix] / reference[len(prefix):]
+                self.assertTrue(target.is_file(), f"fichier local absent : {target}")
 
 
 class MilesRelayTest(unittest.TestCase):

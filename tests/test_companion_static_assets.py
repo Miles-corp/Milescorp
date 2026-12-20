@@ -47,7 +47,16 @@ class BuildPresentTest(unittest.TestCase):
 
 class TestRessourcesDistantes(unittest.TestCase):
     def test_html_sans_url_absolue(self) -> None:
-        self.assertEqual(URL_ABSOLUE.findall(HTML.read_text(encoding="utf-8")), [])
+        # Les balises meta og:image / twitter:image sont des metadonnees de
+        # partage (non chargees par la page) : exclues de ce controle.
+        html = HTML.read_text(encoding="utf-8")
+        html = re.sub(
+            r'<meta[^>]+(?:property|name)=["\'](?:og:image|twitter:image)["\'][^>]*>',
+            "",
+            html,
+            flags=re.I,
+        )
+        self.assertEqual(URL_ABSOLUE.findall(html), [])
 
     def test_css_sans_url_absolue(self) -> None:
         # Les commentaires de licence (Tailwind, polices) citent une URL sans
