@@ -289,8 +289,18 @@ else
     log "modules GRUB EFI absents (système BIOS) : installation UEFI ignorée"
 fi
 [[ "$GRUB_TARGETS" -ge 1 ]] || fail "aucun module GRUB (BIOS ni UEFI) disponible"
-install -m 0644 /opt/Milescorp/hardware/packages/usb-installer/miles-ab-grub.cfg \
-    "$GRUB_DIR/grub.cfg"
+ROOT_A_UUID="$(blkid -s UUID -o value "$ROOT_DEV")"
+ROOT_B_UUID="$(blkid -s UUID -o value "$ROOT_B")"
+KERNEL_NAME="$(basename "$(ls -1 /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n1)")"
+INITRD_NAME="$(basename "$(ls -1 /boot/initrd.img-* 2>/dev/null | sort -V | tail -n1)")"
+[[ -n "$ROOT_A_UUID" && -n "$ROOT_B_UUID" && -n "$KERNEL_NAME" && -n "$INITRD_NAME" ]] \
+    || fail "UUID ou noyau introuvable pour grub.cfg"
+sed -e "s|@@ROOT_A_UUID@@|$ROOT_A_UUID|g" \
+    -e "s|@@ROOT_B_UUID@@|$ROOT_B_UUID|g" \
+    -e "s|@@KERNEL@@|$KERNEL_NAME|g" \
+    -e "s|@@INITRD@@|$INITRD_NAME|g" \
+    /opt/Milescorp/hardware/packages/usb-installer/miles-ab-grub.cfg > "$GRUB_DIR/grub.cfg"
+chmod 0644 "$GRUB_DIR/grub.cfg"
 grub-script-check "$GRUB_DIR/grub.cfg"
 
 date -Is > "$MARK"

@@ -25,6 +25,7 @@ class FakeWindow:
         self.minimized = False
         self.maximized = False
         self.restored = False
+        self.fullscreen = False
 
     def create_file_dialog(self, *args, **kwargs):
         return self.paths
@@ -37,6 +38,9 @@ class FakeWindow:
 
     def restore(self) -> None:
         self.restored = True
+
+    def toggle_fullscreen(self) -> None:
+        self.fullscreen = not self.fullscreen
 
     def destroy(self) -> None:
         self.destroyed = True
@@ -539,6 +543,8 @@ class UpdatesWebApiTest(unittest.TestCase):
         self.assertTrue(api.window_minimize())
         self.assertTrue(api.window_toggle_maximize())
         self.assertFalse(api.window_toggle_maximize())
+        self.assertTrue(api.window_toggle_fullscreen())
+        self.assertTrue(api._window.fullscreen)
         self.assertTrue(api.window_close())
         self.assertTrue(api._window.destroyed)
 
@@ -613,7 +619,8 @@ class WebUiFilesTest(unittest.TestCase):
             self.assertTrue(path.is_file(), path)
             self.assertGreater(path.stat().st_size, 1000)
         html = (TOOLS / "webui" / "index.html").read_text(encoding="utf-8")
-        self.assertIn("pywebview-drag-region", html)
+        # Fenêtre native Windows : plus de barre personnalisée ni de drag global.
+        self.assertNotIn("pywebview-drag-region", html)
         self.assertIn("../assets/miles-logo-128.png", html)
         # Un seul logo dans l'interface ; aucune vidéo d'intro chargée (stabilité WebView2).
         self.assertNotIn("titlebar-logo", html)
@@ -650,6 +657,12 @@ class WebUiFilesTest(unittest.TestCase):
         self.assertIn("onBoxesListClick", js)
         self.assertIn("save_box", js)
         self.assertIn("box_action", js)
+        self.assertIn("startBoxesAutoRefresh", js)
+        self.assertIn("35000", js)
+        self.assertIn("window_toggle_fullscreen", js)
+        py = (TOOLS / "miles_web_apps.py").read_text(encoding="utf-8")
+        self.assertIn("frameless=False", py)
+        self.assertIn("easy_drag=False", py)
         # Onglet dédié Mise à jour (mise à jour directe sans renvoyer de zip).
         self.assertIn('data-view="maj"', html)
         self.assertIn("app-update-chip", html)

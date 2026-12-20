@@ -128,6 +128,8 @@
     boxConfigured: false,
     boxes: [],
     boxesBusy: false,
+    boxesPendingRender: false,
+    boxesAutoTimer: null,
     boxEditId: '',
     introDone: true,
     confirmingPublish: false,
@@ -361,7 +363,7 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.5.0',
+          version: '3.5.2',
         };
       },
       async check_token() {
@@ -393,6 +395,7 @@
       },
       async window_minimize() { return true; },
       async window_toggle_maximize() { return true; },
+      async window_toggle_fullscreen() { return true; },
       async window_close() { return true; },
       async save_token(token) {
         if (token) {
@@ -2307,6 +2310,7 @@
         /* ignore */
       }
     }
+    setTimeout(flushPendingBoxesRender, 210);
   }
 
   function openModal({ title, message, details = [], confirmLabel, confirmClass = 'btn btn-primary', onConfirm }) {
@@ -2546,7 +2550,11 @@
               : 'Aucune vérification';
           }
         }
-        renderBoxes();
+        if (activeModal || isBoxesEditing()) {
+          state.boxesPendingRender = true;
+        } else {
+          renderBoxes();
+        }
         break;
       case 'box_action_result':
         state.boxesBusy = false;
@@ -2885,10 +2893,38 @@
     return 'À jour';
   }
 
+  function isBoxesEditing() {
+    const active = document.activeElement;
+    if (!active) return false;
+    const list = $('#boxes-list');
+    if (!list || !list.contains(active)) return false;
+    const tag = active.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable;
+  }
+
+  function flushPendingBoxesRender() {
+    if (!state.boxesPendingRender) return;
+    if (activeModal || isBoxesEditing()) return;
+    state.boxesPendingRender = false;
+    renderBoxes();
+  }
+
   function renderBoxes() {
     const list = $('#boxes-list');
     if (!list) return;
+    const previousMission = {};
+    list.querySelectorAll('input[data-box-mission-input]').forEach((el) => {
+      if (el.dataset.boxId) previousMission[el.dataset.boxId] = el.value;
+    });
+    const active = document.activeElement;
+    const activeMissionId =
+      active && active.matches && active.matches('input[data-box-mission-input]') && active.dataset.boxId
+        ? active.dataset.boxId
+        : '';
+    const selectionStart = activeMissionId && typeof active.selectionStart === 'number' ? active.selectionStart : null;
+    const selectionEnd = activeMissionId && typeof active.selectionEnd === 'number' ? active.selectionEnd : null;
     list.innerHTML = '';
+    state.boxesPendingRender = false;
     const boxes = Array.isArray(state.boxes) ? state.boxes : [];
     if (!boxes.length) {
       const empty = document.createElement('div');
@@ -3006,6 +3042,8 @@
       mInput.type = 'text';
       mInput.placeholder = noControl ? 'Mission (jeton de contrôle requis)' : 'Mission à lancer sur la box…';
       mInput.dataset.boxMissionInput = '1';
+      mInput.dataset.boxId = box.id;
+      mInput.value = previousMission[box.id] || '';
       mInput.disabled = noControl;
       const mBtn = document.createElement('button');
       mBtn.type = 'button';
@@ -3019,6 +3057,21 @@
       card.append(mission);
 
       list.append(card);
+    }
+    if (activeMissionId) {
+      const restored = Array.from(list.querySelectorAll('input[data-box-mission-input]')).find(
+        (el) => el.dataset.boxId === activeMissionId
+      );
+      if (restored && !restored.disabled) {
+        try {
+          restored.focus();
+          if (selectionStart !== null && selectionEnd !== null) {
+            restored.setSelectionRange(selectionStart, selectionEnd);
+          }
+        } catch (_e) {
+          /* ignore */
+        }
+      }
     }
   }
 
@@ -3193,22 +3246,32 @@
     }
   }
 
-  async function requestBoxesRefresh() {
+  async function requestBoxesRefresh(silent = false) {
     if (!state.api || !state.api.check_boxes) return;
     const btn = $('#boxes-refresh-btn');
-    if (btn) btn.disabled = true;
+    if (!silent && btn) btn.disabled = true;
     const sync = $('#boxes-sync');
-    if (sync) sync.textContent = 'Vérification des box…';
+    if (!silent && sync) sync.textContent = 'Vérification des box…';
     try {
       const res = await state.api.check_boxes();
       if (!res || res.ok === false) {
         if (btn) btn.disabled = false;
-        if (sync) sync.textContent = 'Vérification impossible';
+        if (!silent && sync) sync.textContent = 'Vérification impossible';
       }
     } catch (_err) {
       if (btn) btn.disabled = false;
-      if (sync) sync.textContent = 'Vérification impossible';
+      if (!silent && sync) sync.textContent = 'Vérification impossible';
     }
+  }
+
+  function startBoxesAutoRefresh() {
+    if (state.mode !== 'updates' || state.boxesAutoTimer !== null) return;
+    state.boxesAutoTimer = setInterval(() => {
+      if (state.mode !== 'updates' || document.hidden) return;
+      if (!state.boxes.length || activeModal) return;
+      if (!state.api || !state.api.check_boxes) return;
+      requestBoxesRefresh(true);
+    }, 35000);
   }
 
   function wireEvents() {
@@ -3259,7 +3322,7 @@
       const refreshBtn = $('#refresh-btn');
       if (refreshBtn) refreshBtn.addEventListener('click', onRefreshClick);
       const boxesRefreshBtn = $('#boxes-refresh-btn');
-      if (boxesRefreshBtn) boxesRefreshBtn.addEventListener('click', requestBoxesRefresh);
+      if (boxesRefreshBtn) boxesRefreshBtn.addEventListener('click', () => requestBoxesRefresh(false));
       const boxesAddBtn = $('#boxes-add-btn');
       if (boxesAddBtn) boxesAddBtn.addEventListener('click', () => openBoxForm(null));
       const boxSaveBtn = $('#box-save-btn');
@@ -3267,7 +3330,18 @@
       const boxCancelBtn = $('#box-cancel-btn');
       if (boxCancelBtn) boxCancelBtn.addEventListener('click', closeBoxForm);
       const boxesListEl = $('#boxes-list');
-      if (boxesListEl) boxesListEl.addEventListener('click', onBoxesListClick);
+      if (boxesListEl) {
+        boxesListEl.addEventListener('click', onBoxesListClick);
+        boxesListEl.addEventListener('focusout', () => setTimeout(flushPendingBoxesRender, 0));
+      }
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'F11') {
+          event.preventDefault();
+          if (state.api && state.api.window_toggle_fullscreen) {
+            state.api.window_toggle_fullscreen().catch(() => {});
+          }
+        }
+      });
       const approveBtn = $('#approve-btn');
       if (approveBtn) approveBtn.addEventListener('click', () => confirmDecision(true));
       const refuseBtn = $('#refuse-btn');
@@ -3405,6 +3479,7 @@
     wireEvents();
     if (state.mode === 'updates') {
       renderBoxes();
+      startBoxesAutoRefresh();
       if (state.boxes.length) {
         setTimeout(() => {
           if (state.api && state.api.check_boxes) state.api.check_boxes().catch(() => {});

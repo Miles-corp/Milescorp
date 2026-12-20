@@ -715,3 +715,14 @@ tion et les règles de collaboration.
   4. **Box physique** : fichiers controleur et `server.py` mis a jour a chaud sur la box 1.2.0 et services redemarres ; `ota_check` verifie : HTTP 200, message « Version deja a jour (1.2.0). ».
 - **Consequences** : une verification sur une box deja a jour n'est plus presentee comme une erreur.
 
+## DEC-058 - Fenetre native Miles Updates 3.5.2, actualisation 35 s, slot A prioritaire et IA locale qwen2.5:3b
+
+- **Date** : 2026-12-20
+- **Decide par** : Agent A, a la demande utilisateur.
+- **Decisions** :
+  1. **Miles Updates 3.5.2** : fenetre Windows native (`frameless=False`, `easy_drag=False`, barre de titre native, plein ecran F11) pour etre detectee par Windows et permettre la selection souris ; actualisation silencieuse du parc de box toutes les 35 s sans ecraser les missions en cours ni le focus ; publiee dans `updates` (zip 375 160 o, SHA-256 `bb49998ee9a514f41881f388330ea3615e300156a368aa5e063a886fbf1363e5`).
+  2. **Demarrage A/B fiable** : le probleme venait de `set root=(hd0,gptX)` avec noyaux symboliques ; `miles-ab-grub.cfg` est desormais un modele rendu par `miles-ab-setup` avec `search --no-floppy --fs-uuid --set=root <UUID>` et noms de noyaux explicites. Le slot A est prioritaire (`default=0`) ; slot B et Recovery A restent disponibles.
+  3. **Slot A = 1.2.0** : le rootfs B (1.2.0 + correctifs + Ollama + modele) a ete clone vers A, puis la box a demarre sur A (verifie : version 1.2.0, slot A, services actifs, Internet, cle SSH stable, `ota_check` 200).
+  4. **IA locale** : Ollama limite a 1 modele charge (`OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_KEEP_ALIVE=2m`) pour eviter l'OOM sur 6,7 Go. Modeles testes : qwen3:1.7b, qwen2.5:3b, llama3.2:3b, gemma3:4b, phi4-mini. Choix : **qwen2.5:3b** (bon francais, 8,8 tok/s, 1,9 Go, reponse MILES « Paris » en 17,8 s a chaud) ; autres modeles retires.
+- **Consequences / limites** : le premier appel IA apres chargement est plus lent (~50 s avec le prompt systeme MILES) ; les appels suivants sont plus rapides. L'OTA future ecrira dans le slot inactif B ; le `grub.cfg` statique A-first devra etre mis a jour par le controleur/une etape de publication pour basculer sur B lors d'une prochaine version.
+

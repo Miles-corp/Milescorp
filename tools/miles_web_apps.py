@@ -40,7 +40,7 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.5.1"
+APP_VERSION = "3.5.2"
 APP_UPDATE_MANIFEST_URL = (
     "https://github.com/Miles-corp/Milescorp/releases/download/updates/miles-updates-app.json"
 )
@@ -176,6 +176,15 @@ class _WebApiBase:
                     self._window.maximize()
                 self._maximized = not self._maximized
                 return self._maximized
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
+    def window_toggle_fullscreen(self) -> bool:
+        try:
+            if self._window is not None and hasattr(self._window, "toggle_fullscreen"):
+                self._window.toggle_fullscreen()
+                return True
         except Exception:  # noqa: BLE001
             pass
         return False
@@ -2472,8 +2481,9 @@ def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int 
         height=height,
         min_size=(1020, 700),
         resizable=True,
-        frameless=True,
-        easy_drag=True,
+        frameless=False,
+        easy_drag=False,
+        maximized=False,
         background_color="#050912",
         text_select=True,
         confirm_close=False,
