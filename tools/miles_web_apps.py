@@ -13,6 +13,7 @@ quittent jamais le processus Python après enregistrement (DPAPI).
 
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import json
 import os
@@ -40,7 +41,7 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.5.4"
+APP_VERSION = "3.5.5"
 #: Apres une approbation, la box est redemarree tout de suite si l'installation
 #: se termine dans ce delai ; sinon le redemarrage reste planifie a 03h00.
 AUTO_REBOOT_FAST_SECONDS = 120
@@ -151,7 +152,19 @@ class _WebApiBase:
             time=time.strftime("%H:%M:%S"),
         )
 
+    def _desktop_notify(self, title: str, message: str) -> None:
+        """Notification Windows native (best effort, ne lève jamais)."""
+        try:
+            tracking_mod.send_windows_toast(title, message)
+        except Exception:  # noqa: BLE001
+            pass
+
     def _toast(self, kind: str, title: str, message: str) -> None:
+        if kind == "approval" and os.name == "nt":
+            try:
+                ctypes.windll.user32.MessageBeep(0x40)
+            except Exception:  # noqa: BLE001
+                pass
         self._emit("toast", kind=kind, title=title, message=message)
 
     # -- API exposée à JavaScript ------------------------------------------
@@ -245,6 +258,7 @@ class UpdatesWebApi(_WebApiBase):
         self._token_info: dict[str, Any] = {}
         self._token_check_inflight = False
         self._box_status: dict[str, dict[str, Any]] = {}
+        self._box_seen: dict[str, str] = {}
         self._boxes_lock = threading.Lock()
         self._boxes_inflight = False
 
@@ -527,6 +541,39 @@ class UpdatesWebApi(_WebApiBase):
                             entry["error"] = str(exc)[:160] or "box injoignable"
                     entry["checked_at"] = time.strftime("%H:%M:%S")
                     cache[bid] = entry
+                    if entry.get("online") and isinstance(entry.get("status"), dict):
+                        st = entry["status"]
+                        available = st.get("available") if isinstance(st.get("available"), dict) else None
+                        pending = st.get("pending_reboot") if isinstance(st.get("pending_reboot"), dict) else None
+                        last = st.get("last_result") if isinstance(st.get("last_result"), dict) else {}
+                        fingerprint = "|".join(
+                            [
+                                str(st.get("installed") or ""),
+                                str((available or {}).get("version") or ""),
+                                str((pending or {}).get("version") or ""),
+                                str(last.get("outcome") or ""),
+                                str(last.get("version") or ""),
+                            ]
+                        )
+                        previous = self._box_seen.get(bid)
+                        self._box_seen[bid] = fingerprint
+                        if previous != fingerprint:
+                            label = str(box.get("name") or "Box MILES")
+                            if available and available.get("version"):
+                                msg = (
+                                    f"{label} : version {available['version']} disponible "
+                                    f"(installée : {st.get('installed') or '?'})."
+                                )
+                                self._desktop_notify("Mise à jour disponible", msg)
+                                self._toast("info", "Mise à jour disponible", msg)
+                            elif pending and pending.get("version"):
+                                msg = f"{label} : version {pending['version']} installée, redémarrage en attente."
+                                self._desktop_notify("Redémarrage en attente", msg)
+                                self._toast("info", "Redémarrage en attente", msg)
+                            elif last.get("outcome") == "updated" and previous is not None:
+                                msg = f"{label} : mise à jour {st.get('installed') or last.get('version') or ''} active."
+                                self._desktop_notify("Mise à jour installée", msg)
+                                self._toast("success", "Mise à jour installée", msg)
             finally:
                 self._boxes_inflight = False
             self._box_status = cache
@@ -776,6 +823,10 @@ class UpdatesWebApi(_WebApiBase):
                     "Mise à jour rapide",
                     f"{label} : version {version} installée, redémarrage immédiat.",
                 )
+                self._desktop_notify(
+                    "Mise à jour installée",
+                    f"{label} : version {version} installée, redémarrage immédiat.",
+                )
                 return True
             if str(last.get("outcome") or "") in ("up_to_date", "updated"):
                 return False
@@ -783,6 +834,11 @@ class UpdatesWebApi(_WebApiBase):
             f"Mise à jour {version} plus longue que {AUTO_REBOOT_FAST_SECONDS} s : "
             "redémarrage laissé à 03h00.",
             "info",
+        )
+        self._desktop_notify(
+            "Mise à jour en attente",
+            f"Version {version} installée mais installation plus longue que {AUTO_REBOOT_FAST_SECONDS} s : "
+            "redémarrage planifié à 03h00.",
         )
         return False
 
@@ -832,6 +888,10 @@ class UpdatesWebApi(_WebApiBase):
                 f"Installation de {version} demandée à {pushed} box. "
                 f"Redémarrage immédiat si l'installation prend moins de {AUTO_REBOOT_FAST_SECONDS} s, sinon 03h00.",
             )
+            self._desktop_notify(
+                "Mise à jour poussée",
+                f"Installation de {version} demandée à {pushed} box.",
+            )
         return pushed
 
     def box_action(self, box_id: Any, action: Any, payload: Any = None) -> dict[str, Any]:
@@ -840,6 +900,7 @@ class UpdatesWebApi(_WebApiBase):
             "ota_install",
             "force_update",
             "reboot",
+            "rollback",
             "restart_services",
             "tunnel_stop",
             "mission",
@@ -877,6 +938,10 @@ class UpdatesWebApi(_WebApiBase):
                 )
                 self._toast(
                     "success" if ok_force else "warn",
+                    "Mise à jour forcée" + ("" if ok_force else " impossible"),
+                    message_force,
+                )
+                self._desktop_notify(
                     "Mise à jour forcée" + ("" if ok_force else " impossible"),
                     message_force,
                 )
@@ -1687,7 +1752,6 @@ class UpdatesWebApi(_WebApiBase):
         box_url = str(self._config.get("box_url") or "").strip()
         box_token = self._box_token()
         box_configured = bool(box_url and box_token)
-        first_startup = not self._startup_tracking_done
 
         def _run() -> None:
             box: Optional[dict[str, Any]] = None
@@ -1802,11 +1866,10 @@ class UpdatesWebApi(_WebApiBase):
                     f"{notification.get('title', 'Suivi')} — {notification.get('message', '')}",
                     "success" if notification.get("kind") == "success" else "warn",
                 )
-                if first_startup:
-                    tracking_mod.send_windows_toast(
-                        str(notification.get("title") or "Miles Updates"),
-                        str(notification.get("message") or ""),
-                    )
+                tracking_mod.send_windows_toast(
+                    str(notification.get("title") or "Miles Updates"),
+                    str(notification.get("message") or ""),
+                )
 
         def worker() -> None:
             try:
@@ -2182,6 +2245,10 @@ class UpdatesWebApi(_WebApiBase):
                         "Mise à jour disponible",
                         f"Miles Updates {latest} est disponible — ouvrez Réglages pour l’installer.",
                     )
+                    self._desktop_notify(
+                        "Mise à jour disponible",
+                        f"Miles Updates {latest} est disponible (actuelle {APP_VERSION}).",
+                    )
             except Exception as exc:  # noqa: BLE001
                 self._emit("app_update_error", message=str(exc)[:160])
 
@@ -2359,6 +2426,10 @@ class UpdatesWebApi(_WebApiBase):
                     "Approbation en attente",
                     f"{len(formatted)} demande(s) attendent votre décision.",
                 )
+                self._desktop_notify(
+                    "Approbation en attente",
+                    f"{len(formatted)} demande(s) attendent votre décision.",
+                )
             elif new_ids:
                 newest = next((f for f in formatted if f["run_id"] in new_ids), formatted[0])
                 self._log(
@@ -2367,6 +2438,10 @@ class UpdatesWebApi(_WebApiBase):
                 )
                 self._toast(
                     "approval",
+                    "Nouvelle demande à approuver",
+                    f"Exécution #{newest['run_id']} — {newest['environment']} en attente.",
+                )
+                self._desktop_notify(
                     "Nouvelle demande à approuver",
                     f"Exécution #{newest['run_id']} — {newest['environment']} en attente.",
                 )
@@ -2424,7 +2499,7 @@ class UpdatesWebApi(_WebApiBase):
                     "success" if decision else "info",
                     "Demande " + label,
                     (
-                        f"Exécution #{rid} — le manifeste sera signé après traitement."
+                        f"Exécution #{rid} — le manifeste sera signé, publié puis poussé automatiquement vers les box."
                         if decision
                         else f"Exécution #{rid} — la demande a été refusée."
                     ),

@@ -757,6 +757,81 @@ def auto_once() -> int:
         return 1
 
 
+def rauc_slots() -> list[dict[str, Any]]:
+    """Lire l'etat des slots RAUC (sans privilege) via la sortie JSON."""
+    try:
+        result = subprocess.run(
+            ["/usr/bin/rauc", "status", "--output-format=json"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CommandFailed("etat RAUC indisponible") from exc
+    if result.returncode != 0:
+        raise CommandFailed("etat RAUC indisponible")
+    try:
+        data = json.loads(result.stdout or "{}")
+    except ValueError as exc:
+        raise CommandFailed("etat RAUC illisible") from exc
+    slots = data.get("slots") if isinstance(data, dict) else None
+    entries: list[dict[str, Any]] = []
+    if isinstance(slots, list):
+        for item in slots:
+            if not isinstance(item, dict):
+                continue
+            for value in item.values():
+                if isinstance(value, dict):
+                    entries.append(value)
+    elif isinstance(slots, dict):
+        entries = [value for value in slots.values() if isinstance(value, dict)]
+    return entries
+
+
+def rollback() -> dict[str, Any]:
+    """Revenir au slot precedent valide et planifier le redemarrage."""
+    slot = booted_slot()
+    if slot not in ("A", "B"):
+        raise CommandFailed("slot actif inconnu ; retour refuse")
+    target = "B" if slot == "A" else "A"
+    entries = rauc_slots()
+    target_info = next(
+        (entry for entry in entries if str(entry.get("bootname") or "").upper() == target),
+        None,
+    )
+    if target_info is None:
+        raise CommandFailed("slot precedent introuvable")
+    boot_status = str(target_info.get("boot_status") or "").lower()
+    if boot_status and boot_status != "good":
+        raise CommandFailed("slot precedent non valide ; retour refuse")
+    try:
+        result = subprocess.run(
+            ["/usr/bin/rauc", "status", "mark-active", "other"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CommandFailed("bascule du slot impossible") from exc
+    if result.returncode != 0:
+        raise CommandFailed("bascule du slot refusee")
+    reboot_now()
+    state = read_state()
+    state["pending"] = None
+    state["last_result"] = {
+        "action": "rollback",
+        "version": installed_version(),
+        "outcome": "reboot_scheduled",
+        "from_slot": slot,
+        "to_slot": target,
+    }
+    write_state(state)
+    log("retour au slot %s planifie" % target)
+    return {**public_state(state), "rollback": {"from": slot, "to": target, "scheduled": True}}
+
+
 def reboot_now() -> dict[str, Any]:
     """Planifier un redémarrage de la box dans 5 secondes."""
     try:
@@ -847,6 +922,8 @@ def dispatch(request: Any) -> dict[str, Any]:
         return auto_once_locked()
     if command == "reboot_now":
         return reboot_now()
+    if command == "rollback":
+        return rollback()
     if command == "restart_services":
         return restart_services()
     raise BadRequest("commande inconnue")

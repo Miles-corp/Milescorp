@@ -1,0 +1,43 @@
+#!/bin/sh
+# Regenere le grub.cfg A/B MILES (UUID des slots, UUID ESP, noyaux explicites).
+# Utilisable par miles-ab-setup ou a chaud apres mise a jour du modele.
+set -eu
+
+TEMPLATE="${1:-/opt/Milescorp/hardware/packages/usb-installer/miles-ab-grub.cfg}"
+GRUB_DIR="${MILES_GRUB_DIR:-/boot/efi/EFI/MILES/grub}"
+
+ROOT_A_DEV="/dev/disk/by-partlabel/MILES_ROOT_A"
+ROOT_B_DEV="/dev/disk/by-partlabel/MILES_ROOT_B"
+EFI_DEV="$(findmnt -nro SOURCE /boot/efi 2>/dev/null || true)"
+[ -n "$EFI_DEV" ] || EFI_DEV="/dev/disk/by-partlabel/MILES_EFI"
+[ -f "$TEMPLATE" ] || { echo "modele grub introuvable: $TEMPLATE" >&2; exit 1; }
+[ -b "$ROOT_A_DEV" ] && [ -b "$ROOT_B_DEV" ] && [ -b "$EFI_DEV" ] || {
+    echo "partitions A/B/EFI introuvables" >&2
+    exit 1
+}
+
+ROOT_A_UUID="$(blkid -s UUID -o value "$ROOT_A_DEV")"
+ROOT_B_UUID="$(blkid -s UUID -o value "$ROOT_B_DEV")"
+EFI_UUID="$(blkid -s UUID -o value "$EFI_DEV")"
+KERNEL_NAME="$(basename "$(ls -1 /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n1)")"
+INITRD_NAME="$(basename "$(ls -1 /boot/initrd.img-* 2>/dev/null | sort -V | tail -n1)")"
+[ -n "$ROOT_A_UUID" ] && [ -n "$ROOT_B_UUID" ] && [ -n "$EFI_UUID" ] \
+    && [ -n "$KERNEL_NAME" ] && [ -n "$INITRD_NAME" ] || {
+    echo "UUID ou noyau introuvable pour grub.cfg" >&2
+    exit 1
+}
+
+install -d -m 0755 "$GRUB_DIR"
+TMP="$(mktemp "$GRUB_DIR/grub.cfg.XXXXXX")"
+sed -e "s|@@ROOT_A_UUID@@|$ROOT_A_UUID|g" \
+    -e "s|@@ROOT_B_UUID@@|$ROOT_B_UUID|g" \
+    -e "s|@@EFI_UUID@@|$EFI_UUID|g" \
+    -e "s|@@KERNEL@@|$KERNEL_NAME|g" \
+    -e "s|@@INITRD@@|$INITRD_NAME|g" \
+    "$TEMPLATE" > "$TMP"
+if command -v grub-script-check >/dev/null 2>&1; then
+    grub-script-check "$TMP" || { rm -f "$TMP"; exit 1; }
+fi
+chmod 0644 "$TMP"
+mv -f "$TMP" "$GRUB_DIR/grub.cfg"
+echo "grub.cfg A/B regenere dans $GRUB_DIR"

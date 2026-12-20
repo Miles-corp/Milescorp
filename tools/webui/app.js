@@ -364,7 +364,7 @@
                     ? 'Enregistrez le dépôt privé et votre jeton dans Réglages pour envoyer une ISO.'
                     : 'Enregistrez votre jeton dans Réglages. Déposez ensuite une ISO ou un bundle .raucb pour lancer une demande d’approbation.',
               },
-          version: '3.5.4',
+          version: '3.5.5',
         };
       },
       async check_token() {
@@ -574,7 +574,7 @@
           push({ type: 'decision_busy', busy: false });
           push({ type: 'decision_done', run_id: runId, approve, ok: true });
           push({ type: 'log', level: 'success', message: 'Demande ' + label + ' (exécution ' + runId + ').', time: now() });
-          push({ type: 'toast', kind: approve ? 'success' : 'info', title: 'Demande ' + label, message: 'Exécution #' + runId + (approve ? ' — le manifeste sera signé après traitement.' : ' — la demande a été refusée.') });
+          push({ type: 'toast', kind: approve ? 'success' : 'info', title: 'Demande ' + label, message: 'Exécution #' + runId + (approve ? ' — le manifeste sera signé, publié puis poussé automatiquement vers les box.' : ' — la demande a été refusée.') });
           push({ type: 'pending', items: samples.filter((s) => s.run_id !== runId), count: Math.max(0, samples.length - 1), first: false, new_ids: [], synced_at: now() });
         }, 700);
         return { ok: true };
@@ -1355,7 +1355,15 @@
     const disabled = !hasSel || state.decisionBusy || !canApprove;
     const approve = $('#approve-btn');
     const refuse = $('#refuse-btn');
-    if (approve) approve.disabled = disabled;
+    if (approve) {
+      approve.disabled = disabled;
+      const kind = selected ? (selected.kind || (selected.workflow === 'publish-iso.yml' ? 'iso' : 'bundle')) : 'bundle';
+      const labelSpan = approve.querySelector('span');
+      if (labelSpan) labelSpan.textContent = kind === 'bundle' ? 'Approuver et pousser' : 'Approuver';
+      approve.title = kind === 'bundle'
+        ? 'Approuver le bundle : publication puis poussée automatique vers les box configurées'
+        : 'Approuver la publication de l’ISO';
+    }
     if (refuse) refuse.disabled = disabled;
     updateApproveNote(selected);
     updateApprovalDownloadButtons();
@@ -2833,7 +2841,9 @@
     openModal({
       title: approve ? 'Approuver cette demande ?' : 'Refuser cette demande ?',
       message: approve
-        ? `Votre approbation autorise GitHub Actions à signer et publier le manifeste ${isIso ? 'ISO' : 'de mise à jour A/B'}. Cette décision est définitive.`
+        ? isIso
+          ? 'Votre approbation autorise GitHub Actions à signer et publier le manifeste ISO. Cette décision est définitive.'
+          : 'Votre approbation autorise GitHub Actions à signer et publier le bundle, puis l’application le pousse automatiquement vers les box configurées (redémarrage immédiat si l’installation dure moins de 120 s, sinon à 03h00). Cette décision est définitive.'
         : 'La demande sera refusée et aucun manifeste ne sera publié.',
       details: [
         { text: `Exécution #${item.run_id}`, strong: true },
@@ -2842,7 +2852,7 @@
         { text: item.title || '' },
         { text: item.created_text ? `Créée le ${item.created_text}` : '' },
       ].filter((d) => d.text),
-      confirmLabel: approve ? 'Approuver' : 'Refuser',
+      confirmLabel: approve ? (isIso ? 'Approuver' : 'Approuver et pousser') : 'Refuser',
       confirmClass: approve ? 'btn btn-approve' : 'btn btn-danger',
       onConfirm: async () => {
         const res = await state.api.decide(approve, item.run_id);
@@ -3044,6 +3054,7 @@
       addBtn('Vérifier MAJ', 'ota_check', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Installer MAJ', 'ota_install', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Forcer MAJ', 'force_update', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
+      addBtn('Revenir au slot précédent', 'rollback', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Redémarrer', 'reboot', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Redémarrer services', 'restart_services', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
       addBtn('Couper tunnel', 'tunnel_stop', 'btn btn-ghost', { disabled: noControl, title: controlMissing });
@@ -3304,6 +3315,11 @@
         title: 'Forcer la mise à jour maintenant ?',
         message: 'La box installe immédiatement la dernière mise à jour publiée, puis redémarre dès que l’installation est prête. La box sera indisponible quelques instants.',
         label: 'Forcer la mise à jour',
+      },
+      rollback: {
+        title: 'Revenir au slot précédent ?',
+        message: 'La box rebascule sur l’autre slot A/B (version précédente conservée) et redémarre dans quelques secondes. Les données utilisateur sont partagées entre les deux slots.',
+        label: 'Revenir au slot précédent',
       },
       reboot: { title: 'Redémarrer la box ?', message: 'La box va redémarrer dans quelques secondes.', label: 'Redémarrer' },
       restart_services: {

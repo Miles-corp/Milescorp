@@ -14,10 +14,16 @@ Contrat de sécurité
 
 from __future__ import annotations
 
-import grp
+try:
+    import grp
+except ImportError:  # tests Windows uniquement
+    grp = None  # type: ignore[assignment]
 import json
 import os
-import pwd
+try:
+    import pwd
+except ImportError:  # tests Windows uniquement
+    pwd = None  # type: ignore[assignment]
 import re
 import shutil
 import socket

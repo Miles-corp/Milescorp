@@ -1,0 +1,86 @@
+# Accès distant sécurisé à la box MILES avec Tailscale
+
+- **État** : procédure prête ; installation sur la box à exécuter dès qu'elle est accessible (elle était injoignable le 2026-12-20).
+- **Auteur** : Agent A
+- **Décision liée** : `DEC-061`
+- **Principe** : réseau privé WireGuard entre les appareils de confiance (PC, téléphone, box). Aucun port public, aucun tunnel public, pas de Tailscale Funnel.
+
+## 1. Pourquoi Tailscale
+
+- Chaque appareil rejoint un réseau privé chiffré de bout en bout (WireGuard) ; la box n'est pas exposée sur Internet.
+- L'accès SSH et Companion passe par l'interface `tailscale0` uniquement, avec l'identité de l'appareil (et les ACL du tailnet).
+- Aucun mot de passe n'est ouvert publiquement ; la clé SSH de la box reste en authentification par clé uniquement.
+- Le Companion conserve en plus son code d'appairage et ses comptes.
+
+## 2. Côté PC Windows (déjà téléchargé)
+
+Installateur officiel vérifié (signature valide Tailscale Inc.) :
+
+- `C:\Users\StanC\Downloads\Tailscale\tailscale-setup-1.106.6.exe`
+- SHA-256 : `91D41E542CF8869F071E3C7CC6D4B932FC7003D32D23E61A092CFCDDEA047045`
+
+1. Double-cliquer sur l'installateur et accepter l'élévation Windows.
+2. Se connecter avec le compte Tailscale (ou en créer un).
+3. Pour ajouter le téléphone : installer l'application Tailscale (App Store / Play Store), se connecter avec le **même compte**.
+
+## 3. Côté box MILES
+
+La box doit être allumée et connectée à Internet. Le script est dans le dépôt :
+
+```bash
+cd /opt/Milescorp
+git pull
+sudo bash scripts/box_tailscale_setup.sh --hostname miles-box
+```
+
+Le script :
+
+1. installe Tailscale depuis le dépôt officiel Debian (trixie/bookworm) ;
+2. demande la clé d'authentification en saisie masquée (ou `--key-file` racine-only), l'écrit dans un fichier temporaire 0600 puis le supprime — la clé n'apparaît jamais dans les arguments ;
+3. exécute `tailscale up --hostname miles-box --ssh` (SSH par identité tailnet, sans exposition publique) ;
+4. tente `tailscale serve --bg 8787` pour publier le Companion en HTTPS **privé sur le tailnet** (jamais Funnel) ;
+5. si `ufw` est actif, autorise SSH et 8787 uniquement sur `tailscale0`.
+
+Créer la clé d'authentification dans la console Tailscale : **Settings → Keys → Generate auth key** (préférer une clé limitée au tag `tag:miles-box`, ou à défaut une clé à durée limitée). Ne jamais coller cette clé dans un chat, un document ou un dépôt.
+
+Si la box n'est pas joignable en SSH à distance, la personne sur place peut copier le script (clé USB) et l'exécuter directement sur la box, ou le récupérer avec `git` si le dépôt est accessible.
+
+## 4. Vérifier et se connecter
+
+Sur le PC Windows, après installation et connexion :
+
+```powershell
+tailscale status
+tailscale ip -4
+```
+
+Sur la box (ou depuis le PC vers l'IP Tailscale de la box) :
+
+```powershell
+ssh -i "$env:USERPROFILE\.ssh\miles-box" miles@<tailscale-ip-box>
+```
+
+Companion :
+
+- `http://<tailscale-ip-box>:8787` (réseau privé tailnet) ;
+- ou `https://miles-box.<tailnet>.ts.net` si `tailscale serve` et HTTPS/MagicDNS sont actifs dans la console Tailscale.
+
+Dans Miles Updates, renseigner l'URL distante (`http://<tailscale-ip-box>:8787` ou l'URL HTTPS privée) dans la carte de la box.
+
+## 5. Recommandations de sécurité
+
+- Ne pas activer **Tailscale Funnel** (exposition publique) ; `serve` suffit pour le tailnet.
+- Dans la console Tailscale, désactiver l'expiration de clé pour la box ou la renouveler régulièrement ; restreindre les ACL au propriétaire et au tag `tag:miles-box`.
+- SSH : uniquement par clé (`miles-box`) ; ajouter la clé publique du PC du pote dans `/home/miles/.ssh/authorized_keys` (persistant) quand elle sera fournie.
+- Companion : code d'appairage actif, comptes nominatifs, jetons `status.token`/`control.token` en 0640 root:miles, jamais dans Git.
+- Vérifier que le service `miles-tunnel.service` (ngrok/Cloudflare) reste arrêté si Tailscale est le seul canal retenu.
+- En cas de perte d'un appareil : retirer l'appareil du tailnet dans la console Tailscale et changer le code d'appairage Companion.
+
+## 6. Dépannage
+
+| Symptôme | Piste |
+|---|---|
+| `tailscale up` refuse la clé | Clé expirée/révoquée ou tag non autorisé par les ACL |
+| SSH timeout sur l'IP Tailscale | `ufw`/pare-feu local, ou `tailscaled` arrêté (`systemctl status tailscaled`) |
+| Companion inaccessible | Service `miles-companion` arrêté, ou `tailscale serve` non configuré (HTTPS/MagicDNS) |
+| Box absente de `tailscale status` | Box éteinte ou sans Internet |

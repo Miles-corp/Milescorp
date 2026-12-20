@@ -1004,7 +1004,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if data is None:
             return
         action = str(data.get("action") or "").strip()
-        allowed = {"ota_check", "ota_install", "reboot", "restart_services", "tunnel_stop", "mission"}
+        allowed = {"ota_check", "ota_install", "reboot", "rollback", "restart_services", "tunnel_stop", "mission"}
         if action not in allowed:
             self._error(400, "Action de contrôle inconnue.")
             return
@@ -1049,6 +1049,22 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if action == "reboot":
                 result = ab_status.call_controller("reboot_now", timeout=30.0)
                 self._send_json(200, {"ok": True, "action": action, "data": result})
+                return
+            if action == "rollback":
+                try:
+                    result = ab_status.call_controller("rollback", timeout=45.0)
+                except ab_status.BoxStatusError as exc:
+                    self._send_json(503, {"ok": False, "action": action, "error": str(exc)[:160]})
+                    return
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "action": action,
+                        "message": "Retour au slot précédent planifié ; la box redémarre dans quelques secondes.",
+                        "data": result,
+                    },
+                )
                 return
             if action == "restart_services":
                 result = ab_status.call_controller("restart_services", timeout=30.0)
@@ -1564,10 +1580,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = self._read_json()
             if data is None:
                 return
+            provider = str(data.get("provider") or "cloudflare").strip().lower()
+            if provider not in ("cloudflare", "ngrok"):
+                self._error(400, "Fournisseur de tunnel invalide (cloudflare ou ngrok).")
+                return
             domain = str(data.get("domain") or "").strip()
             token = str(data.get("token") or "").strip()
-            if not domain or not token:
-                self._error(400, "Domaine et jeton ngrok requis.")
+            if not domain:
+                self._error(400, "Domaine du tunnel requis.")
                 return
             # Le jeton n'est JAMAIS journalisé : ni cible, ni détail, ni erreur.
             audit.log_event(
@@ -1576,8 +1596,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 target=domain[:253],
                 outcome="ok",
             )
+            fields: dict[str, Any] = {"provider": provider, "domain": domain}
+            if token:
+                fields["token"] = token
             try:
-                self._send_json(200, tunnel.call("set", domain=domain, token=token))
+                self._send_json(200, tunnel.call("set", **fields))
             except tunnel.TunnelError as exc:
                 self._send_json(502, {"error": str(exc)})
             return

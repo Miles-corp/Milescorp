@@ -27,6 +27,7 @@ ALLOWED_COMMANDS = {
     "reboot",
     "auto_now",
     "reboot_now",
+    "rollback",
     "restart_services",
 }
 

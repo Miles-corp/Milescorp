@@ -141,6 +141,83 @@ class ManifestTest(unittest.TestCase):
             self.assertFalse(controller.valid_repo(bad), bad)
 
 
+class RollbackTest(unittest.TestCase):
+    def test_rollback_bascule_sur_autre_slot_sain(self) -> None:
+        class _Result:
+            returncode = 0
+
+        store = {"pending": {"version": "1.2.0", "slot": "B"}}
+        calls: list[list[str]] = []
+
+        def fake_run(args, **kwargs):
+            calls.append(list(args))
+            return _Result()
+
+        slots = [
+            {"bootname": "A", "state": "booted", "boot_status": "good"},
+            {"bootname": "B", "state": "active", "boot_status": "good"},
+        ]
+        with mock.patch.object(controller, "booted_slot", return_value="A"), \
+                mock.patch.object(controller, "rauc_slots", return_value=slots), \
+                mock.patch.object(controller, "installed_version", return_value="1.2.0"), \
+                mock.patch.object(controller, "read_state", side_effect=lambda: dict(store)), \
+                mock.patch.object(controller, "write_state", side_effect=lambda s: store.update(s)), \
+                mock.patch.object(controller.subprocess, "run", side_effect=fake_run):
+            result = controller.rollback()
+        self.assertTrue(result["rollback"]["scheduled"])
+        self.assertEqual(result["rollback"]["to"], "B")
+        self.assertIsNone(store["pending"])
+        self.assertEqual(store["last_result"]["action"], "rollback")
+        self.assertIn(["/usr/bin/rauc", "status", "mark-active", "other"], calls)
+        self.assertTrue(any("--on-active=5s" in " ".join(c) for c in calls))
+
+    def test_rollback_refuse_slot_precedent_non_valide(self) -> None:
+        slots = [
+            {"bootname": "A", "state": "booted", "boot_status": "good"},
+            {"bootname": "B", "state": "inactive", "boot_status": "bad"},
+        ]
+        with mock.patch.object(controller, "booted_slot", return_value="A"), \
+                mock.patch.object(controller, "rauc_slots", return_value=slots):
+            with self.assertRaises(controller.CommandFailed):
+                controller.rollback()
+
+    def test_rollback_refuse_slot_actif_inconnu(self) -> None:
+        with mock.patch.object(controller, "booted_slot", return_value="?"):
+            with self.assertRaises(controller.CommandFailed):
+                controller.rollback()
+
+    def test_dispatch_rollback(self) -> None:
+        with mock.patch.object(controller, "rollback", return_value={"rollback": {"scheduled": True}}):
+            self.assertTrue(controller.dispatch({"cmd": "rollback"})["rollback"]["scheduled"])
+
+
+class GrubTemplateTest(unittest.TestCase):
+    def test_modele_grub_selectionne_le_slot_par_grubenv(self) -> None:
+        template = (ROOT / "hardware" / "packages" / "usb-installer" / "miles-ab-grub.cfg").read_text(
+            encoding="utf-8"
+        )
+        for marker in ("@@EFI_UUID@@", "@@ROOT_A_UUID@@", "@@ROOT_B_UUID@@", "@@KERNEL@@", "@@INITRD@@"):
+            self.assertIn(marker, template)
+        self.assertIn("load_env", template)
+        self.assertIn("save_env", template)
+        self.assertIn("set default=\"MILES slot B\"", template)
+        self.assertIn('search --no-floppy --fs-uuid --set=miles_efi @@EFI_UUID@@', template)
+        self.assertIn("rauc.slot=B", template)
+        self.assertNotIn("(hd0,gpt", template)
+
+    def test_setup_installe_le_rafraichisseur_et_rend_efi_uuid(self) -> None:
+        setup = (ROOT / "hardware" / "packages" / "usb-installer" / "miles-ab-setup").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("miles-ab-grub-refresh", setup)
+        self.assertIn("@@EFI_UUID@@", setup)
+        refresh = (ROOT / "hardware" / "packages" / "usb-installer" / "miles-ab-grub-refresh").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("@@EFI_UUID@@", refresh)
+        self.assertIn("grub-script-check", refresh)
+
+
 class DummyLock:
     def __enter__(self):
         return self

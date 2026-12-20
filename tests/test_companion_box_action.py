@@ -81,8 +81,11 @@ class BoxActionChannelTest(unittest.TestCase):
             self.assertEqual(controller.dispatch({"cmd": "auto_now"})["installed"], "1.1.0")
         with mock.patch.object(controller, "reboot_now", return_value={"scheduled": True}):
             self.assertTrue(controller.dispatch({"cmd": "reboot_now"})["scheduled"])
+        with mock.patch.object(controller, "rollback", return_value={"rollback": {"scheduled": True}}):
+            self.assertTrue(controller.dispatch({"cmd": "rollback"})["rollback"]["scheduled"])
         with mock.patch.object(controller, "restart_services", return_value={"scheduled": True}):
             self.assertTrue(controller.dispatch({"cmd": "restart_services"})["scheduled"])
+        self.assertIn("rollback", ab_status.ALLOWED_COMMANDS)
         with self.assertRaises(controller.BadRequest):
             controller.dispatch({"cmd": "shell"})
 

@@ -605,11 +605,13 @@ class UpdatesWebApiTest(unittest.TestCase):
         api = web.UpdatesWebApi()
         with mock.patch.object(web.urllib.request, "urlopen", side_effect=fake_urlopen), \
                 mock.patch.object(web.time, "sleep", lambda _s: None), \
-                mock.patch.object(web.time, "time", lambda: 1000.0):
+                mock.patch.object(web.time, "time", lambda: 1000.0), \
+                mock.patch.object(web.tracking_mod, "send_windows_toast", return_value=True) as notify:
             result = api._maybe_quick_reboot(
                 "http://192.168.1.142:8787", "ctl", "status", "1.2.0", "Miles Box"
             )
         self.assertTrue(result)
+        self.assertTrue(notify.called)
         self.assertEqual(len(calls), 2)
         self.assertTrue(calls[0].endswith("/api/companion/ab-status"))
         self.assertTrue(calls[1].endswith("/api/companion/box/action"))
@@ -646,10 +648,44 @@ class UpdatesWebApiTest(unittest.TestCase):
             seen.append(request.full_url)
             return FakeResp()
 
-        with mock.patch.object(web.urllib.request, "urlopen", side_effect=fake_urlopen):
+        with mock.patch.object(web.urllib.request, "urlopen", side_effect=fake_urlopen), \
+                mock.patch.object(web.tracking_mod, "send_windows_toast", return_value=True) as notify:
             pushed = api._auto_push_update_to_boxes("1.2.0")
         self.assertEqual(pushed, 1)
+        self.assertTrue(notify.called)
         self.assertTrue(seen and seen[0].endswith("/api/companion/box/action"))
+
+    def test_notification_mise_a_jour_disponible_sur_box(self) -> None:
+        api = self._api({"token_enc": "enc"})
+        with mock.patch.object(api, "check_boxes", return_value={"ok": True}):
+            res = api.save_box(
+                "Box Maison",
+                "http://192.168.1.142:8787",
+                "",
+                "tok-status",
+                "tok-control",
+                "",
+            )
+        self.assertTrue(res["ok"])
+        status = {
+            "configured": True,
+            "installed": "1.2.0",
+            "slot": "A",
+            "available": {"version": "1.2.1"},
+            "downloaded": None,
+            "pending_reboot": None,
+            "checked_at": None,
+            "last_result": None,
+        }
+        with mock.patch.object(web.tracking_mod, "query_box_status", return_value=status), \
+                mock.patch.object(web.tracking_mod, "send_windows_toast", return_value=True) as notify:
+            api.check_boxes()
+            events = wait_events(api, lambda evs: any(e["type"] == "boxes" for e in evs))
+        self.assertTrue(notify.called)
+        self.assertTrue(any(e["type"] == "toast" and e["title"] == "Mise à jour disponible" for e in events))
+        title, message = notify.call_args[0]
+        self.assertEqual(title, "Mise à jour disponible")
+        self.assertIn("1.2.1", message)
 
     def test_controles_fenetre(self) -> None:
         api = web.UpdatesWebApi()
@@ -775,6 +811,9 @@ class WebUiFilesTest(unittest.TestCase):
         self.assertIn("35000", js)
         self.assertIn("window_toggle_fullscreen", js)
         self.assertIn("force_update", js)
+        self.assertIn("Approuver et pousser", js)
+        self.assertIn("rollback", js)
+        self.assertIn("Revenir au slot précédent", js)
         self.assertIn("boxes-select-all", html)
         self.assertIn("boxes-batch-force", html)
         self.assertIn("selectedBoxIds", js)

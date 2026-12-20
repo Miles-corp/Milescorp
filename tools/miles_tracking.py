@@ -448,10 +448,119 @@ def notification_payload(entry: dict[str, Any]) -> dict[str, Any]:
     return {"kind": "approval" if status in ("rejected", "failed") else "success", "title": title, "message": message}
 
 
-def send_windows_toast(title: str, message: str) -> bool:
-    """Notification Windows native (best effort, uniquement à la réouverture)."""
+def _send_windows_balloon(title: str, message: str) -> bool:
+    """Notification native Windows (bulle NotifyIcon) sans processus externe."""
     if os.name != "nt":
         return False
+    try:
+        import ctypes
+        import threading
+        from ctypes import wintypes
+
+        class _GUID(ctypes.Structure):
+            _fields_ = [
+                ("Data1", wintypes.DWORD),
+                ("Data2", wintypes.WORD),
+                ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8),
+            ]
+
+        class _NOTIFYICONDATAW(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD),
+                ("hWnd", wintypes.HWND),
+                ("uID", wintypes.UINT),
+                ("uFlags", wintypes.UINT),
+                ("uCallbackMessage", wintypes.UINT),
+                ("hIcon", wintypes.HICON),
+                ("szTip", wintypes.WCHAR * 128),
+                ("dwState", wintypes.DWORD),
+                ("dwStateMask", wintypes.DWORD),
+                ("szInfo", wintypes.WCHAR * 256),
+                ("uVersion", wintypes.UINT),
+                ("szInfoTitle", wintypes.WCHAR * 64),
+                ("dwInfoFlags", wintypes.DWORD),
+                ("guidItem", _GUID),
+                ("hBalloonIcon", wintypes.HICON),
+            ]
+
+        user32 = ctypes.windll.user32
+        shell32 = ctypes.windll.shell32
+        kernel32 = ctypes.windll.kernel32
+        user32.LoadIconW.restype = wintypes.HICON
+        user32.LoadIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
+        kernel32.GetModuleHandleW.restype = wintypes.HMODULE
+        kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+        user32.CreateWindowExW.restype = wintypes.HWND
+        user32.CreateWindowExW.argtypes = [
+            wintypes.DWORD,
+            wintypes.LPCWSTR,
+            wintypes.LPCWSTR,
+            wintypes.DWORD,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.HWND,
+            wintypes.HMENU,
+            wintypes.HINSTANCE,
+            wintypes.LPVOID,
+        ]
+        user32.DestroyWindow.argtypes = [wintypes.HWND]
+        shell32.Shell_NotifyIconW.argtypes = [wintypes.DWORD, ctypes.POINTER(_NOTIFYICONDATAW)]
+        shell32.Shell_NotifyIconW.restype = wintypes.BOOL
+
+        hwnd = user32.CreateWindowExW(
+            0,
+            "STATIC",
+            "MilesNotify",
+            0,
+            0,
+            0,
+            0,
+            0,
+            wintypes.HWND(-3),
+            None,
+            kernel32.GetModuleHandleW(None),
+            None,
+        )
+        if not hwnd:
+            return False
+        icon = user32.LoadIconW(None, ctypes.cast(32516, wintypes.LPCWSTR))
+        data = _NOTIFYICONDATAW()
+        data.cbSize = ctypes.sizeof(_NOTIFYICONDATAW)
+        data.hWnd = hwnd
+        data.uID = 0x4D4C
+        data.uFlags = 0x2 | 0x4 | 0x10  # NIF_ICON | NIF_TIP | NIF_INFO
+        data.hIcon = icon
+        data.szTip = "Miles Updates"
+        data.szInfoTitle = str(title or "Miles Updates")[:63]
+        data.szInfo = str(message or "")[:255]
+        data.dwInfoFlags = 0x1  # NIIF_INFO
+        if not shell32.Shell_NotifyIconW(0, ctypes.byref(data)):  # NIM_ADD
+            user32.DestroyWindow(hwnd)
+            return False
+
+        def cleanup() -> None:
+            try:
+                time.sleep(6.0)
+                shell32.Shell_NotifyIconW(2, ctypes.byref(data))  # NIM_DELETE
+                user32.DestroyWindow(hwnd)
+            except Exception:  # noqa: BLE001
+                pass
+
+        threading.Thread(target=cleanup, daemon=True).start()
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def send_windows_toast(title: str, message: str) -> bool:
+    """Notification Windows native (bulle NotifyIcon, repli toast WinRT)."""
+    if os.name != "nt":
+        return False
+    if _send_windows_balloon(title, message):
+        return True
     ps = (
         "$ErrorActionPreference = 'Stop';"
         "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null;"
