@@ -261,19 +261,19 @@ class ServedPageTest(unittest.TestCase):
         references = re.findall(r'(?:src|href)="(/[^"]+)"', self.html)
         self.assertTrue(references)
         roots = {
-            "/app/": COMPANION_DIR / "dist" / "app",
-            "/assets/": COMPANION_DIR / "assets",
-            "/icons/": COMPANION_DIR / "dist" / "icons",
+            "/app/": [COMPANION_DIR / "dist" / "app"],
+            "/assets/": [COMPANION_DIR / "dist" / "assets", COMPANION_DIR / "assets"],
+            "/icons/": [COMPANION_DIR / "dist" / "icons"],
         }
         for reference in references:
             with self.subTest(reference=reference):
                 if reference == "/manifest.webmanifest":
-                    target = COMPANION_DIR / "dist" / "manifest.webmanifest"
+                    targets = [COMPANION_DIR / "dist" / "manifest.webmanifest"]
                 else:
                     prefix = next((p for p in roots if reference.startswith(p)), None)
                     self.assertIsNotNone(prefix, reference)
-                    target = roots[prefix] / reference[len(prefix):]
-                self.assertTrue(target.is_file(), f"fichier local absent : {target}")
+                    targets = [root / reference[len(prefix):] for root in roots[prefix]]
+                self.assertTrue(any(t.is_file() for t in targets), f"fichier local absent : {targets}")
 
 
 class MilesRelayTest(unittest.TestCase):
