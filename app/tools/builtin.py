@@ -34,6 +34,16 @@ from app.tools.local_actions import (
     workdir_handler,
     write_note_handler,
 )
+from app.tools.miles_hardware import (
+    MAX_HISTORY_LIMIT,
+    actuator_status_handler,
+    hardware_status_handler,
+    list_sensors_handler,
+    read_button_handler,
+    read_distance_handler,
+    read_motion_handler,
+    sensor_history_handler,
+)
 from app.tools.registry import ToolDefinition, ToolParameter, ToolRegistry
 from app.tools.status_tool import status_tool_handler
 
@@ -193,6 +203,93 @@ def build_default_registry() -> ToolRegistry:
         )
     )
 
+    # --- Matériel MILES_API (lecture seule, boucle locale) -----------------
+    hardware_tools = (
+        (
+            "hardware_status",
+            "Consulter l'état du connecteur matériel ESP32 (joignabilité, contrat, erreurs).",
+            hardware_status_handler,
+            (),
+        ),
+        (
+            "list_sensors",
+            "Lister les capteurs physiques disponibles dans MILES_API (identifiant, type, unité).",
+            list_sensors_handler,
+            (),
+        ),
+        (
+            "read_distance",
+            "Consulter la dernière mesure de distance du capteur VL53L3CX (validité et fraîcheur incluses).",
+            read_distance_handler,
+            (),
+        ),
+        (
+            "read_motion",
+            "Consulter la dernière mesure du capteur de mouvement PIR.",
+            read_motion_handler,
+            (),
+        ),
+        (
+            "read_button",
+            "Consulter la dernière mesure du bouton poussoir physique.",
+            read_button_handler,
+            (),
+        ),
+        (
+            "actuator_status",
+            "Consulter les diagnostics des actionneurs (LED, émetteur infrarouge).",
+            actuator_status_handler,
+            (),
+        ),
+    )
+    for tool_id, description, handler, parameters in hardware_tools:
+        registry.register(
+            ToolDefinition(
+                tool_id=tool_id,
+                description=description,
+                handler=handler,
+                parameters=parameters,
+                risk_level="LOW",
+                required_permissions=("lecture_systeme",),
+                timeout_seconds=8,
+                read_only=True,
+            )
+        )
+
+    registry.register(
+        ToolDefinition(
+            tool_id="sensor_history",
+            description=(
+                "Consulter l'historique borné d'un capteur physique MILES_API "
+                "(identifiant obtenu avec list_sensors)."
+            ),
+            handler=sensor_history_handler,
+            parameters=(
+                ToolParameter(
+                    name="sensor_id",
+                    type=str,
+                    required=True,
+                    description="Identifiant du capteur (voir list_sensors).",
+                ),
+                ToolParameter(
+                    name="limit",
+                    type=int,
+                    required=False,
+                    description=(
+                        "Nombre de mesures à retourner "
+                        f"(1 à {MAX_HISTORY_LIMIT}, défaut 20)."
+                    ),
+                    min_value=1,
+                    max_value=MAX_HISTORY_LIMIT,
+                ),
+            ),
+            risk_level="LOW",
+            required_permissions=("lecture_systeme",),
+            timeout_seconds=8,
+            read_only=True,
+        )
+    )
+
     return registry
 
 
@@ -206,6 +303,13 @@ READ_ONLY_TOOLS = (
     "action_workdir",
     "action_list_files",
     "action_read_file",
+    "hardware_status",
+    "list_sensors",
+    "read_distance",
+    "read_motion",
+    "read_button",
+    "actuator_status",
+    "sensor_history",
 )
 
 #: Taille de lecture par défaut (octets).

@@ -698,3 +698,5 @@ Aucun blocage à ce jour.
 - **Suite complete 1.3.0 (2026-12-21)** : **1250 passed, 13 skipped, 0 echec** en 183 s (commit `88fc918`) ; preuve archivee dans `logs/tests/pytest-20261221-133321-88fc918.log`.
 
 - **Bundle OTA 1.3.0 + ISO corrigee (2026-12-21, DEC-067)** : bundle `miles-ab-1.3.0.raucb` 1 022 530 838 o SHA-256 `ac168c2f31dbef5b0ee3ff330b4883a079e687c6f787a714ce3ad136b32df9f8` verifie `rauc info` (signature OK, verity) ; ISO ab10 reconstruite SHA-256 `9bc1b99ddb07297b2b49eba71c5d8d962c00193b04085c0980b51ed0cd8572b0` (correction marqueur `miles-prepare` + timer). Validation QEMU OK (installation 1420 s, 1.3.0, voix/camera/Tailscale prepares). A publier via Miles Updates.
+
+- **Rapport MILES_API v0.2.0 et adaptateur outils (2026-12-21, DEC-068)** : constat box = service `miles-api-m048` inactif et dossiers absents (installation sur une autre machine/slot a clarifier) ; ajout de `app/tools/miles_hardware.py` et 7 outils lecture seule (hardware_status, list_sensors, read_distance, read_motion, read_button, actuator_status, sensor_history), URL locale 127.0.0.1:18471 uniquement. Tests outils 161 passed.
