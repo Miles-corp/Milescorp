@@ -330,7 +330,7 @@ if [[ -f "$DEST/hardware/packages/usb-installer/miles-prepare.sh" ]]; then
         "$DEST/hardware/packages/usb-installer/miles-prepare.timer" \
         /etc/systemd/system/miles-prepare.timer
     systemctl daemon-reload >>"$LOG" 2>&1 || true
-    systemctl enable miles-prepare.timer >>"$LOG" 2>&1 || log "ATTENTION : enable miles-prepare.timer a echoue"
+    systemctl enable --now miles-prepare.timer >>"$LOG" 2>&1 || log "ATTENTION : enable miles-prepare.timer a echoue"
     systemctl start --no-block miles-prepare.service >>"$LOG" 2>&1 || true
     log "Preparation automatique activee (miles-prepare.timer)."
 fi
