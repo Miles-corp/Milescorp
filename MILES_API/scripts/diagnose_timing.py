@@ -13,9 +13,10 @@ import urllib.error
 from datetime import datetime, timezone
 from pathlib import Path
 
-CSV_PATH = Path(r'C:\Users\iopjk\Documents\GitHub\Milescorp\MILES_API\reports\diagnose_timing.csv')
+CSV_PATH = Path(__file__).resolve().parents[1] / "reports" / "campaigns" / "diagnose_timing.csv"
 SERVER_URL = 'http://127.0.0.1:8000'
-ESP32_URL = 'http://192.168.1.90'
+ESP32_HOST = os.getenv("ESP32_HOST", "").strip()
+ESP32_URL = f"http://{ESP32_HOST}" if ESP32_HOST else None
 
 
 def get_api_health():
@@ -44,7 +45,9 @@ def get_esp32_status():
 def main():
     print('DIAGNOSTIC M-036: Mesure de temporisation')
     print('Serveur:', SERVER_URL)
-    print('ESP32:', ESP32_URL)
+    if not ESP32_URL:
+        raise SystemExit("Configurer ESP32_HOST avant le diagnostic physique")
+    CSV_PATH.parent.mkdir(parents=True, exist_ok=True)
     print()
     
     # Setup CSV

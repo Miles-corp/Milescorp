@@ -142,7 +142,7 @@ Application FastAPI
 | **Heure théorique fin** | 08h33 + 24h = 08h33 lendemain |
 | **Mesures réellement enregistrées** | 12 (sur cible 1441 pour 24h à 60s) |
 | **Derniers intervalles observés** | Non mesurés (arrêt prématuré) |
-| **Chemin CSV** | `C:\Users\iopjk\Documents\GitHub\Milescorp\MILES_API\reports\endurance_physical.csv` |
+| **Chemin CSV** | `MILES_API/reports/endurance_physical.csv` |
 | **Progression CSV** | 12 lignes sur 1441 attendues (0.8% de la campagne) |
 | **Échéances manquées** | Non calculable (arrêt prématuré) |
 | **Taux réussite HTTP** | 12/12 (100% sur les 12 mesures effectuées) |
@@ -192,9 +192,9 @@ Application FastAPI
 
 **Commande de vérification** :
 ```bash
-git -C "C:\\Users\\iopjk\\Documents\\GitHub\\Milescorp" rev-parse HEAD
+git rev-parse HEAD
 # → c501e0eae1b8c4a3848a9f6b68cb8062a0b0d52f
-git -C "C:\\Users\\iopjk\\Documents\\GitHub\\Milescorp" rev-parse origin/feature/miles-api-v0.1.0
+git rev-parse origin/feature/miles-api-v0.1.0
 # → c501e0eae1b8c4a3848a9f6b68cb8062a0b0d52f
 # → Match confirmé
 ```

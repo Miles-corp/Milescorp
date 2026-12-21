@@ -1,5 +1,7 @@
 # MILES_API — Interface API centrale du projet MILES
 
+> M048.2-S — Sans `ESP32_HOST`, le client matériel signale son indisponibilité sans envoyer de requête. Configurer cette variable dans le `.env` local ou dans le processus. Le connecteur réel exige aussi `MILES_ESP32_SENSORS_ENABLED=true` et `MILES_ESP32_DEVICE_ID`. Pour les scripts physiques, fournir `ESP32_HOST` dans le processus de diagnostic et `--esp32-url` au lanceur d’endurance. Les adresses de documentation sont fictives.
+
 > Branche de développement v0.2.0 · [Connecteur ESP32 M046](M046_CONNECTOR.md) · [Migration SQLite v3](M046_MIGRATION.md) · [Qualification hors ligne](../MILES_M046_QUALIFICATION_REPORT.md). Le connecteur est désactivé par défaut. La documentation historique ci-dessous concerne la version stable.
 
 Version : **0.1.1**
@@ -74,7 +76,7 @@ Copiez le fichier d'exemple :
 cp .env.example .env
 ```
 
-Puis éditez `.env` avec vos valeurs (notamment `ESP32_HOST` si votre ESP32 a une adresse IP différente).
+Puis éditez `.env` avec vos valeurs (notamment `ESP32_HOST` pour contacter un ESP32).
 
 ## Lancer l'API
 
@@ -133,16 +135,16 @@ curl http://127.0.0.1:8000/api/v1/esp32/status
 Réponse :
 ```json
 {
-  "device_id": "38:3E:51:48:E5:6C",
+  "device_id": "02:00:00:00:00:01",
   "firmware": "MILES_WIFI_TEST 1.2.1",
   "chip": "ESP32-D0WD-V3",
   "chip_cores": 2,
   "chip_revision": 3,
   "wifi_status": "connected",
-  "ip": "192.168.1.90",
-  "gateway": "192.168.1.254",
+  "ip": "192.0.2.10",
+  "gateway": "192.0.2.20",
   "subnet_mask": "255.255.255.0",
-  "mac_address": "38:3E:51:48:E5:6C",
+  "mac_address": "02:00:00:00:00:01",
   "rssi": -45,
   "wifi_channel": 11,
   "uptime_ms": 86400000,
@@ -174,7 +176,7 @@ python -m pytest tests/
 ### Test d'intégration (avec ESP32 physique)
 
 ```bash
-python scripts/test_integration.py --ip 192.168.1.90
+python scripts/test_integration.py
 ```
 
 ## Déploiement Debian 13

@@ -266,7 +266,7 @@ with tempfile.TemporaryDirectory(
     ):
 
         health = get_api_health()
-        esp = get_esp32_status()
+        esp = get_esp32_status("http://127.0.0.1:1")
 
     check("E26 API HTTP success",
           health[0] == 200
@@ -285,7 +285,7 @@ with tempfile.TemporaryDirectory(
     ):
 
         check("E28 Invalid JSON shape",
-              get_esp32_status()[0] == 0)
+              get_esp32_status("http://127.0.0.1:1")[0] == 0)
 
     response.read.return_value = b'invalid json'
 
@@ -295,7 +295,7 @@ with tempfile.TemporaryDirectory(
     ):
 
         check("E29 Invalid JSON syntax",
-              get_esp32_status()[0] == 0)
+              get_esp32_status("http://127.0.0.1:1")[0] == 0)
 
     with patch(
         "urllib.request.urlopen",
@@ -304,7 +304,7 @@ with tempfile.TemporaryDirectory(
 
         check("E30 HTTP timeout handled",
               get_api_health() == (0, None)
-              and get_esp32_status()[0] == 0)
+              and get_esp32_status("http://127.0.0.1:1")[0] == 0)
 
 print("\n=== FINAL ENDURANCE REPORT ===")
 print("TOTAL:", len(results))

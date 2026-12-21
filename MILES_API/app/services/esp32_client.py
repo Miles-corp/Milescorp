@@ -35,10 +35,10 @@ class ESP32Client:
         port: int | None = None,
         timeout_seconds: int | None = None,
     ):
-        self.host = host or settings.ESP32_HOST
+        self.host = (settings.ESP32_HOST if host is None else host).strip()
         self.port = port or settings.ESP32_PORT
         self.timeout = timeout_seconds or settings.ESP32_TIMEOUT_SECONDS
-        self.base_url = f"http://{self.host}:{self.port}"
+        self.base_url = f"http://{self.host}:{self.port}" if self.host else None
         self._client: httpx.AsyncClient | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
@@ -67,6 +67,8 @@ class ESP32Client:
         Returns:
             Tuple (status_code, data_dict, latency_ms, error_message)
         """
+        if self.base_url is None:
+            return None, None, None, "ESP32_HOST non configuré"
         url = f"{self.base_url}{path}"
         start = time.monotonic()
 

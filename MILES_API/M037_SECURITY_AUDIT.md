@@ -22,10 +22,10 @@ MILES_API_HOST: str = "127.0.0.1"
 
 **Fichier**: `app/config.py`, ligne 50-51
 ```python
-ESP32_HOST: str = "192.168.1.90"
+ESP32_HOST: str = ""
 ESP32_PORT: int = 80
 ```
-- **Évaluation**: Adresse IP locale privée (plage 192.168.x.x)
+- **Évaluation**: À renseigner localement (plage 192.168.x.x)
 - **Risque**: Aucun — plage réservée usage privé
 
 ### 1.2 Configuration CORS
@@ -63,7 +63,7 @@ MILES_LOCAL_API_KEY: str | None = None
 
 **Fichier**: `app/config.py` :
 - `MILES_REMOTE_BASE_URL: str = "http://localhost:8000"` — fournisseur IA distant
-- `ESP32_HOST: str = "192.168.1.90"` — adresse ESP32
+- `ESP32_HOST: str = ""` — adresse ESP32
 - Ces URL sont **statiques** (non entrées utilisateur runtime)
 
 **Risque**: Si ces URLs sont modifiées vers des adresses externes malveillantes, les requêtes HTTP pourraient être redirigées.
@@ -234,7 +234,7 @@ import httpx
 | URL | Valeur par défaut | Risque | Atténuation |
 |-----|-----------------|--------|-------------|
 | `MILES_REMOTE_BASE_URL` | `http://localhost:8000` | Faible | Codée en dur, non utilisateur entrée |
-| `ESP32_HOST` | `192.168.1.90` | Faible | Adresse IP locale privée |
+| `ESP32_HOST` | vide | Faible | À renseigner localement |
 | `MILES_API_HOST` | `127.0.0.1` | Faible | Écoute localhost uniquement |
 
 **Conclusion** : Aucun risque démontré d'injection URL ou de redirection vers des serveurs externes malveillants dans la configuration actuelle.

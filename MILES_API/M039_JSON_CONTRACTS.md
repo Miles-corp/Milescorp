@@ -78,7 +78,7 @@ Les valeurs fictives sont explicitement identifiées comme telles.
 {
   "state": {
     "online": true,                                   // Booléen indicateur de disponibilité
-    "ip": "192.168.1.90",                           // Adresse IP locale (fictive)
+    "ip": "192.0.2.10",                           // Adresse IP locale (fictive)
     "rssi": -68,                                    // Force signal en dBm (fictif)
     "uptime_ms": 34560000,                          // Milliseconds de fonctionnement (fictif : 10h)
     "uptime": "10:00:00",                           // Format lisible "hh:mm:ss" (fictif)
@@ -91,7 +91,7 @@ Les valeurs fictives sont explicitement identifiées comme telles.
     "chip_revision": 1,                             // Révision du chip (fictif)
     "wifi_status": "connected",                     // État Wi-Fi (fictif)
     "wifi_channel": 11,                             // Canal Wi-Fi (fictif)
-    "mac_address": "AA:BB:CC:DD:EE:FF",             // Adresse MAC (fictive)
+    "mac_address": "02:00:00:00:00:01",             // Adresse MAC (fictive)
     "last_error": null,                             // Dernier message d'erreur (null = aucun)
     "last_success": "2026-12-08T08:30:10Z",         // Horodatage dernière succès (ISO 8601 fictif)
     "last_attempt": "2026-12-08T08:30:14Z"          // Horodatage dernière tentative (ISO 8601 fictif)
@@ -111,7 +111,7 @@ Les valeurs fictives sont explicitement identifiées comme telles.
     "telemetry": "offline",                         // Statut télémétrie : "online", "offline", "disabled"
     "counter": 0,                                   // Compteur de paquets (défaut 0)
     "wifi_status": "connected",                     // État Wi-Fi (fictif)
-    "ip": "192.168.1.90",                           // IP locale (fictive)
+    "ip": "192.0.2.10",                           // IP locale (fictive)
     "rssi": -68,                                    // Force signal en dBm (fictif)
     "uptime_ms": 34560000,                          // Milliseconds (fictif : 10h)
     "uptime": "10:00:00",                           // Format hh:mm:ss (fictif)
@@ -219,7 +219,7 @@ Les valeurs fictives sont explicitement identifiées comme telles.
 ```json
 {
   "online": true,
-  "ip": "192.168.1.90",
+  "ip": "192.0.2.10",
   "port": 80,
   "latency_ms": 38.5,
   "last_error": null,
@@ -240,10 +240,10 @@ Les valeurs fictives sont explicitement identifiées comme telles.
   "chip_cores": 2,
   "chip_revision": 1,
   "wifi_status": "connected",
-  "ip": "192.168.1.90",
-  "gateway": "192.168.1.1",
+  "ip": "192.0.2.10",
+  "gateway": "192.0.2.1",
   "subnet_mask": "255.255.255.0",
-  "mac_address": "AA:BB:CC:DD:EE:FF",
+  "mac_address": "02:00:00:00:00:01",
   "rssi": -68,
   "wifi_channel": 11,
   "uptime_ms": 34560000,
@@ -293,7 +293,7 @@ Les valeurs fictives sont explicitement identifiées comme telles.
   "telemetry": "offline",
   "counter": 0,
   "wifi_status": "connected",
-  "ip": "192.168.1.90",
+  "ip": "192.0.2.10",
   "rssi": -68,
   "wifi_channel": 11,
   "uptime_ms": 34560000,

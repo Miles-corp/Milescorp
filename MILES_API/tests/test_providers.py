@@ -19,14 +19,14 @@ class TestESP32ClientHealth:
     @pytest.mark.asyncio
     async def test_health_online(self):
         """Une réponse 200 valide doit marquer le fournisseur comme en ligne."""
-        client = ESP32Client(host="192.168.1.90", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.10", port=80, timeout_seconds=3)
 
         mock_response = AsyncMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
             "status": "ok",
             "wifi_status": "connected",
-            "ip": "192.168.1.90",
+            "ip": "192.0.2.10",
             "uptime_ms": 120000,
             "uptime": "00:02:00",
             "firmware": "MILES_WIFI_TEST 1.2.1",
@@ -37,13 +37,13 @@ class TestESP32ClientHealth:
             result = await client.health()
 
         assert result["online"] is True
-        assert result["ip"] == "192.168.1.90"
+        assert result["ip"] == "192.0.2.10"
         assert result["firmware_version"] == "MILES_WIFI_TEST 1.2.1"
 
     @pytest.mark.asyncio
     async def test_health_connection_error(self):
         """Une erreur de connexion doit renvoyer online=False."""
-        client = ESP32Client(host="192.168.1.99", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.20", port=80, timeout_seconds=3)
 
         with patch.object(client, "_get_client", return_value=AsyncMock()) as mock_client:
             mock_client.return_value.get = AsyncMock(side_effect=Exception("Connexion refusée"))
@@ -55,7 +55,7 @@ class TestESP32ClientHealth:
     @pytest.mark.asyncio
     async def test_health_invalid_json(self):
         """Une réponse non-JSON doit être gérée gracieusement."""
-        client = ESP32Client(host="192.168.1.90", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.10", port=80, timeout_seconds=3)
 
         mock_response = AsyncMock()
         mock_response.status_code = 200
@@ -75,21 +75,21 @@ class TestESP32ClientStatus:
     @pytest.mark.asyncio
     async def test_status_online(self):
         """Une réponse 200 valide doit retourner les détails complets."""
-        client = ESP32Client(host="192.168.1.90", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.10", port=80, timeout_seconds=3)
 
         mock_response = AsyncMock()
         mock_response.status_code = 200
         mock_response.json.return_value = {
-            "device_id": "38:3E:51:48:E5:6C",
+            "device_id": "02:00:00:00:00:01",
             "firmware": "MILES_WIFI_TEST 1.2.1",
             "chip": "ESP32-D0WD-V3",
             "chip_cores": 2,
             "chip_revision": 3,
             "wifi_status": "connected",
-            "ip": "192.168.1.90",
-            "gateway": "192.168.1.254",
+            "ip": "192.0.2.10",
+            "gateway": "192.0.2.20",
             "subnet_mask": "255.255.255.0",
-            "mac_address": "38:3E:51:48:E5:6C",
+            "mac_address": "02:00:00:00:00:01",
             "rssi": -69,
             "wifi_channel": 11,
             "uptime_ms": 86400000,
@@ -105,7 +105,7 @@ class TestESP32ClientStatus:
             result = await client.status()
 
         assert result["online"] is True
-        assert result["device_id"] == "38:3E:51:48:E5:6C"
+        assert result["device_id"] == "02:00:00:00:00:01"
         assert result["chip"] == "ESP32-D0WD-V3"
         assert result["chip_cores"] == 2
         assert result["chip_revision"] == 3
@@ -116,14 +116,14 @@ class TestESP32ClientStatus:
     @pytest.mark.asyncio
     async def test_status_offline(self):
         """Une erreur de connexion doit marquer le fournisseur comme hors ligne."""
-        client = ESP32Client(host="192.168.1.99", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.20", port=80, timeout_seconds=3)
 
         with patch.object(client, "_get_client", return_value=AsyncMock()) as mock_client:
             mock_client.return_value.get = AsyncMock(side_effect=Exception("Connexion refusée"))
             result = await client.status()
 
         assert result["online"] is False
-        assert result["ip"] == "192.168.1.99"
+        assert result["ip"] == "192.0.2.20"
         assert result["device_id"] is None
         assert result["rssi"] is None
 
@@ -134,7 +134,7 @@ class TestESP32ClientPing:
     @pytest.mark.asyncio
     async def test_ping_success(self):
         """Une réponse 200 doit indiquer un ping réussi."""
-        client = ESP32Client(host="192.168.1.90", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.10", port=80, timeout_seconds=3)
 
         mock_response = AsyncMock()
         mock_response.status_code = 200
@@ -155,7 +155,7 @@ class TestESP32ClientEcho:
     @pytest.mark.asyncio
     async def test_echo_success(self):
         """Une réponse 200 avec un echo valide doit être vérifiée."""
-        client = ESP32Client(host="192.168.1.90", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.10", port=80, timeout_seconds=3)
 
         mock_response = AsyncMock()
         mock_response.status_code = 200
@@ -175,7 +175,7 @@ class TestESP32ClientEcho:
     @pytest.mark.asyncio
     async def test_echo_invalid_json_body(self):
         """Un corps non-JSON doit être rejeté avec 400."""
-        client = ESP32Client(host="192.168.1.90", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.10", port=80, timeout_seconds=3)
 
         mock_response = AsyncMock()
         mock_response.status_code = 400
@@ -192,7 +192,7 @@ class TestESP32ClientEcho:
     @pytest.mark.asyncio
     async def test_echo_connection_error(self):
         """Une erreur de connexion doit renvoyer success=False."""
-        client = ESP32Client(host="192.168.1.99", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.20", port=80, timeout_seconds=3)
 
         with patch.object(client, "_get_client", return_value=AsyncMock()) as mock_client:
             mock_client.return_value.post = AsyncMock(side_effect=Exception("Connexion refusée"))
@@ -209,7 +209,7 @@ class TestESP32ClientTelemetry:
     @pytest.mark.asyncio
     async def test_telemetry_endpoint(self):
         """Une réponse 200 doit indiquer une télémétrie valide."""
-        client = ESP32Client(host="192.168.1.90", port=80, timeout_seconds=3)
+        client = ESP32Client(host="192.0.2.10", port=80, timeout_seconds=3)
 
         mock_response = AsyncMock()
         mock_response.status_code = 200
@@ -217,7 +217,7 @@ class TestESP32ClientTelemetry:
             "telemetry": "wifi_diag",
             "counter": 3,
             "wifi_status": "connected",
-            "ip": "192.168.1.90",
+            "ip": "192.0.2.10",
             "rssi": -69,
             "wifi_channel": 11,
             "uptime_ms": 86400000,

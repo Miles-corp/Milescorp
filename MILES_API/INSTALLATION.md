@@ -62,16 +62,18 @@ Documentation : http://127.0.0.1:8000/docs
 A effectuer uniquement apres validation de la connexion
 entre l'API et l'ESP32.
 
+Définir ESP32_HOST dans le shell avant les commandes Bash suivantes. Le fichier .env de l’API ne configure pas le shell.
+
 Prequalification :
 
 ```bash
-python scripts/test_endurance_physical.py --duration 1200 --interval 60
+python scripts/test_endurance_physical.py --esp32-url "http://${ESP32_HOST:?ESP32_HOST requis}" --duration 1200 --interval 60
 ```
 
 Qualification :
 
 ```bash
-python scripts/test_endurance_physical.py --duration 86400 --interval 60
+python scripts/test_endurance_physical.py --esp32-url "http://${ESP32_HOST:?ESP32_HOST requis}" --duration 86400 --interval 60
 ```
 
 Resultats dans reports/campaigns/.

@@ -126,7 +126,7 @@ MILES_API_PORT=8000
 MILES_ENV=development
 
 # Configuration ESP32
-ESP32_HOST=192.168.1.90
+ESP32_HOST=
 ESP32_PORT=80
 ESP32_TIMEOUT_SECONDS=3
 ESP32_POLL_INTERVAL_SECONDS=5
@@ -321,14 +321,14 @@ sudo systemctl restart miles-api
 ### 4.1 Topologie de communication
 
 ```
-PC MILES (Debian)  192.168.1.x
+PC MILES (Debian)  192.0.2.20
        │
        │ HTTP GET/POST
        │
 ├── MILES_API (127.0.0.1:8000) ──┐
 │                                  │ ESP32 HTTP
 │                                  ▼
-│                            192.168.1.90
+│                            192.0.2.10
 │                            (capteurs/firmware)
 │
 └── Futur module IA (optionnel)
@@ -340,7 +340,7 @@ PC MILES (Debian)  192.168.1.x
 |-----------|---------|------|-----------|
 | MILES_API (API) | 127.0.0.1 | 8000 | HTTP/HTTPS |
 | MILES_API (ESP32 status) | 127.0.0.1 | 8000 | HTTP |
-| ESP32 physique | 192.168.1.90 | 80 | HTTP |
+| ESP32 physique | 192.0.2.10 | 80 | HTTP |
 | Futur module IA | À définir | À définir | HTTP/HTTPS |
 
 ### 4.3 Changement d'adresse IP ESP32
@@ -351,10 +351,10 @@ PC MILES (Debian)  192.168.1.x
 1. Modifier la variable `ESP32_HOST` dans le fichier `.env`
    ```bash
    # Ancienne adresse
-   ESP32_HOST=192.168.1.90
+   ESP32_HOST=
    
    # Nouvelle adresse
-   sed -i 's/ESP32_HOST=192.168.1.90/ESP32_HOST=192.168.1.42/' /opt/miles-api/configs/.env
+   # Renseigner ESP32_HOST dans le fichier privé avant utilisation.
    # ou éditer le fichier directement
    
    # Recharger la configuration
@@ -535,7 +535,7 @@ cat > .env << 'EOF'
 MILES_API_HOST=127.0.0.1
 MILES_API_PORT=8000
 MILES_ENV=development
-ESP32_HOST=192.168.1.90
+ESP32_HOST=
 ESP32_PORT=80
 MILES_REMOTE_BASE_URL=http://localhost:8000
 MILES_LOCAL_BASE_URL=http://localhost:11434
@@ -577,7 +577,7 @@ curl -s http://127.0.0.1:8000/api/v1/esp32/ping
 
 ```bash
 # Vérifier que l'ESP32 est joignable
-curl -s http://192.168.1.90/api/status
+curl -s http://${ESP32_HOST}/api/status
 
 # Vérifier le RSSI
 # Vérifier l'uptime
@@ -662,7 +662,7 @@ ps aux | grep uvicorn
 ```bash
 # Lancer le script endurance (après avoir vérifié les corrections)
 source venv/bin/activate
-python scripts/test_endurance_physical.py
+python scripts/test_endurance_physical.py --esp32-url "http://${ESP32_HOST:?ESP32_HOST requis}"
 
 # Surveiller la progression
 watch -n 60 'head -5 reports/campaigns/$(ls -t reports/campaigns/ | head -1)/endurance_physical.csv'

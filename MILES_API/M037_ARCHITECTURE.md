@@ -47,7 +47,7 @@ graph TD
     %% External Systems
     subgraph Ext [External Systems]
         direction TB
-        ESP[ESP32 Physical Device 192.168.1.90]
+        ESP[ESP32 Physical Device ESP32_HOST]
         PC[Windows PC / Hardware]
         DB_FILE[SQLite Database ./data/miles.db]
         LOG_FILE[Log Files ./logs/]
@@ -109,11 +109,11 @@ graph TD
 
 **Configuration** :
 - Toutes les variables via `pydantic_settings.BaseSettings` à partir de `.env`
-- Par défauts pour développement local (localhost:8000, 192.168.1.90)
+- Par défauts pour développement local (localhost:8000, ESP32_HOST vide)
 - Système de timeout configurables
 
 **Système Externe** :
-- ESP32 physique joignable à 192.168.1.90
+- ESP32 physique joignable à ESP32_HOST
 - Base de données SQLite persistante
 - Fichiers de journalisation
 

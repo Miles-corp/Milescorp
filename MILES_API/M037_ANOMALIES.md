@@ -141,7 +141,7 @@ reports/validation_*.csv
 
 **Preuve** : Fichier `endurance_run.txt` contenait la trace :
 ```
-File "C:\Users\iopjk\Documents\GitHub\Milescorp\MILES_API\scripts\test_endurance_physical.py", line 100, in main
+File "MILES_API/scripts/test_endurance_physical.py", line 100, in main
     f.flush()
 ValueError: I/O operation on closed file.
 ```

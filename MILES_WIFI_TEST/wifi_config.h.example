@@ -1,0 +1,8 @@
+// Copier localement en wifi_config.h et compléter les deux champs hors Git.
+#ifndef WIFI_CONFIG_H
+#define WIFI_CONFIG_H
+
+#define WIFI_SSID ""
+#define WIFI_PASSWORD ""
+
+#endif

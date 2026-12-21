@@ -17,7 +17,7 @@ Démontrer la compatibilité complète du matériel ESP32 MILES_WIFI_TEST v1.2.1
 #### 1.2.1 Scénario 1 : Collecte de données normale
 
 1. Connecter l'ESP32 au réseau Wi-Fi local
-2. Vérifier que l'ESP32 répond sur `http://192.168.1.90:80` (valeurs par défaut)
+2. Vérifier que l'ESP32 répond sur `http://${ESP32_HOST}:80` (adresse à configurer localement)
 3. Effectuer des mesures de température/humidité via l'interface du firmware
 4. Vérifier que les mesures sont enregistrées via `POST /api/v1/sensors`
 5. Consulter les mesures via `GET /api/v1/sensors/{id}/last`
@@ -55,14 +55,14 @@ Démontrer la compatibilité complète du matériel ESP32 MILES_WIFI_TEST v1.2.1
 | Équipement | Spécifications | Note |
 |------------|---------------|------|
 | ESP32 MILES_WIFI_TEST v1.2.1 | Firmware installé, Wi-Fi fonctionnel | Déjà disponible, non modifié |
-| réseau Wi-Fi local | Accessible, avec routeur ou point d'accès | Configuration 192.168.1.90:80 par défaut |
+| réseau Wi-Fi local | Accessible, avec routeur ou point d'accès | Hôte configuré via ESP32_HOST |
 | PC hôte | Exécutant MILES_API v0.2.0 | Doit faire tourner l'API et le client |
 | Cable USB (optionnel) | Pour le débogage série du firmware | Non requis pour les tests HTTP |
 
 ### 2.2 Configuration réseau
 
-- **ESP32 Host** : `192.168.1.90` (paramètre par défaut dans `config.py`)
-- **ESP32 Port** : `80` (paramètre par défaut dans `config.py`)
+- **ESP32 Host** : `ESP32_HOST` (à définir localement)
+- **ESP32 Port** : `80` (à définir localement)
 - **ESP32 Timeout** : `3` secondes
 - **ESP32 Poll Interval** : `5` secondes
 

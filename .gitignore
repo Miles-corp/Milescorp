@@ -81,3 +81,26 @@ data/box-*.svg
 /MILES_API/.coverage.*
 /MILES_API/htmlcov/
 /MILES_API/.pytest_cache/
+
+# M048.2-S — private configuration, credentials and runtime data
+wifi_config.h
+wifi_config.h.*
+!wifi_config.h.example
+secrets.h
+.env.*
+!.env.example
+*.local.env
+*.key
+*.p12
+*.pfx
+id_rsa
+id_ed25519
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+/MILES_API/data/*.db.*
+/MILES_API/data/*.sql
+/MILES_WIFI_TEST/wifi_test_results*.csv

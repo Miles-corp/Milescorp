@@ -55,8 +55,8 @@ Python 3.14.7
 1. **Chemins non portables** : Le code utilise des chemins relatifs ou absolus Windows dans `app/config.py` :
    - `MILES_DATABASE_PATH: str = "./data/miles.db"` — chemin relatif, fonctionnera si le répertoire de travail est correct.
    - `MILES_LOG_PATH: str = "./logs/miles.log"` — même remarque.
-   - `CSV_PATH` dans les scripts : `r'C:\Users\iopjk\Documents\GitHub\Milescorp\MILES_API\reports\endurance_physical.csv'` — chemin Windows absolu.
-   - `CSV_PATH` dans `diagnose_timing.py` : `r'C:\Users\iopjk\Documents\GitHub\Milescorp\MILES_API\reports\diagnose_timing.csv'` — chemin Windows absolu.
+   - `CSV_PATH` dans les scripts : `r'MILES_API/reports/endurance_physical.csv'` — chemin historique abrégé.
+   - `CSV_PATH` dans `diagnose_timing.py` : `r'MILES_API/reports/diagnose_timing.csv'` — chemin historique abrégé.
 
 2. **Variables d'environnement** :
    - `app/config.py` lit via `pydantic_settings` à partir de `.env` : `MILES_API_HOST`, `MILES_API_PORT`, `ESP32_HOST`, etc.
@@ -80,7 +80,7 @@ Python 3.14.7
 6. **Configuration réseau** :
    - `MILES_API_HOST: str = "127.0.0.1"` — écoute sur localhost, compatible partout.
    - `MILES_API_PORT: int = 8000` — port standard, compatible partout.
-   - `ESP32_HOST: str = "192.168.1.90"` — adresse IP locale, fonctionnera tant que l'ESP32 est sur le même réseau local.
+   - `ESP32_HOST: str = ""` — adresse à configurer localement.
 
 7. **Architecture processeur** :
    - Le PC actuel est x86_64 (Windows 10/11).
@@ -149,7 +149,7 @@ Python 3.14.7
 **Sous Windows actuel** :
 - `MILES_API_HOST: "127.0.0.1"` — écoute locale uniquement.
 - `MILES_API_PORT: 8000`.
-- `ESP32_HOST: "192.168.1.90"` — réseau local Wi-Fi.
+- `ESP32_HOST: ""` — réseau local Wi-Fi.
 - CORS configuré sur `http://127.0.0.1:8000,http://localhost:8000`.
 
 **Sous Debian/Linux** :
@@ -170,7 +170,7 @@ Python 3.14.7
 - `MILES_REMOTE_BASE_URL` — "http://localhost:8000"
 - `MILES_API_HOST` — "127.0.0.1"
 - `MILES_API_PORT` — 8000
-- `ESP32_HOST` — "192.168.1.90"
+- `ESP32_HOST` — ""
 - `ESP32_PORT` — 80
 - `ESP32_TIMEOUT_SECONDS` — 3
 - `ESP32_POLL_INTERVAL_SECONDS` — 5
@@ -232,7 +232,7 @@ Python 3.14.7
 | Variables d'environnement | Compatibles | Même structure `.env` sous Linux |
 | SQLite | Compatible | Standard Python, fonctionnement identique |
 | Journalisation | Compatible | Python standard, pas de Windows Event Log |
-| Réseau | Compatible | `127.0.0.1:8000`, `192.168.1.90` identiques |
+| Réseau | Compatible | `127.0.0.1:8000`, `ESP32_HOST` identiques |
 | Signaux d'arrêt | Compatibles | SIGINT/SIGTERM gérés par Python |
 | Dépendances natives | Aucune | Aucun DLL/C++ requis |
 | Architecture processeur | x86_64 | Debian 13 supporte x86_64 nativement |

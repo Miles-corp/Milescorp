@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     MILES_ENV: str = "development"
 
     # --- Configuration ESP32 (firmware MILES_WIFI_TEST) ---
-    ESP32_HOST: str = "192.168.1.90"
+    ESP32_HOST: str = ""
     ESP32_PORT: int = 80
     ESP32_TIMEOUT_SECONDS: int = 3
     ESP32_POLL_INTERVAL_SECONDS: int = 5
@@ -64,7 +64,7 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def check_connector(self):
         if self.MILES_ESP32_SENSORS_ENABLED:
-            if "ESP32_HOST" not in self.model_fields_set:
+            if "ESP32_HOST" not in self.model_fields_set or not self.ESP32_HOST.strip():
                 raise ValueError("Configure ESP32_HOST explicitly")
             ip = IPv4Address(self.ESP32_HOST)
             if not any(ip in IPv4Network(net) for net in (

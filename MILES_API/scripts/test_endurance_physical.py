@@ -20,7 +20,6 @@ DURATION = 86400
 INTERVAL = 60
 
 SERVER_URL = "http://127.0.0.1:8000"
-ESP32_URL = "http://192.168.1.90"
 
 HEADER = [
     "timestamp_utc",
@@ -68,7 +67,7 @@ def get_api_health(base_url=SERVER_URL):
         return 0, None
 
 
-def get_esp32_status(base_url=ESP32_URL):
+def get_esp32_status(base_url):
 
     try:
         with urllib.request.urlopen(
@@ -285,7 +284,7 @@ def main():
 
     parser.add_argument(
         "--esp32-url",
-        default=ESP32_URL
+        required=True
     )
 
     parser.add_argument(
@@ -301,6 +300,9 @@ def main():
     )
 
     args = parser.parse_args()
+
+    if not args.esp32_url.strip():
+        parser.error("Missing ESP32 URL")
 
     if args.duration < 0 or args.interval <= 0:
         parser.error("Invalid duration or interval")

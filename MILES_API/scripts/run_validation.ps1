@@ -4,7 +4,7 @@
 # Description : Exécute tous les tests de validation et génère des rapports
 
 # Configuration
-$API_PATH = "C:\Users\iopjk\Documents\GitHub\Milescorp\MILES_API"
+$API_PATH = Split-Path -Parent $PSScriptRoot
 $REPORTS_PATH = Join-Path $API_PATH "reports"
 $SCRIPTS_PATH = Join-Path $API_PATH "scripts"
 
