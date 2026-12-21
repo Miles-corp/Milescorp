@@ -38,3 +38,7 @@ Les autres correspondances comprennent des noms de paramètres, des états d’a
 | run_validation.ps1 | Analyse syntaxique réussie sans exécuter la campagne |
 
 Les tests ont utilisé une configuration locale de travail isolée. Aucun test de persistance ajouté, aucun accès au banc Debian et aucune campagne complète de 475 contrôles. Les résultats M048 antérieurs demeurent ceux du code testé à l’époque.
+
+## Confirmation de révocation
+
+Le 21 décembre 2026, après la publication du correctif 280db91, le propriétaire a confirmé la révocation de l’ancien mot de passe Wi-Fi. Déclaration de l’opérateur, sans accès au routeur ni essai de connexion. Les copies historiques et les branches non corrigées restent à traiter.

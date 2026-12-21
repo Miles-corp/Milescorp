@@ -2,7 +2,7 @@
 
 21 décembre 2026 · Codex · **PARTIAL** · [Preuves et inventaire](MILES_M048_2_S_EVIDENCE.md) · [Coordination](docs/coordination/M048-2-S.md)
 
-La correction vise uniquement la branche Miles-API de Miles-corp/Milescorp, à partir de `aa11ccba161188a4aac58632a3341cc2486caf81`. Le retrait des fichiers du dernier arbre laisse les versions précédentes accessibles dans les anciens commits, y compris via le parent du correctif. Le secret Wi-Fi doit être considéré comme exposé. La rotation n’est pas confirmée.
+La correction vise uniquement la branche Miles-API de Miles-corp/Milescorp, à partir de `aa11ccba161188a4aac58632a3341cc2486caf81`. Le retrait des fichiers du dernier arbre laisse les versions précédentes accessibles dans les anciens commits, y compris via le parent du correctif. Le secret Wi-Fi doit être considéré comme exposé. Le propriétaire a confirmé la révocation de l’ancien mot de passe Wi-Fi le 21 décembre 2026. Aucune vérification sur le routeur.
 
 ## Arbre corrigé
 
@@ -28,10 +28,10 @@ Les modifications ont été préparées dans une copie séparée. Les originaux 
 
 ## Décisions restant aux responsables
 
-- Propriétaire du réseau · remplacer le mot de passe Wi-Fi exposé et confirmer uniquement la rotation. Planifier la remise en service des équipements autorisés avec leur configuration privée. Aucune opération sur le routeur ou le firmware dans M048.2-S.
+- Propriétaire du réseau · révocation confirmée. Planifier la remise en service des équipements autorisés avec leur configuration privée. Aucune opération sur le routeur ou le firmware dans M048.2-S.
 - Responsables des deux dépôts · traiter les autres branches selon l’inventaire, restreindre les copies exposées et évaluer séparément l’historique, les clones, forks, caches, artefacts et sauvegardes. Aucune réécriture ni suppression de référence effectuée.
 - Responsable des données · évaluer sous accès restreint la sensibilité de la base historique, les accès antérieurs et la nécessité de révoquer d’autres identifiants. La présence d’une base ne démontre ni sa consultation par des tiers ni sa nature exacte.
 
 ## Passage à M048.2-A
 
-Repartir du SHA de correction vérifié sur l’organisation, avec arbre propre et configuration privée hors Git. Avant tout essai réel, obtenir confirmation de la rotation et vérifier l’identité du banc après remise en service autorisée. Isoler les données de test. Garder les 475 contrôles complets et les nouveaux essais de persistance pour M048.2-A. Aucun lancement de cette mission ici.
+Repartir du SHA de correction vérifié sur l’organisation, avec arbre propre et configuration privée hors Git. Avant tout essai réel, tenir compte de la révocation confirmée et vérifier l’identité du banc après remise en service autorisée. Isoler les données de test. Garder les 475 contrôles complets et les nouveaux essais de persistance pour M048.2-A. Aucun lancement de cette mission ici.
