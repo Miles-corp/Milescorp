@@ -72,8 +72,8 @@ async def run():
             response = await client.get('/api/v1/health')
             assert response.status_code == 200 and response.json()['version']=='0.2.0'
         conn = db._get_connection()
-        assert conn.execute('PRAGMA user_version').fetchone() == (3,)
-        assert conn.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+        assert conn.execute('PRAGMA user_version').fetchone()[0] == 3
+        assert conn.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
         assert [x[0] for x in conn.execute("SELECT message FROM system_events WHERE event_type='slot' ORDER BY id")] == list(sys.argv[1])
         db.log_event('slot', sys.argv[2])
         for ext in ('','-wal','-shm'):
