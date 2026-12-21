@@ -878,3 +878,12 @@ tion et les règles de collaboration.
 - **Assainissement cote main** : les references reseau personnalisees (IP LAN/Tailscale, email/tailnet, domaine ngrok, IP privee d'exemple) ont ete remplacees par des marqueurs neutres dans `DECISIONS.md`, `MESSAGES.md`, `STATUS.md`, `TASKS.md`. Des references privees subsistent hors coordination (docs, guide, tests, outils) : audit separe a prevoir, sans modification de code maintenant.
 - **Suite** : M048.2-A en cours cote coéquipier (paquet `app/`, `wheels/`, `requirements.lock` avec hashes, modele d'unite, `private.env.example`, `SHA256SUMS`, `MANIFEST.json`, `README.md`). Aucune integration ISO, reinstallation, bascule A/B ou publication avant validation des livrables M048.2-S et M048.2-A.
 
+## DEC-073 - Plan securite Porte unique + trois cockpits et socle prototype
+
+- **Date** : 2026-12-21
+- **Decide par** : Agent A, a la demande de l'utilisateur (plan structure pour la reprise securite, en attendant M048.2-A).
+- **Plan directeur** : `docs/specs/SECURITY_COCKPITS_V1.md` — une seule porte publique (SAS) difficile a franchir, sans secret et sans sortie reseau nouvelle ; trois cockpits en arriere : C1 identification/anti-bot (T1), C2 controle admin + secret aleatoire (T2), C3 politique deny-by-default + circulation des donnees (CAP) ; flux strictement progressif sans retour ni saut d'etape ; services internes en boucle locale/Unix uniquement ; comptes statiques dedies dans la plage 900-979 (candidats 951-954, reservation ulterieure apres verification) ; secrets et audit sur `/var/lib/miles-data/system/miles-security/` ; aucune integration ISO/box/firmware/site sans accord explicite.
+- **Socle prototype** : `app/security/cockpits.py` (stdlib uniquement, non deploye, non branche) : secret admin aleatoire >= 256 bits + scrypt, pare-feu anti-bot (rate-limit + preuve de travail a usage unique), tickets signes par etage T1/T2/CAP avec audience/etape/expiration/anti-rejeu, politique C3 deny-by-default, porte sans cle, chaine d'audit infalsifiable. Tests `tests/test_security_cockpits.py` : **14 passed** (aucun secret reel).
+- **Phases** : S0 plan + socle (fait) ; S1 POC isole en VM/QEMU ; S2 integration systemd/sysusers/nftables/ISO/bundle apres M048.2-B/C ; S3 qualification securite + A/B ; S4 deploiement box + site. Suite bundle/ISO/site detaillee dans le plan.
+- **Restrictions** : aucune modification box/ISO/bundle/firmware/site maintenant ; attente du paquet M048.2-A du coéquipier ; l'execution de S1-S4 attend le feu vert de l'utilisateur.
+

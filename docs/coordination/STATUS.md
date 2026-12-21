@@ -708,3 +708,5 @@ Aucun blocage à ce jour.
 - **Convention UID/GID definitive + M048.2-S (2026-12-21, DEC-071 / M-040)** : plage statique MILES 900-979, `miles-api` 950:950 via `sysusers.d`, verification collision avant build ; `docs/installation/UID_GID_RESERVATIONS.md` cree ; TASK-DEV-109 (M048.2-S) ajoutee avant TASK-DEV-105 (M048.2-A) ; aucune integration ISO tant que S et A ne sont pas terminees.
 
 - **M048.2-S recue (2026-12-21, DEC-072 / M-041)** : verdict PARTIAL, SHA `f515b2bf...`, mot de passe Wi-Fi revoque, fichiers confidentiels retires de l'arbre, 77 controles OK, audit 28 branches / 2 266 objets ; references reseau privees neutralisees dans les 4 docs de coordination ; M048.2-A en cours cote coéquipier ; aucune integration ISO/PC/firmware.
+
+- **Plan securite Porte + trois cockpits (2026-12-21, DEC-073)** : `docs/specs/SECURITY_COCKPITS_V1.md` + socle prototype `app/security/cockpits.py` et 14 tests `tests/test_security_cockpits.py` (non deploye) ; TASK-DEV-110 ; attente M048.2-A ; aucune modification box/ISO/firmware/site.
