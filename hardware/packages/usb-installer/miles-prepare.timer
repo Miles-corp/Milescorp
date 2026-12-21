@@ -1,0 +1,11 @@
+[Unit]
+Description=MILES - reessai de la preparation automatique
+After=network-online.target
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Unit=miles-prepare.service
+
+[Install]
+WantedBy=timers.target

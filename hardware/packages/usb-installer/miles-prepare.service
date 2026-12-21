@@ -1,0 +1,17 @@
+[Unit]
+Description=MILES - preparation automatique (voix, camera, Tailscale)
+After=network-online.target tailscaled.service miles-companion.service
+Wants=network-online.target
+RequiresMountsFor=/var/lib/miles-data
+ConditionPathExists=/opt/Milescorp
+ConditionPathExists=!/var/lib/miles-data/system/miles-prepare-1.3.0.done
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/miles-prepare
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target

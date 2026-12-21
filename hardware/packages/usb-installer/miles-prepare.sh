@@ -1,0 +1,131 @@
+#!/bin/bash
+# MILES - preparation automatique de la box (oneshot root, idempotent).
+# Prepare voix hors ligne, moteur camera, Tailscale (operateur + serve) et
+# verifie les services. Reessaye via miles-prepare.timer tant que le marqueur
+# de la version courante n'existe pas (reseau tardif au premier boot).
+set -uo pipefail
+
+LOG=/var/log/miles-prepare.log
+DATA=/var/lib/miles-data/miles
+VOICE="$DATA/voice"
+CAMERA="$DATA/camera"
+VERSION="$(cat /etc/miles-system-version 2>/dev/null || echo inconnue)"
+MARK="/var/lib/miles-data/system/miles-prepare-$VERSION.done"
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
+
+if [[ -f "$MARK" ]]; then
+    exit 0
+fi
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+    log "ERREUR : miles-prepare doit etre execute en root"
+    exit 1
+fi
+
+log "=== MILES prepare $VERSION — debut ==="
+install -d -o miles -g miles -m 0750 "$DATA" "$VOICE" "$CAMERA" "$DATA/data"
+FAILED=0
+
+has_network() {
+    curl -fsS --max-time 10 -o /dev/null https://pypi.org/simple/ 2>/dev/null || \
+    curl -fsS --max-time 10 -o /dev/null https://github.com 2>/dev/null
+}
+
+# 1. Moteur camera (OpenCV + ffmpeg embarque) dans le venv persistant miles.
+if [[ ! -x "$CAMERA/venv/bin/python" ]]; then
+    if has_network; then
+        log "Installation du moteur camera (opencv-python-headless, imageio-ffmpeg)..."
+        if runuser -u miles -- /usr/bin/python3 -m venv "$CAMERA/venv" >>"$LOG" 2>&1 \
+           && runuser -u miles -- "$CAMERA/venv/bin/pip" install --quiet --disable-pip-version-check --no-cache-dir \
+                opencv-python-headless imageio-ffmpeg >>"$LOG" 2>&1; then
+            log "Moteur camera installe."
+        else
+            log "ATTENTION : installation du moteur camera en echec (nouvel essai au prochain timer)."
+            FAILED=1
+        fi
+    else
+        log "ATTENTION : reseau indisponible pour le moteur camera."
+        FAILED=1
+    fi
+else
+    log "Moteur camera deja present."
+fi
+
+# 2. Voix hors ligne (Vosk + Piper) via le script utilisateur miles.
+if [[ ! -d "$VOICE/models/vosk-fr/conf" || ! -f "$VOICE/models/piper/fr_FR-siwis-medium.onnx" ]]; then
+    if [[ -f /opt/Milescorp/scripts/box_voice_offline_setup.sh ]] && has_network; then
+        log "Installation de la voix hors ligne (Vosk + Piper)..."
+        if runuser -u miles -- bash /opt/Milescorp/scripts/box_voice_offline_setup.sh >>"$LOG" 2>&1; then
+            log "Voix hors ligne installee."
+        else
+            log "ATTENTION : installation de la voix en echec (nouvel essai au prochain timer)."
+            FAILED=1
+        fi
+    else
+        log "ATTENTION : reseau ou script voix indisponible."
+        FAILED=1
+    fi
+else
+    log "Voix hors ligne deja presente."
+fi
+
+# 3. Tailscale : installation du paquet si absent, operateur miles et serve prive.
+if ! command -v tailscale >/dev/null 2>&1; then
+    if has_network && [[ -r /etc/os-release ]]; then
+        # shellcheck disable=SC1091
+        . /etc/os-release
+        CODENAME="${VERSION_CODENAME:-trixie}"
+        case "$CODENAME" in
+            bookworm|trixie)
+                log "Installation de Tailscale (depot officiel Debian $CODENAME)..."
+                install -d -m 0755 /usr/share/keyrings
+                curl -fsSL "https://pkgs.tailscale.com/stable/debian/${CODENAME}.noarmor.gpg" \
+                    -o /usr/share/keyrings/tailscale-archive-keyring.gpg >>"$LOG" 2>&1 || true
+                curl -fsSL "https://pkgs.tailscale.com/stable/debian/${CODENAME}.tailscale-keyring.list" \
+                    -o /etc/apt/sources.list.d/tailscale.list >>"$LOG" 2>&1 || true
+                chmod 0644 /usr/share/keyrings/tailscale-archive-keyring.gpg /etc/apt/sources.list.d/tailscale.list 2>/dev/null || true
+                apt-get update >>"$LOG" 2>&1 || true
+                DEBIAN_FRONTEND=noninteractive apt-get install -y tailscale >>"$LOG" 2>&1 || log "ATTENTION : installation tailscale en echec"
+                ;;
+            *)
+                log "Distribution $CODENAME non prise en charge pour Tailscale."
+                ;;
+        esac
+    else
+        log "Reseau indisponible : Tailscale non installe."
+    fi
+fi
+if command -v tailscale >/dev/null 2>&1; then
+    systemctl enable --now tailscaled >>"$LOG" 2>&1 || true
+    tailscale set --operator=miles >>"$LOG" 2>&1 || log "Note : tailscale set --operator a echoue (tailscaled pas pret ?)"
+    if tailscale status >/dev/null 2>&1; then
+        if tailscale serve --bg 8787 >>"$LOG" 2>&1; then
+            log "Tailscale serve 8787 actif (HTTPS prive tailnet)."
+        else
+            log "Note : tailscale serve non configure (Serve/HTTPS a activer dans la console Tailscale)."
+        fi
+    else
+        log "Tailscale installe mais non connecte : lancer 'sudo tailscale up --hostname miles-box' puis autoriser."
+    fi
+fi
+
+# 4. Redemarrage Companion si les moteurs viennent d'etre installes.
+if [[ "$FAILED" -eq 0 ]]; then
+    systemctl restart miles-companion.service >>"$LOG" 2>&1 || log "ATTENTION : redemarrage companion en echec"
+    sleep 2
+    if curl -fsS --max-time 8 http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+        log "Companion /healthz OK"
+    else
+        log "ATTENTION : Companion /healthz indisponible"
+        FAILED=1
+    fi
+fi
+
+if [[ "$FAILED" -eq 0 ]]; then
+    date -Is > "$MARK"
+    chmod 0644 "$MARK"
+    log "=== MILES prepare $VERSION — termine (OK) ==="
+    exit 0
+fi
+log "=== MILES prepare $VERSION — incomplet, nouvel essai via miles-prepare.timer ==="
+exit 1

@@ -804,3 +804,14 @@ tion et les règles de collaboration.
   5. **Site Companion** (`miles-companion-site` commit `6ec341a`) : page `Forfaits & IA` (choix forfait, jauge quota, admin cles/plans/attribution) et page `Camera` (etat, direct, reglages admin, clips telechargeables), 18 tests site OK.
 - **Consequences / limites** : test camera reel sur la box a faire (worker non demarre par defaut) ; les cles API doivent etre ajoutees par l'admin sur la box pour que les forfaits fonctionnent ; l'utilisateur doit choisir un forfait avant de converser.
 
+## DEC-066 - Version 1.3.0, ISO ab10 et preparation automatique de la box
+
+- **Date** : 2026-12-21
+- **Decide par** : Agent A, a la demande utilisateur.
+- **Decisions** :
+  1. **Version systeme 1.3.0** (`miles-system-version`, `app/version.py`) : integre voix hors ligne, camera (OpenCV/ffmpeg), forfaits IA/cles chiffrees/identite MILES, rollback A/B, GRUB dynamique, notifications, Tailscale.
+  2. **Preparation automatique** : `miles-prepare.sh` + `miles-prepare.service` + `miles-prepare.timer` (oneshot root idempotent, reessai toutes les 15 min tant que le marqueur de version est absent) : cree les dossiers persistants, installe le moteur camera (opencv-python-headless + imageio-ffmpeg) et la voix hors ligne (Vosk/Piper) si absents, installe Tailscale si possible, configure `tailscale set --operator=miles` + `tailscale serve --bg 8787` si connecte, verifie le Companion. Active par `miles-provision.sh` au premier boot.
+  3. **Correctif de preparation** : `scripts/box_prepare_next_version.sh` (miles ou root) : verifie/installe voix + camera, redemarre les services via le controleur en mode miles, applique Tailscale operateur/serve en root ; copie dans `/opt/Milescorp/scripts` sur la box.
+  4. **ISO ab10 1.3.0** construite sous WSL (`build-local.sh`, `MILES_ISO_DATE=20261221-ab10`).
+- **Consequences / limites** : installation QEMU et bundle OTA 1.3.0 a produire ensuite ; la box etait momentanement injoignable via Tailscale au lancement du build (client PC en cours de demarrage).
+

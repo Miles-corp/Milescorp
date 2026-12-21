@@ -317,6 +317,24 @@ systemctl enable miles-update-helper.service >>"$LOG" 2>&1 || log "ATTENTION : e
 systemctl restart miles-update-helper.service >>"$LOG" 2>&1 || log "ATTENTION : update-helper ne demarre pas (voir journalctl -u miles-update-helper)"
 systemctl enable miles-update-check.timer >>"$LOG" 2>&1 || log "ATTENTION : enable update-timer a echoue"
 systemctl start miles-update-check.timer >>"$LOG" 2>&1 || true
+
+# 6 ter quater. Preparation automatique (voix hors ligne, camera, Tailscale).
+if [[ -f "$DEST/hardware/packages/usb-installer/miles-prepare.sh" ]]; then
+    install -m 0755 -o root -g root \
+        "$DEST/hardware/packages/usb-installer/miles-prepare.sh" \
+        /usr/local/libexec/miles-prepare
+    install -m 0644 -o root -g root \
+        "$DEST/hardware/packages/usb-installer/miles-prepare.service" \
+        /etc/systemd/system/miles-prepare.service
+    install -m 0644 -o root -g root \
+        "$DEST/hardware/packages/usb-installer/miles-prepare.timer" \
+        /etc/systemd/system/miles-prepare.timer
+    systemctl daemon-reload >>"$LOG" 2>&1 || true
+    systemctl enable miles-prepare.timer >>"$LOG" 2>&1 || log "ATTENTION : enable miles-prepare.timer a echoue"
+    systemctl start --no-block miles-prepare.service >>"$LOG" 2>&1 || true
+    log "Preparation automatique activee (miles-prepare.timer)."
+fi
+
 systemctl restart miles-companion.service >>"$LOG" 2>&1 || true
 
 # 6 quater. Confort d'usage : clavier AZERTY, autologin console, MILES au demarrage.
