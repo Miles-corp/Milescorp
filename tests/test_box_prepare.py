@@ -12,7 +12,7 @@ class BoxPrepareTest(unittest.TestCase):
 
     def test_prepare_service_et_script(self) -> None:
         script = (ROOT / "hardware/packages/usb-installer/miles-prepare.sh").read_text(encoding="utf-8")
-        for marker in ("box_voice_offline_setup.sh", "opencv-python-headless", "imageio-ffmpeg", "tailscale set --operator=miles", "tailscale serve --bg 8787", "miles-prepare-$VERSION.done"):
+        for marker in ("box_voice_offline_setup.sh", "opencv-python-headless", "imageio-ffmpeg", "tailscale set --operator=miles", "tailscale serve --bg 8787", "MILES_VERSION"):
             self.assertIn(marker, script)
         service = (ROOT / "hardware/packages/usb-installer/miles-prepare.service").read_text(encoding="utf-8")
         self.assertIn("ExecStart=/usr/local/libexec/miles-prepare", service)

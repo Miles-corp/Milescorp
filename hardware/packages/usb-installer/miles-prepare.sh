@@ -9,8 +9,8 @@ LOG=/var/log/miles-prepare.log
 DATA=/var/lib/miles-data/miles
 VOICE="$DATA/voice"
 CAMERA="$DATA/camera"
-VERSION="$(cat /etc/miles-system-version 2>/dev/null || echo inconnue)"
-MARK="/var/lib/miles-data/system/miles-prepare-$VERSION.done"
+MILES_VERSION="$(cat /etc/miles-system-version 2>/dev/null || echo inconnue)"
+MARK="/var/lib/miles-data/system/miles-prepare-$MILES_VERSION.done"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
 
@@ -22,7 +22,7 @@ if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
     exit 1
 fi
 
-log "=== MILES prepare $VERSION — debut ==="
+log "=== MILES prepare $MILES_VERSION — debut ==="
 install -d -o miles -g miles -m 0750 "$DATA" "$VOICE" "$CAMERA" "$DATA/data"
 FAILED=0
 
@@ -124,8 +124,8 @@ fi
 if [[ "$FAILED" -eq 0 ]]; then
     date -Is > "$MARK"
     chmod 0644 "$MARK"
-    log "=== MILES prepare $VERSION — termine (OK) ==="
+    log "=== MILES prepare $MILES_VERSION — termine (OK) ==="
     exit 0
 fi
-log "=== MILES prepare $VERSION — incomplet, nouvel essai via miles-prepare.timer ==="
+log "=== MILES prepare $MILES_VERSION — incomplet, nouvel essai via miles-prepare.timer ==="
 exit 1
