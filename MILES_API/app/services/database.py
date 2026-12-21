@@ -4,7 +4,9 @@ Stocke les événements système, les changements d'état de l'ESP32 et les
 erreurs de communication significatives.
 """
 
+from pathlib import Path
 import sqlite3
+from app.services.storage import check_storage, ensure_database
 import threading
 import logging
 from app.services.schema import initialize_schema
@@ -20,7 +22,10 @@ class Database:
     concurrent. Les requêtes sont paramétrées pour éviter les injections SQL.
     """
 
-    def __init__(self, db_path: str, *, connector=False):
+    def __init__(self, db_path: str, *, connector=False, production=False, log_path=None):
+        self.production = production
+        self.log_path = log_path
+        self._file_id = None
         self.connector = connector
 
         self.db_path = db_path
@@ -40,6 +45,12 @@ class Database:
 
         with self._lock:
 
+            if self.production:
+                check_storage(self.db_path, self.log_path, require_database=self._file_id is not None)
+                if self._file_id is not None:
+                    st = os.stat(self.db_path)
+                    if (st.st_dev, st.st_ino) != self._file_id:
+                        raise RuntimeError("Persistent database replaced")
             conn = self._connections.get(thread)
 
             if conn is not None:
@@ -47,11 +58,19 @@ class Database:
 
             directory = os.path.dirname(self.db_path)
 
-            if directory:
-                os.makedirs(directory, exist_ok=True)
+            if self.production:
+                ensure_database(self.db_path)
+                check_storage(self.db_path, self.log_path, require_database=True)
+                st = os.stat(self.db_path)
+                self._file_id = (st.st_dev, st.st_ino)
+                target = Path(self.db_path).as_uri() + "?mode=rw"
+            else:
+                if directory:
+                    os.makedirs(directory, exist_ok=True)
+                target = self.db_path
 
             conn = sqlite3.connect(
-                self.db_path,
+                target, uri=self.production,
                 timeout=10,
                 check_same_thread=False
             )
@@ -63,8 +82,11 @@ class Database:
 
                 conn.execute("PRAGMA synchronous = FULL")
 
+                if self.production:
+                    conn.execute("PRAGMA trusted_schema = OFF")
+                    conn.execute("PRAGMA temp_store = MEMORY")
                 if not self._initialized:
-                    initialize_schema(conn, connector=self.connector)
+                    initialize_schema(conn, connector=self.connector, strict=self.production)
 
                     mode = conn.execute(
                         "PRAGMA journal_mode = WAL"
@@ -75,6 +97,8 @@ class Database:
                             f"Unable to enable SQLite WAL: {mode}"
                         )
 
+                    if self.production:
+                        check_storage(self.db_path, self.log_path, require_database=True)
                     self._initialized = True
 
                 self._connections[thread] = conn
@@ -102,6 +126,8 @@ class Database:
                 conn.execute(sql, params)
 
         except Exception:
+            if self.production:
+                raise
             logging.getLogger(
                 "miles.database"
             ).exception("Database logging failed")
@@ -164,4 +190,5 @@ class Database:
 
 from app.config import settings
 
-db = Database(settings.MILES_DATABASE_PATH, connector=settings.MILES_ESP32_SENSORS_ENABLED)
+db = Database(settings.MILES_DATABASE_PATH, connector=settings.MILES_ESP32_SENSORS_ENABLED,
+              production=settings.MILES_ENV == "production", log_path=settings.MILES_LOG_PATH)

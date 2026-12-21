@@ -47,7 +47,29 @@ REQUIRED_COLUMNS = {
 }
 
 
-def initialize_schema(conn, *, connector=False):
+def _validate_existing(conn, version):
+    """Only known MILES schemas may be upgraded in place on the persistent volume."""
+    from app.services.esp_store import DDL as extra
+
+    def canonical(sql):
+        return " ".join(sql.replace("IF NOT EXISTS ", "").split())
+
+    expected = {canonical(sql) for sql in (*DDL, *extra)}
+    names = set()
+    for name, sql in conn.execute(
+        "SELECT name,sql FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'"
+    ):
+        if not sql or canonical(sql) not in expected:
+            raise RuntimeError("Unrecognised persistent schema")
+        names.add(name)
+    if version >= 2 and not REQUIRED_COLUMNS.keys() <= names:
+        raise RuntimeError("Incomplete base schema")
+    # Earlier v3 installations may lack the additive esp_motion table.
+    if version == 3 and not {"esp_boot", "esp_event", "esp_publication"} <= names:
+        raise RuntimeError("Incomplete connector schema")
+
+
+def initialize_schema(conn, *, connector=False, strict=False):
 
     if conn.in_transaction:
         raise RuntimeError("Unexpected active transaction")
@@ -61,7 +83,9 @@ def initialize_schema(conn, *, connector=False):
             "PRAGMA user_version"
         ).fetchone()[0]
 
-        if version > 3:
+        if strict:
+            _validate_existing(conn, version)
+        if not 0 <= version <= 3:
             raise RuntimeError(
                 f"Unsupported newer schema: {version}"
             )

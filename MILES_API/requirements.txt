@@ -1,6 +1,5 @@
 # MILES_API runtime dependencies
-# Versions qualified on Windows / Python 3.14.7
-# Debian 13 qualification pending
+# Debian 13 amd64 / CPython 3.13.5: use deploy/m048/requirements.lock offline.
 
 fastapi==0.149.0
 uvicorn==0.34.3

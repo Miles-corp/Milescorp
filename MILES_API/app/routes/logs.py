@@ -46,13 +46,13 @@ async def get_logs(limit: int = Query(50, ge=1, le=1000)) -> list[dict[str, Any]
             }
             for row in rows
         ]
-    except Exception as exc:
+    except Exception:
         # En cas d'erreur, retourner une liste vide avec une indication
         return [
             {
                 "timestamp": "",
                 "event_type": "error",
-                "message": f"Impossible de lire les journaux: {exc}",
+                "message": "Impossible de lire les journaux",
                 "details": None,
             }
         ]

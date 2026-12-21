@@ -40,8 +40,10 @@ async def lifespan(app: FastAPI):
         db._get_connection()
         logger.info("Base de données SQLite initialisée: %s", settings.MILES_DATABASE_PATH)
         db.log_event("startup", "Démarrage de l'API MILES")
-    except Exception as exc:
-        logger.error("Erreur initialisation base de données: %s", exc)
+    except Exception:
+        db.close()
+        logger.error("Initialisation SQLite impossible")
+        raise
 
     connector = None
     try:

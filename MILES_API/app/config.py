@@ -5,6 +5,7 @@ du processus. Les valeurs par défaut sont conçues pour un développement
 local sur localhost.
 """
 
+import os
 import time
 from ipaddress import IPv4Address, IPv4Network
 from pydantic import Field, model_validator
@@ -28,6 +29,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     # --- Fournisseur IA ---
@@ -63,6 +65,25 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_connector(self):
+        if self.MILES_ENV not in {"development", "test", "production"}:
+            raise ValueError("Invalid MILES_ENV")
+        if self.MILES_ENV == "production":
+            from app.services.storage import DATABASE, LOG
+
+            required = {
+                "MILES_API_HOST", "MILES_API_PORT", "MILES_DATABASE_PATH", "MILES_LOG_PATH",
+                "MILES_ESP32_SENSORS_ENABLED", "MILES_ESP32_DEVICE_ID", "ESP32_HOST",
+                "ESP32_PORT", "MILES_SENSOR_INTERVAL", "MILES_SENSOR_TIMEOUT",
+                "MILES_SENSOR_BACKOFF_MAX",
+            }
+            if not required.issubset(self.model_fields_set):
+                raise ValueError("Incomplete production configuration")
+            if (self.MILES_API_HOST != "127.0.0.1" or self.MILES_API_PORT != 18471
+                    or self.MILES_API_VERSION != "0.2.0"
+                    or self.MILES_DATABASE_PATH != str(DATABASE)
+                    or self.MILES_LOG_PATH != str(LOG)
+                    or not self.MILES_ESP32_SENSORS_ENABLED):
+                raise ValueError("Invalid production configuration")
         if self.MILES_ESP32_SENSORS_ENABLED:
             if "ESP32_HOST" not in self.model_fields_set or not self.ESP32_HOST.strip():
                 raise ValueError("Configure ESP32_HOST explicitly")
@@ -71,6 +92,8 @@ class Settings(BaseSettings):
                     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12",
                     "192.168.0.0/16", "169.254.0.0/16")):
                 raise ValueError("ESP32 requires a local IPv4 address")
+            if self.MILES_ENV == "production" and (ip.is_loopback or ip.is_link_local):
+                raise ValueError("Production requires a private LAN device")
             if not DEVICE.fullmatch(self.MILES_ESP32_DEVICE_ID):
                 raise ValueError("Missing or invalid expected ESP32 identity")
             if not 1 <= self.ESP32_PORT <= 65535 or self.MILES_SENSOR_BACKOFF_MAX < self.MILES_SENSOR_INTERVAL:
@@ -88,4 +111,5 @@ class Settings(BaseSettings):
     MILES_CORS_ORIGINS: str = "http://127.0.0.1:8000,http://localhost:8000"
 
 
-settings = Settings()
+# In production only systemd supplies configuration. Never load a nearby .env.
+settings = Settings(_env_file=None) if os.getenv("MILES_ENV") == "production" else Settings()
