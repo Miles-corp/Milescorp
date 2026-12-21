@@ -9,7 +9,7 @@ LOG=/var/log/miles-prepare.log
 DATA=/var/lib/miles-data/miles
 VOICE="$DATA/voice"
 CAMERA="$DATA/camera"
-MILES_VERSION="$(cat /etc/miles-system-version 2>/dev/null || echo inconnue)"
+MILES_VERSION="$(tr -d '\r\n' < /etc/miles-system-version 2>/dev/null || echo inconnue)"
 MARK="/var/lib/miles-data/system/miles-prepare-$MILES_VERSION.done"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
