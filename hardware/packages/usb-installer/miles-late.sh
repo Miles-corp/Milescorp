@@ -72,6 +72,14 @@ if [ -f "$FOUND/files/cloudflared" ]; then
 else
     echo "ATTENTION : cloudflared absent (tunnel Cloudflare indisponible)" >&3
 fi
+if [ -f "$FOUND/files/miles-api-0.2.0-M048.2-A-amd64.tar.gz" ]; then
+    cp "$FOUND/files/miles-api-0.2.0-M048.2-A-amd64.tar.gz" \
+        /target/opt/miles-install/miles-api-0.2.0-M048.2-A-amd64.tar.gz 2>&3
+    chmod 600 /target/opt/miles-install/miles-api-0.2.0-M048.2-A-amd64.tar.gz
+    echo "paquet MILES_API M048.2-A copie" >&3
+else
+    echo "ERREUR : paquet MILES_API M048.2-A absent de la cle d'installation" >&3
+fi
 chmod 755 /target/usr/local/sbin/miles-provision
 chmod 644 /target/etc/systemd/system/miles-provision.service
 echo "payload + script + service copies" >&3

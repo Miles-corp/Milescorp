@@ -1,0 +1,29 @@
+[Unit]
+Description=MILES API - preparation persistante (volume, permissions, reseau)
+After=local-fs.target
+RequiresMountsFor=/var/lib/miles-data
+ConditionPathIsMountPoint=/var/lib/miles-data
+Before=miles-api-m048.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/miles-api-m048-prepare
+RemainAfterExit=yes
+TimeoutStartSec=60
+StandardOutput=journal+console
+StandardError=journal+console
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/miles-data /run/systemd/system
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

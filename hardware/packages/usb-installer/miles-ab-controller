@@ -597,6 +597,35 @@ def apply() -> dict[str, Any]:
         raise CommandFailed("installation RAUC impossible") from exc
     if result.returncode != 0:
         raise CommandFailed("installation du slot inactif échouée ; aucun redémarrage effectué")
+    # RAUC réécrit le système de fichiers du slot inactif (UUID ext4 neuf) :
+    # régénérer grub.cfg avant tout redémarrage, sinon l'entrée GRUB du slot
+    # cible recherche l'ancien UUID et le démarrage échoue.
+    try:
+        refresh = subprocess.run(
+            ["/usr/local/libexec/miles-ab-grub-refresh"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CommandFailed("régénération de grub.cfg impossible") from exc
+    if refresh.returncode != 0:
+        raise CommandFailed("régénération de grub.cfg refusée ; aucun redémarrage effectué")
+    # Active le slot cible dans le chargeur d'amorçage (GRUB/grubenv) : sans
+    # cette étape, le redémarrage resterait sur le slot courant.
+    try:
+        activate = subprocess.run(
+            ["/usr/bin/rauc", "status", "mark-active", "other"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"},
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise CommandFailed("activation du slot cible impossible") from exc
+    if activate.returncode != 0:
+        raise CommandFailed("activation du slot cible refusée ; aucun redémarrage effectué")
     target = "B" if slot == "A" else "A"
     state["pending"] = {"version": version, "slot": target}
     state["last_result"] = {"action": "apply", "version": version, "outcome": "ready_to_reboot"}

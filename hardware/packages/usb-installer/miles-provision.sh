@@ -291,6 +291,112 @@ install -m 0644 -o root -g root \
     "$DEST/hardware/packages/usb-installer/miles-update.conf" \
     /etc/miles-update/config.json
 
+# 6 ter quinquies. MILES API (M048.2-A) : paquet hors ligne, compte statique
+# 950:950, code/venv root:root, unite + preparation persistante. Installe
+# AVANT miles-ab-setup pour que le clone A->B herite de l'ensemble.
+log "Installation de MILES_API (M048.2-A)"
+API_ARCHIVE=/opt/miles-install/miles-api-0.2.0-M048.2-A-amd64.tar.gz
+API_SHA256=efb9c94e020aecf93e73b4c16cfb3e1533ea8f711ca1c1b1ba786480ac574280
+API_SIZE=3915126
+API_SOURCE_REV=83227fc5f95b2649c38f861363c74b68c20c251b
+if [ ! -f "$API_ARCHIVE" ]; then
+    log "ERREUR : paquet MILES_API absent ($API_ARCHIVE)"
+    exit 1
+fi
+if [ "$(stat -c %s "$API_ARCHIVE")" != "$API_SIZE" ] \
+   || [ "$(sha256sum "$API_ARCHIVE" | awk '{print $1}')" != "$API_SHA256" ]; then
+    log "ERREUR : empreinte ou taille du paquet MILES_API invalide"
+    exit 1
+fi
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-api.sysusers.conf" \
+    /usr/lib/sysusers.d/miles-api.conf || { log "ERREUR : sysusers MILES_API"; exit 1; }
+if getent passwd 950 >/dev/null 2>&1 && [ "$(getent passwd 950 | cut -d: -f1)" != "miles-api" ]; then
+    log "ERREUR : collision UID 950 avec un autre compte"
+    exit 1
+fi
+if getent group 950 >/dev/null 2>&1 && [ "$(getent group 950 | cut -d: -f1)" != "miles-api" ]; then
+    log "ERREUR : collision GID 950 avec un autre groupe"
+    exit 1
+fi
+systemd-sysusers /usr/lib/sysusers.d/miles-api.conf >>"$LOG" 2>&1 \
+    || { log "ERREUR : creation du compte miles-api 950:950 impossible"; exit 1; }
+if [ "$(id -u miles-api 2>/dev/null || true)" != "950" ] \
+   || [ "$(id -g miles-api 2>/dev/null || true)" != "950" ]; then
+    log "ERREUR : compte miles-api 950:950 non conforme"
+    exit 1
+fi
+TMP_API="$(mktemp -d /tmp/miles-api-pkg.XXXXXX)" || { log "ERREUR : dossier temporaire MILES_API"; exit 1; }
+chmod 700 "$TMP_API"
+if tar -tzf "$API_ARCHIVE" | grep -Eq '(^/|(^|/)\.\.(/|$))'; then
+    rm -rf "$TMP_API"
+    log "ERREUR : chemins dangereux dans le paquet MILES_API"
+    exit 1
+fi
+tar -xzf "$API_ARCHIVE" -C "$TMP_API" --no-same-owner --no-same-permissions >>"$LOG" 2>&1 \
+    || { rm -rf "$TMP_API"; log "ERREUR : extraction du paquet MILES_API"; exit 1; }
+if ! ( cd "$TMP_API" && sha256sum --strict -c SHA256SUMS >>"$LOG" 2>&1 ); then
+    rm -rf "$TMP_API"
+    log "ERREUR : SHA256SUMS du paquet MILES_API invalide"
+    exit 1
+fi
+if ! /usr/bin/python3 -I - "$TMP_API/MANIFEST.json" "$API_SOURCE_REV" >>"$LOG" 2>&1 <<'PY'
+import json, sys
+manifest = json.load(open(sys.argv[1], encoding="utf-8"))
+if manifest.get("source") != sys.argv[2] or manifest.get("api") != "0.2.0":
+    raise SystemExit("manifeste MILES_API inattendu")
+PY
+then
+    rm -rf "$TMP_API"
+    log "ERREUR : manifeste du paquet MILES_API non conforme"
+    exit 1
+fi
+install -d -m 0755 -o root -g root /opt/miles-api-m048 /opt/miles-api-m048/app || { rm -rf "$TMP_API"; log "ERREUR : dossier /opt/miles-api-m048"; exit 1; }
+cp -a "$TMP_API/app/." /opt/miles-api-m048/app/ >>"$LOG" 2>&1 \
+    || { rm -rf "$TMP_API"; log "ERREUR : copie de l'application MILES_API"; exit 1; }
+chown -R root:root /opt/miles-api-m048/app
+find /opt/miles-api-m048/app -type d -exec chmod 0755 {} +
+find /opt/miles-api-m048/app -type f -exec chmod 0644 {} +
+if ! /usr/bin/python3 -m venv /opt/miles-api-m048/venv >>"$LOG" 2>&1; then
+    rm -rf "$TMP_API"
+    log "ERREUR : creation du venv MILES_API"
+    exit 1
+fi
+if ! /opt/miles-api-m048/venv/bin/python -I -m pip --isolated install --no-cache-dir \
+        --no-index --only-binary=:all: --require-hashes \
+        --find-links="$TMP_API/wheels" -r "$TMP_API/requirements.lock" >>"$LOG" 2>&1; then
+    rm -rf "$TMP_API"
+    log "ERREUR : installation hors ligne des dependances MILES_API"
+    exit 1
+fi
+if ! /opt/miles-api-m048/venv/bin/python -I -m pip --isolated check >>"$LOG" 2>&1; then
+    rm -rf "$TMP_API"
+    log "ERREUR : pip check MILES_API"
+    exit 1
+fi
+chown -R root:root /opt/miles-api-m048
+chmod -R go-w /opt/miles-api-m048
+install -m 0644 -o root -g root "$TMP_API/systemd/miles-api-m048.service" \
+    /etc/systemd/system/miles-api-m048.service || { rm -rf "$TMP_API"; log "ERREUR : unite MILES_API"; exit 1; }
+install -m 0755 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-api-m048-prepare.sh" \
+    /usr/local/libexec/miles-api-m048-prepare || { rm -rf "$TMP_API"; log "ERREUR : script preparation MILES_API"; exit 1; }
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-api-m048-prepare.service" \
+    /etc/systemd/system/miles-api-m048-prepare.service || { rm -rf "$TMP_API"; log "ERREUR : unite preparation MILES_API"; exit 1; }
+install -d -m 0755 -o root -g root /etc/systemd/system/miles-api-m048.service.d
+install -m 0644 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-api-m048-prepare.conf" \
+    /etc/systemd/system/miles-api-m048.service.d/10-prepare.conf \
+    || { rm -rf "$TMP_API"; log "ERREUR : drop-in preparation MILES_API"; exit 1; }
+rm -rf "$TMP_API"
+systemctl daemon-reload >>"$LOG" 2>&1 || true
+systemctl enable miles-api-m048-prepare.service >>"$LOG" 2>&1 \
+    || { log "ERREUR : enable miles-api-m048-prepare"; exit 1; }
+systemctl enable miles-api-m048.service >>"$LOG" 2>&1 \
+    || { log "ERREUR : enable miles-api-m048"; exit 1; }
+log "MILES_API installee (compte 950:950, venv hors ligne, unites activees)"
+
 # Bootstrap A/B, RAUC et le GRUB partagé. Le script contrôle le partitionnement
 # de l'installateur, clone uniquement le slot B encore inactif et refuse un
 # schéma inattendu.

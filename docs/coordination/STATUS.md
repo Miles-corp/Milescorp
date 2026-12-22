@@ -712,3 +712,9 @@ Aucun blocage à ce jour.
 - **Plan securite Porte + trois cockpits (2026-12-21, DEC-073)** : `docs/specs/SECURITY_COCKPITS_V1.md` + socle prototype `app/security/cockpits.py` et 14 tests `tests/test_security_cockpits.py` (non deploye) ; TASK-DEV-110 ; attente M048.2-A ; aucune modification box/ISO/firmware/site.
 
 - **M048.2-A livree (2026-12-21, DEC-074 / M-043)** : branche `Miles-API` HEAD `9d7e6b4...`, source `83227fc...`, 503/503 hors ligne, archive 3 915 126 o SHA `efb9c94e...` ; verification GitHub OK ; modalites de reception et perimetre M048.2-B confirmes ; attente transfert securise du paquet ; aucune modification PC MILES/ISO/firmware.
+
+## État M048.2-B (2026-12-22, Agent A) — PARTIEL
+
+- **Construit/verifie** : ISO ab12 SHA-256 `3f112d991107b09d0feda03109127e6c658d33872b297f9629727250f2a5dda3` (876 937 216 o) ; rootfs `e93fb777...` ; bundle 1.3.1 `402c555187a644ba41e25bcf56d0f32b1b3b100fc58c0f7d319590bd3111b5bb` (1 033 012 467 o, signature RAUC vérifiée, copié dans `releases/updates/`).
+- **QEMU ab12** : installation 1498 s OK, MILES_API 0.2.0 HTTP 200, SQLite v3 integrity ok + marqueur conservé, 7 outils testés (6 OK, `read_motion` sans ESP32), drop-in `/run` et permissions OK, `grub.cfg` régénéré après `rauc install` (UUID_B changé).
+- **Defauts bloquants** : contrôleur `apply()` sans `mark-active other` (corrigé au dépôt + test, 43 passed ; bundle à reconstruire) ; GRUB BIOS ne suit pas `ORDER=B A` -> A→B→A et rollback non validés. Aucune modification physique/publication. Rapport `docs/reports/M048_2_B_AGENT_A.md`.

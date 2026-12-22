@@ -403,6 +403,37 @@ class BootedSlotTest(unittest.TestCase):
             with self.assertRaises(controller.CommandFailed):
                 controller.apply()
 
+    def test_apply_regenere_grub_apres_installation_rauc(self) -> None:
+        state = {
+            "available": {"version": "1.2.0"},
+            "downloaded": {"version": "1.2.0", "path": controller.bundle_path("1.2.0")},
+        }
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(controller, "read_state", return_value=state), \
+                mock.patch.object(controller, "rauc_info", return_value=(controller.COMPATIBLE, "1.2.0")), \
+                mock.patch.object(controller, "booted_slot", return_value="A"), \
+                mock.patch.object(controller.os.path, "isfile", return_value=True), \
+                mock.patch.object(controller, "bundle_path", return_value=state["downloaded"]["path"]), \
+                mock.patch.object(controller, "write_state"), \
+                mock.patch.object(controller.subprocess, "run", side_effect=fake_run):
+            controller.apply()
+        self.assertIn(["/usr/bin/rauc", "install", state["downloaded"]["path"]], calls)
+        self.assertIn(["/usr/local/libexec/miles-ab-grub-refresh"], calls)
+        self.assertIn(["/usr/bin/rauc", "status", "mark-active", "other"], calls)
+        self.assertLess(calls.index(["/usr/bin/rauc", "install", state["downloaded"]["path"]]),
+                        calls.index(["/usr/local/libexec/miles-ab-grub-refresh"]))
+        self.assertLess(calls.index(["/usr/local/libexec/miles-ab-grub-refresh"]),
+                        calls.index(["/usr/bin/rauc", "status", "mark-active", "other"]))
+
+    def test_service_controleur_peut_ecrire_grub_cfg(self) -> None:
+        service = (ROOT / "hardware/packages/usb-installer/miles-ab-controller.service").read_text(encoding="utf-8")
+        self.assertIn("/boot/efi/EFI/MILES/grub", service)
+
 
 if __name__ == "__main__":
     unittest.main()

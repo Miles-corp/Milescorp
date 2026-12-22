@@ -172,6 +172,24 @@ cp "$ISA_DIR/miles-provision.service" "$WORK/files/miles-provision.service"
 cp "$ISA_DIR/miles-late.sh" "$WORK/files/miles-late.sh"
 chmod +x "$WORK/files/miles-late.sh"
 
+# Paquet MILES_API M048.2-A : archive separee de la payload principale (limite
+# 40 Mo), empreinte et taille verifiees avant embarquement dans l'ISO.
+API_PACKAGE="${MILES_API_PACKAGE:-$REPO_ROOT/releases/miles-api-0.2.0-M048.2-A-amd64.tar.gz}"
+API_SHA256_EXPECTED="efb9c94e020aecf93e73b4c16cfb3e1533ea8f711ca1c1b1ba786480ac574280"
+API_SIZE_EXPECTED=3915126
+if [ ! -f "$API_PACKAGE" ]; then
+    echo "ERREUR : paquet MILES_API M048.2-A absent ($API_PACKAGE)."
+    exit 1
+fi
+if [ "$(stat -c%s "$API_PACKAGE")" != "$API_SIZE_EXPECTED" ] \
+   || [ "$(sha256sum "$API_PACKAGE" | awk '{print $1}')" != "$API_SHA256_EXPECTED" ]; then
+    echo "ERREUR : paquet MILES_API M048.2-A non conforme (taille ou SHA-256)."
+    exit 1
+fi
+cp "$API_PACKAGE" "$WORK/files/miles-api-0.2.0-M048.2-A-amd64.tar.gz"
+chmod 0644 "$WORK/files/miles-api-0.2.0-M048.2-A-amd64.tar.gz"
+echo "Paquet MILES_API M048.2-A embarque (SHA-256 verifie)."
+
 if [ -n "${MILES_BOX_IDENTITY_FILE:-}" ] && [ -f "$MILES_BOX_IDENTITY_FILE" ]; then
     cp "$MILES_BOX_IDENTITY_FILE" "$WORK/files/box-identity.json"
     chmod 600 "$WORK/files/box-identity.json"
