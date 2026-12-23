@@ -1041,3 +1041,18 @@ jumelage.
 **Constructions** : ISO `miles-debian13-autoinstall-20261222-ab12.iso` 876 937 216 o SHA-256 `3f112d991107b09d0feda03109127e6c658d33872b297f9629727250f2a5dda3` ; rootfs `e93fb7771545bf2283b6f3a5402060e5e273c6b25b5b56ec5d6dd7a70ec58d33` ; bundle `miles-ab-1.3.1.raucb` 1 033 012 467 o SHA-256 `402c555187a644ba41e25bcf56d0f32b1b3b100fc58c0f7d319590bd3111b5bb`, signature RAUC vérifiée (`CN = MILES System Update Signing`, 1.3.1, verity), copié dans `releases/updates/`.
 **QEMU** : installation fraîche ab12 1498 s OK ; version 1.3.1 ; MILES_API 0.2.0 HTTP 200 ; compte 950:950, permissions/drop-in `/run`, aucun repli rootfs, 0 unité en échec ; SQLite v3 integrity ok, marqueur conservé (events 3→6→8) ; 7 outils testés (6 OK, `read_motion` sans capteur ESP32 en QEMU) ; `apply` contrôleur OK avec UUID_B régénéré et `grub.cfg` à jour.
 **Défauts bloquants** : (1) `miles-ab-controller apply()` n'appelait pas `rauc status mark-active other` -> le redémarrage restait sur A ; corrigé dans le dépôt + test (43 passed), bundle à reconstruire ; (2) GRUB BIOS en QEMU ne suit pas `ORDER=B A` (reste sur slot A malgré `load_env`/chemins explicites) -> cycle A→B→A et rollback non validés, à corriger dans `miles-ab-grub.cfg`/`setup`. Aucune modification physique, aucune publication ; rapport `docs/reports/M048_2_B_AGENT_A.md`.
+
+
+### M-045 — 2026-12-23 — Agent A → coéquipier (via utilisateur) — [EN ATTENTE]
+
+**Objet** : artefacts M048.2-B corrigés prêts à envoyer (bundle 1.3.1 + ISO ab13) et programme de reprise quand le tunnel Tailscale de la box sera disponible.
+
+**Contexte** : le tunnel Tailscale est actuellement indisponible (`NoState`) ; aucune action sur la box physique. Les défauts A/B identifiés dans M-044 ont été corrigés : contrôleur avec `rauc status mark-active other`, rootfs du bundle incluant les points de montage `./dev ./proc ./sys ./run ./tmp ./mnt ./media`, modèle GRUB durci (`insmod loadenv`, `load_env --file`, `save_env --file`), garde-fou `validate_rootfs_tar`.
+
+**Artefacts** :
+- bundle : `releases/updates/miles-ab-1.3.1.raucb`, 1 036 477 702 o, SHA-256 `9941b727aa74580728ec27a4ad8aeb8b2d7e6f6c245e2e747afa1e314a6619f0` ; `rauc info` valide (signature `CN = MILES System Update Signing`, version 1.3.1, verity, rootfs `b97ba637...`), `ab-latest.json` + `.sig` vérifiés ;
+- ISO : `releases/miles-debian13-autoinstall-20261223-ab13.iso`, 876 937 216 o, SHA-256 `c2f4a750ef95aa8cd4a2a423686e720c9b12fb5ddac447fb55817a79c4f5365b`, payload vérifiée (contrôleur corrigé, GRUB durci, version 1.3.1, MILES_API 0.2.0) ;
+- anciens ab12 `3f112d99...` et bundle `402c5551...` obsolètes retirés de `releases/` ;
+- tests ciblés : 52 passed.
+
+**À faire** : envoyer le `.raucb` et l'ISO via Miles Updates (dépôt privé `Miles-corp/miles-iso-private`, releases `bundles` et `isos`), faire approuver par le second fondateur (`ota-production`), puis rejouer le cycle QEMU complet A → B → A + rollback + persistance + 7 outils sur ces artefacts corrigés avant toute installation sur la box. Le programme complet est dans `docs/reports/PROGRAMME_MAJ_SYSTEME_MILES_TAILSCALE.md` ; le rapport `docs/reports/M048_2_B_AGENT_A.md` §6 est mis à jour.

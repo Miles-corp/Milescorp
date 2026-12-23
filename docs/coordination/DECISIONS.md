@@ -903,3 +903,14 @@ tion et les règles de collaboration.
 - **Acquis** : installation ab12 OK, MILES_API 0.2.0 active (HTTP 200), persistance SQLite (v3, integrity ok, marqueur conservé), 7 outils testés, régénération `grub.cfg` après `rauc install` confirmée (UUID_B changé).
 - **Défauts** : (1) le contrôleur `apply()` n'activait pas le slot cible (`rauc status mark-active other` ajouté au dépôt + test, 43 passed) ; (2) le GRUB BIOS de la VM ne suit pas `ORDER=B A` malgré `load_env`/chemins explicites, donc A→B→A et rollback restent à valider. Bundle à reconstruire après correction GRUB + contrôleur.
 - **Conséquences** : M048.2-B reste IN_PROGRESS ; aucune publication, aucune intervention physique ; rapport `docs/reports/M048_2_B_AGENT_A.md`.
+
+
+## DEC-076 - M048.2-B : artefacts corrigés (bundle 1.3.1 + ISO ab13) et programme de reprise Tailscale
+
+- **Date** : 2026-12-23
+- **Décidé par** : Agent A, à la demande de l'utilisateur (reprise du système MILES pour la prochaine mise à jour).
+- **Constats** : la cause réelle du retour sur A était le tar rootfs excluant les points de montage (`./dev ./proc ./sys ./run ./tmp ./mnt ./media`) ; le contrôleur n'appelait pas `rauc status mark-active other` ; le modèle GRUB utilisait un `load_env`/`save_env` implicite. Le tunnel Tailscale est actuellement `NoState` (box injoignable).
+- **Artefacts corrigés** : bundle `releases/updates/miles-ab-1.3.1.raucb` 1 036 477 702 o SHA-256 `9941b727aa74580728ec27a4ad8aeb8b2d7e6f6c245e2e747afa1e314a6619f0` (signature RAUC et manifeste vérifiés, rootfs `b97ba637...`, `validate_rootfs_tar` OK) ; ISO ab13 `releases/miles-debian13-autoinstall-20261223-ab13.iso` 876 937 216 o SHA-256 `c2f4a750ef95aa8cd4a2a423686e720c9b12fb5ddac447fb55817a79c4f5365b` (payload vérifiée : contrôleur + GRUB durci + version 1.3.1 + MILES_API). Anciens ab12 et `402c5551...` retirés de `releases/`.
+- **Programme** : `docs/reports/PROGRAMME_MAJ_SYSTEME_MILES_TAILSCALE.md` — phase 0 lecture seule quand Tailscale revient, phase 1 validation QEMU complète obligatoire, phase 2 publication via Miles Updates avec approbation du second fondateur, phase 3 mise à jour de la box avec sauvegarde/rollback/qualification, phase 4 envoi des artefacts si le tunnel reste indisponible.
+- **Restrictions maintenues** : aucune modification du PC MILES physique, aucun redémarrage/bascule réelle, aucune publication, aucun changement firmware sans validation QEMU et approbation ; la box ne doit pas installer un bundle 1.3.1 si elle est déjà en 1.3.1 (version strictement supérieure requise).
+- **Adresses d'envoi** : dépôt privé `Miles-corp/miles-iso-private` releases `bundles` (bundle) et `isos` (ISO) via Miles Updates ; publication publique seulement après approbation (`ota-production`).

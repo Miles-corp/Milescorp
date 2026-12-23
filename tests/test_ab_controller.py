@@ -204,6 +204,17 @@ class GrubTemplateTest(unittest.TestCase):
         self.assertIn('search --no-floppy --fs-uuid --set=miles_efi @@EFI_UUID@@', template)
         self.assertIn("rauc.slot=B", template)
         self.assertNotIn("(hd0,gpt", template)
+        # GRUB découpe un $ORDER non quoté dans la boucle for ; load_env et
+        # save_env utilisent un chemin explicite gardé par $miles_efi, et
+        # save_env ne réécrit jamais ORDER (sinon un échec de lecture écraserait
+        # ORDER=B A par le repli A B).
+        self.assertIn("insmod loadenv", template)
+        self.assertIn("for SLOT in $ORDER; do", template)
+        self.assertIn("load_env --file ($miles_efi)/EFI/MILES/grub/grubenv", template)
+        self.assertIn("save_env --file ($miles_efi)/EFI/MILES/grub/grubenv A_TRY A_OK B_TRY B_OK", template)
+        self.assertNotIn("save_env A_TRY A_OK B_TRY B_OK ORDER", template)
+        self.assertIn('set ORDER="A B"', template)
+        self.assertIn('if [ -n "$miles_efi" ]; then', template)
 
     def test_setup_installe_le_rafraichisseur_et_rend_efi_uuid(self) -> None:
         setup = (ROOT / "hardware" / "packages" / "usb-installer" / "miles-ab-setup").read_text(

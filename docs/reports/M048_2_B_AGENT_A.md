@@ -38,3 +38,22 @@
 1. Corriger la sélection GRUB BIOS (`miles-ab-grub.cfg` / `miles-ab-setup` / `miles-ab-grub-refresh`) et vérifier que `ORDER=B A` démarre bien B.
 2. Reconstruire rootfs + bundle avec le contrôleur corrigé (`mark-active other`), refaire le cycle complet A → B → A, rollback, persistance SQLite et 7 outils sur B puis A.
 3. Mettre à jour le rapport avec les preuves finales, puis soumettre le bundle via **Miles Updates** et faire approuver par le second fondateur (aucune publication automatique).
+
+
+## 6. Mise à jour 2026-12-23 — artefacts corrigés prêts à envoyer
+
+Les défauts identifiés en §3 ont été corrigés et les artefacts reconstruits hors dépôt :
+
+| Artefact corrigé | Chemin | Taille | SHA-256 |
+|---|---|---:|---|
+| Bundle OTA 1.3.1 (contrôleur `mark-active other`, rootfs avec points de montage, GRUB durci) | `releases/updates/miles-ab-1.3.1.raucb` | 1 036 477 702 o | `9941b727aa74580728ec27a4ad8aeb8b2d7e6f6c245e2e747afa1e314a6619f0` |
+| Manifeste + signature | `releases/updates/ab-latest.json`, `ab-latest.json.sig` | 466 o + 72 o | signature `Verified OK` |
+| ISO ab13 reconstruite avec la payload à jour | `releases/miles-debian13-autoinstall-20261223-ab13.iso` | 876 937 216 o | `c2f4a750ef95aa8cd4a2a423686e720c9b12fb5ddac447fb55817a79c4f5365b` |
+| Rootfs corrigé (hors dépôt, preuve) | `/home/stanc/rootfs-1.3.1-ab12-fixed.tar.gz` | 1 032 318 437 o | `b97ba6370a6f92329c9747c3ef80439b25db3b59eda7a92c2480b8b59644fa51` |
+
+- `rauc info --keyring hardware/packages/updates/rauc-cert.pem releases/updates/miles-ab-1.3.1.raucb` : signature valide `CN = MILES System Update Signing`, compatibilité `miles-x86_64-ab-v1`, version `1.3.1`, format `verity`, checksum rootfs `b97ba637...` ; `validate_rootfs_tar` OK ; manifeste/signature vérifiés (`Verified OK`).
+- Payload extraite de l'ISO ab13 vérifiée : `miles-ab-controller` avec `rauc status mark-active other`, `miles-ab-grub.cfg` avec `insmod loadenv` / `load_env --file` / `save_env --file`, `miles-system-version` = `1.3.1`, paquet MILES_API M048.2-A présent.
+- Tests ciblés : `tests/test_ab_controller.py`, `tests/test_build_ab_bundle.py`, `tests/test_miles_api_integration.py`, `tests/test_box_prepare.py` → **52 passed**.
+- L'ancienne ISO ab12 (`3f112d99...`) et l'ancien bundle (`402c5551...`) sont obsolètes et retirés de `releases/`.
+- **Reste avant diffusion** : rejouer le cycle QEMU complet A → B → A + rollback + persistance + 7 outils sur ces artefacts corrigés (voir programme). Le bundle et l'ISO corrigés sont prêts à être envoyés via Miles Updates (release privée `Miles-corp/miles-iso-private`, tags `bundles` et `isos`) puis soumis à l'approbation du second fondateur.
+- **Programme complet et adresses d'envoi** : `docs/reports/PROGRAMME_MAJ_SYSTEME_MILES_TAILSCALE.md`. Tunnel Tailscale constaté indisponible (`NoState`) le 2026-12-23 ; aucune action sur la box physique.

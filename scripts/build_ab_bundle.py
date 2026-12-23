@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,6 +55,38 @@ def manifest_text(version: str, notes: str) -> str:
     )
 
 
+REQUIRED_ROOTFS_DIRS = (
+    "./dev",
+    "./proc",
+    "./sys",
+    "./run",
+    "./tmp",
+    "./mnt",
+    "./media",
+    "./boot/efi",
+    "./var/lib/miles-data",
+)
+
+
+def validate_rootfs_tar(path: Path) -> None:
+    """Refuse une archive sans les répertoires de points de montage.
+
+    Un tar qui exclut ./dev, ./proc, ./run, etc. au lieu de leur contenu
+    produit un slot B qui panique au démarrage (pas de /dev/console) ; GRUB
+    revient alors sur A et le cycle A/B échoue sans message clair.
+    """
+    dirs: set[str] = set()
+    with tarfile.open(path, "r:*") as archive:
+        for member in archive:
+            if member.isdir():
+                dirs.add(member.name.rstrip("/"))
+    missing = [name for name in REQUIRED_ROOTFS_DIRS if name not in dirs]
+    if missing:
+        raise SystemExit(
+            "archive rootfs invalide : points de montage absents : " + ", ".join(missing)
+        )
+
+
 def sha256_file(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
@@ -76,6 +109,7 @@ def build(
         raise SystemExit("version invalide (X.Y.Z attendu)")
     if not rootfs_tar.is_file():
         raise SystemExit("archive racine absente")
+    validate_rootfs_tar(rootfs_tar)
     if not key.is_file() or not cert.is_file():
         raise SystemExit("clé ou certificat RAUC absent")
     out.mkdir(parents=True, exist_ok=True)
