@@ -1,0 +1,98 @@
+name: Publier un correctif systeme
+
+# Correctif systeme signe, limité au clavier AZERTY :
+# /etc/default/keyboard, /etc/vconsole.conf, miles-keyboard.service.
+# Le helper root de la box (ISO 20261218) verifie la signature et applique
+# avec sauvegarde + rollback. Aucun autre fichier/service n'est accepte.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version systeme X.Y.Z (ex. 1.0.0)"
+        required: true
+        type: string
+      notes:
+        description: "Notes affichees a l'administrateur"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: system-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: ota-production
+    steps:
+      - name: Recuperer le depot
+        uses: actions/checkout@v4
+
+      - name: Verifier la version systeme
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version systeme invalide (X.Y.Z)."
+            exit 1
+          fi
+          mkdir -p current
+          if gh release download updates --repo "$GITHUB_REPOSITORY" --pattern system-latest.json --dir current --clobber 2>/dev/null; then
+            current="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' current/system-latest.json)"
+            if [ "$(printf '%s\n%s\n' "$current" "$VERSION" | sort -V | tail -n1)" = "$current" ]; then
+              echo "::error::La version systeme $VERSION doit etre superieure a $current."
+              exit 1
+            fi
+            echo "Version systeme publiee : $current -> $VERSION"
+          else
+            echo "Premier correctif systeme."
+          fi
+
+      - name: Construire et signer le correctif
+        env:
+          VERSION: ${{ inputs.version }}
+          NOTES: ${{ inputs.notes }}
+          MILES_UPDATE_SIGNING_KEY: ${{ secrets.MILES_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${MILES_UPDATE_SIGNING_KEY:-}" ]; then
+            echo "::error::Secret MILES_UPDATE_SIGNING_KEY absent."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/update-signing-key.pem"
+          umask 077
+          printf '%s\n' "$MILES_UPDATE_SIGNING_KEY" > "$key"
+          python3 scripts/build_system_update.py \
+            --version "$VERSION" \
+            --notes "${NOTES:-Correctif systeme MILES $VERSION.}" \
+            --key "$key" \
+            --out releases/updates
+          openssl dgst -sha256 -verify hardware/packages/updates/update.pub \
+            -signature releases/updates/system-latest.json.sig \
+            releases/updates/system-latest.json
+
+      - name: Publier sur la release updates
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          python3 scripts/publish_update.py --manifest system-latest.json
+          {
+            echo "### Correctif systeme $VERSION publie"
+            echo ""
+            echo "- Manifeste : https://github.com/$GITHUB_REPOSITORY/releases/download/updates/system-latest.json"
+            echo "- Archive : https://github.com/$GITHUB_REPOSITORY/releases/download/updates/miles-system-$VERSION.tar.gz"
+            echo "- La box doit avoir le helper de l'ISO 20261218."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Effacer la cle temporaire
+        if: always()
+        run: rm -f "$RUNNER_TEMP/update-signing-key.pem"

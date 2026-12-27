@@ -1,0 +1,101 @@
+MILES UPDATES 3.5.6 - application unique pour les deux fondateurs
+===============================================================
+
+Miles Updates est l'application identique a installer sur le PC des deux
+fondateurs. Elle remplace « Miles ISO Drop » et « Miles Updates » separes :
+
+- glisser-deposer (ou cliquer) une ISO MILES (.iso) OU un bundle OTA (.raucb) ;
+- l'application verifie le fichier, l'envoie dans le depot prive et lance une
+  demande d'approbation a l'AUTRE fondateur (onglet Approbations) ;
+- apres approbation, GitHub Actions signe et publie le manifeste correspondant.
+
+Aucune difference entre les deux PC : seul le jeton GitHub personnel est
+configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
+
+1. PREREQUIS SUR CE PC
+   - Windows 11 (WebView2 inclus ; sinon repli Tkinter de secours).
+   - Python 3.12 (ou plus recent) installe depuis https://www.python.org/downloads/
+     en cochant « Add python.exe to PATH ». Tkinter est inclus par defaut.
+   - Un compte GitHub ajoute comme collaborateur (invitation a accepter) sur :
+       https://github.com/Miles-corp/Milescorp            (role Write)
+       https://github.com/Miles-corp/miles-iso-private    (role Write)
+     Invitations : https://github.com/Miles-corp/Milescorp/invitations
+                   https://github.com/Miles-corp/miles-iso-private/invitations
+
+2. INSTALLER
+   Garder tous les fichiers ensemble (dossiers « assets » et « webui »
+   inclus), puis double-cliquer sur « Installer Miles Updates.cmd » (ou clic
+   droit sur install-miles-updates.ps1 > Executer avec PowerShell).
+   L'installateur installe pywebview s'il manque, puis cree le raccourci
+   « Miles Updates » sur le Bureau.
+
+3. CREER SON JETON GITHUB (fine-grained)
+   https://github.com/settings/personal-access-tokens/new
+   - Resource owner : Miles-corp
+   - Repository access : uniquement
+       Miles-corp/Milescorp
+       Miles-corp/miles-iso-private
+   - Permissions :
+       Contents : Read and write
+       Actions  : Read and write
+       Metadata : Read-only (automatique)
+   - Copier le jeton (il ne sera plus affiche).
+
+4. UTILISER
+   Ouvrir « Miles Updates » sur le Bureau. Au premier lancement, l'onglet
+   « Reglages » s'ouvre : coller le jeton dans « Nouveau jeton » puis
+   « Enregistrer le jeton ».
+
+   - PROPOSER UNE MISE A JOUR : onglet « Publier », glisser-deposer (ou
+     cliquer pour choisir) une ISO (.iso) ou un bundle (.raucb). L'ISO est
+     analysee (preseed, payload, version, A/B, RAUC, SHA-256) ; le bundle est
+     verifie par son nom miles-ab-X.Y.Z.raucb. Cliquer sur le bouton
+     « Envoyer ... et demander l'approbation ».
+   - ANNULER : pendant l'envoi, cliquer « Annuler l'envoi » (le transfert
+     s'arrete et les parties deja envoyees sont nettoyees).
+   - APRES L'ENVOI : un ecran « C'est bien envoye » confirme le type, la
+     version, le SHA-256 et l'heure. Cliquer sur « Ranger dans Suivi » pour
+     deplacer la demande dans le nouvel onglet « Suivi » (revelation animee)
+     et liberer « Publier » pour une nouvelle demande, ou sur « Fermer le
+     logiciel ». L'onglet « Suivi » n'apparait que s'il y a quelque chose a
+     suivre. A la reouverture, l'avancement (approbation, publication,
+     telechargement/installation sur la box) est affiche automatiquement et
+     une notification Windows signale les changements survenus entre-temps.
+   - APPROUVER ou REFUSER : onglet « Approbations », selectionner la demande
+     (badge ISO ou Bundle OTA) puis « Approuver » ou « Refuser ». Les details
+     du fichier (nom, taille, SHA-256) s'affichent avec « Telecharger et
+     verifier » et « Telecharger en sandbox » (dossier isole, jamais execute,
+     analyse Windows Defender, Windows Sandbox en lecture seule si disponible).
+     Un e-mail GitHub peut aussi arriver. Sans approbation de l'autre
+     fondateur, rien n'est signe ni publie.
+   - IMPORTANT ISO / MISE A JOUR EN LIGNE : approuver une ISO signe et publie
+     son manifeste, mais NE FLASHE PAS la box automatiquement. L'ISO se grave
+     sur cle USB (Rufus mode DD) puis se flashe manuellement. Seul un bundle
+     OTA (.raucb) approuve est telecharge et installe automatiquement par une
+     box deja installee (avec son jeton GitHub en lecture seule).
+   - SUIVI REEL DE LA BOX (optionnel) : dans « Reglages > Suivi de la box »,
+     saisir l'URL du Companion de la box (ex. http://miles.local:8787) et le
+     jeton de lecture box. Sans cette configuration, le suivi affiche les
+     etapes GitHub et l'estimation horaire (verifications a 01h/07h/13h/19h,
+     redemarrage a 03h00).
+
+5. MISES A JOUR DU LOGICIEL
+   Miles Updates verifie au demarrage s'il existe une version plus recente.
+   Si oui, un message s'affiche et « Reglages > Mises a jour du logiciel »
+   propose « Installer la version X » : le logiciel se met a jour et redemarre
+   tout seul. Les jetons et le suivi local sont conserves.
+
+Aucune cle privee ni aucun jeton n'est contenu dans ce paquet.
+
+6. DIAGNOSTIC DE LANCEMENT
+   Si le raccourci du Bureau ne lance rien ou affiche une fenetre vide :
+   - ouvrir le dossier %LOCALAPPDATA%\MilesUpdates\app ;
+   - double-cliquer sur « Diagnostic Miles Updates.cmd » : il affiche la
+     version de Python, l'etat de Tkinter et de l'interface web, le message
+     d'erreur exact et le journal %LOCALAPPDATA%\MilesUpdates\launch.log ;
+   - au choix 2, il lance le mode secours Tkinter (utile si l'interface
+     WebView2 est instable sur certains pilotes graphiques AMD/Intel) ;
+   - verifier que Python 3.12+ est installe avec Tkinter (python.org) puis
+     relancer « Installer Miles Updates.cmd ».
+   L'installateur copie l'application dans ce dossier stable : le raccourci
+   reste valable meme si le zip ou le dossier Telechargements est deplace.

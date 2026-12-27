@@ -1,0 +1,12 @@
+[Unit]
+Description=MILES - clavier francais AZERTY
+After=local-fs.target systemd-vconsole-setup.service
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'loadkeys fr 2>/dev/null || true; setupcon --force 2>/dev/null || true; localectl set-x11-keymap fr pc105 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target

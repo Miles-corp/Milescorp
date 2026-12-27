@@ -914,3 +914,284 @@ tion et les règles de collaboration.
 - **Programme** : `docs/reports/PROGRAMME_MAJ_SYSTEME_MILES_TAILSCALE.md` — phase 0 lecture seule quand Tailscale revient, phase 1 validation QEMU complète obligatoire, phase 2 publication via Miles Updates avec approbation du second fondateur, phase 3 mise à jour de la box avec sauvegarde/rollback/qualification, phase 4 envoi des artefacts si le tunnel reste indisponible.
 - **Restrictions maintenues** : aucune modification du PC MILES physique, aucun redémarrage/bascule réelle, aucune publication, aucun changement firmware sans validation QEMU et approbation ; la box ne doit pas installer un bundle 1.3.1 si elle est déjà en 1.3.1 (version strictement supérieure requise).
 - **Adresses d'envoi** : dépôt privé `Miles-corp/miles-iso-private` releases `bundles` (bundle) et `isos` (ISO) via Miles Updates ; publication publique seulement après approbation (`ota-production`).
+
+## DEC-077 - Miles Updates 3.5.6 : lanceur robuste, installation stable et diagnostic de lancement
+
+- **Date** : 2026-12-23
+- **Décidé par** : Agent A, à la demande de l'utilisateur (le raccourci Bureau ne lançait plus Miles Updates chez le second fondateur, PC AMD, plusieurs bugs applicatifs).
+- **Décisions** :
+  1. **Lanceur** : `tools/miles_launcher.py` est appelé par `pythonw.exe` depuis le raccourci Bureau ; toute erreur de démarrage est écrite dans `%LOCALAPPDATA%\MilesUpdates\launch.log` et affichée dans une boîte de dialogue au lieu de disparaître sans console. Option `--tk` / mode secours Tkinter.
+  2. **Installation stable** : `tools/install-miles-updates.ps1` détecte un Python 3.10+ avec Tkinter (PATH, lanceur `py`, AppData, Program Files, `C:\Python3*`), installe pywebview si besoin, copie l'application dans `%LOCALAPPDATA%\MilesUpdates\app` et y écrit `python-path.txt` ; le raccourci reste valide même si le zip ou le dossier de téléchargement est déplacé.
+  3. **WebView2** : rendu logiciel par défaut (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--disable-gpu`, sans écraser un réglage utilisateur) pour éviter les fenêtres noires sur certains pilotes AMD/Intel ; repli Tkinter conservé. L'auto-mise à jour relance via `miles_launcher.py` si présent dans le paquet.
+  4. **Diagnostic** : `Diagnostic Miles Updates.cmd` vérifie Python/Tkinter/webview, affiche `launch.log`, puis propose lancement normal ou mode secours Tkinter.
+  5. **Paquet** : `C:\Users\StanC\Desktop\Miles Updates a donner.zip` (383 467 o, SHA-256 `6560d84f916dd0189ee4b11cd5fe0779f22fba8cca7783ecb233c947afdebff5`) prêt pour WeTransfer ; ne contient aucun jeton.
+  6. **Publication auto-update** : `MilesUpdatesApp.zip` (383 467 o, SHA-256 `6560d84f916dd0189ee4b11cd5fe0779f22fba8cca7783ecb233c947afdebff5`) et `miles-updates-app.json` version 3.5.6 (518 o, SHA-256 `fff7debcff84b25942c71af223341f302ccd07cdd0395f15b9c385f64f473614`) publiés dans la release publique `updates` ; téléchargements publics vérifiés.
+- **Vérifications** : 59 tests ciblés OK, `py_compile` OK, syntaxe PowerShell OK, installation réelle testée puis raccourci d'origine restauré, lanceur `--version` OK, diagnostic OK, téléchargements publics zip + manifeste vérifiés (tailles et SHA-256 conformes). Limite : le comportement WebView2 matériel sur le PC AMD du second fondateur reste à confirmer par retour de son `launch.log`.
+
+## DEC-078 - Modèles locaux : granite4.2:8b pour Nexus et cible granite4.2:3b pour la box
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande de l'utilisateur (remplacer les modèles locaux par les meilleurs modèles de même taille).
+- **Constat / recherche** : vérification de la bibliothèque Ollama le 2026-12-24. L'ancien modèle Nexus `qwen2.5:7b` (~4,7–5,1 Go) est remplacé par **`granite4.2:8b`** (8,79B, Q4_K_M 5,3 Go, 128k contexte, français, tools/thinking, Apache 2.0), de taille comparable et compatible avec la mémoire limitée du lab. Pour la box (validée avec `qwen2.5:3b`, 1,9 Go), la cible est **`granite4.2:3b`** (3B, Q4_K_M 2,2 Go, 128k contexte, français, tools/thinking, Apache 2.0), de même classe de taille.
+- **Décisions** :
+  1. Nexus : `workspaces/opencode.json` passe à `ollama/granite4.2:8b` (contexte 32768, sortie 8192) ; `qwen2.5:7b` reste déclaré comme secours. `AI-HELPER.py`, `BENCH-MODELES.py` et la documentation Nexus sont alignés.
+  2. Box MILES : cible `granite4.2:3b` pour la prochaine mise à jour/qualification ; **aucune installation sur la box physique pour l'instant** (box hors ligne / tunnel Tailscale indisponible). Les validations historiques avec `qwen2.5:3b` restent vraies et ne sont pas réécrites.
+  3. La vidéo courte transmise par l'utilisateur (YouTube `gn1br7rLEXc`, « Cette IA fait tourner des modèles géants sur ton PC… GRATUITEMENT ! ») porte sur l'exécution locale de gros modèles ; aucun modèle précis n'en est tiré comme prérequis Nexus/box.
+- **Conséquences / limites** : le modèle `granite4.2:8b` doit être téléchargé dans Ollama (`ollama pull granite4.2:8b`) avant usage ; la box devra télécharger `granite4.2:3b` et être re-qualifiée (latence, mémoire, réponses MILES) lors de la reprise Tailscale. Si la mémoire du lab s'avère insuffisante, repli documenté sur `qwen3.5:4b` (3,3 Go) / `granite4.2:3b`.
+
+## DEC-079 - Site MILES : suppression totale du LaserFlow et bande-son séquentielle
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur (« enlever totalement le laser », musique sans coupures ni accords mélangés).
+- **Décisions** :
+  1. **LaserFlow supprimé intégralement** du site : composant `src/components/fx/LaserFlow/` supprimé, retiré de `Presentation.tsx`, `Apercu.tsx`, `cinematic.css`, `apercu.css`, commentaire `BoxStage.tsx` et `THIRD_PARTY_NOTICES.md`. Aucun asset, canvas, CSS ou texte « laser » ne subsiste dans les builds.
+  2. **Bande-son** : abandon du crossfade equal-power à deux pistes superposées. `Soundtrack.tsx` utilise un seul élément audio et une transition séquentielle **fondu de sortie (0,9 s) → court silence (0,24 s) → chargement/seek sur le repère → fondu d'entrée (1,5 s)** : une seule piste joue à la fois, donc aucun accord de deux morceaux ne se superpose. Anti-rebond des changements de section (0,45 s), file d'attente unique si une transition est en cours, seek fiable après `loadedmetadata`/`canplay`, boucle playlist via `nextTrackIndex()` testé, pause à la visibilité, reprise au bouton Son.
+  3. **Builds** : `npm test` 60/60 OK (dont `soundtrack.test.ts` 5 tests) ; build public `VITE_PUBLIC_COPY=1` empreinte `2e471b050ba729dc` (154 fichiers, `dist_hash` `645b6e7a9303b77b…`) ; build Companion normal copié dans `Milescorp/app/interface/companion/dist` (152 fichiers, `dist_hash` `ccb93bf132ace4a9…`).
+  4. **Preuves** : QA `scripts/qa-apercus.mjs` (2 correctifs de robustesse du script : clic DOM direct sur « Rejouer », regex du bouton Box-film) → 0 erreur console, 1 seul élément audio actif, bascule de section OK, son off/on OK ; captures dans `C:\Users\StanC\Desktop\MILES-Apercu-2026-12-24\apercus-20261224\` ; `preuve-qualite` local (Playwright hôte) sur le build public `dist` : **VERDICT VERT** sur `/` et `/apercu` (desktop, tablette, mobile, mouvement réduit), rapport `Nexus/workspaces/competences/web-design/preuves/miles-site-20261224-local/RAPPORT-PREUVE.md` ; l'exécution Docker complète (4 pages) a été interrompue au délai de 900 s sans produire de rapport.
+- **Conséquences / limites** : la version Netlify est le build public `miles-companion-site/dist` ; le site hébergé par la box utilisera le build Companion copié dans `Milescorp/app/interface/companion/dist`. Les trois morceaux fournis restent la seule bande-son ; la qualité audio n'a pas été réécoute physiquement, seules les transitions et la lecture ont été vérifiées par navigateur automatisé.
+
+## DEC-080 - IA locales : Bonsai 2.5 27B pour Nexus, Bonsai 2 9B pour la box (révision de DEC-078)
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, après recherche complémentaire (piste vidéo Magnitude + modèles locaux).
+- **Recherche retenue** :
+  - **Magnitude** (`magnitudedev/magnitude`, Apache-2.0, 24 844 étoiles, v0.3.40 du 18/12/2026, image Docker `magnitudedev/magnitude`, API OpenAI `:10100/inference/v1`) répartit les experts d'un modèle MoE entre GPU, RAM et SSD (tiering). Très récent : retenu comme **piste d'expérimentation**, pas comme runtime de production.
+  - **Bonsai 2.5 27B** (Prism ML, base Qwen3.8-27B, poids ternaires 1,76 bit, Apache 2.0) : 5,99 Go en PTQ1_0 (6,23 Go avec MTP), 262k contexte, thinking, tool calling et vision (mmproj Q8_0 0,63 Go). Tool-calling agentique 77,2 vs 77,7 pour FP16, général 82,1 vs 84,3, 90 % du score codage agentique FP16 (SWE-bench Verified 75,6, Terminal-Bench 2.1 60,1). « Meilleur modèle agentique sous 10 Go » selon Prism ML. Runtime : `llama-server` du fork PrismML (`Bonsai-demo`), API OpenAI-compatible.
+  - **Bonsai 2 9B** (Prism ML, base Qwen3.5-9B, ternaire, Apache 2.0) : tag Ollama `bonsai-2:9b` 3,2 Go (dont projecteur vision), 262k contexte, tools/thinking/vision. Poids modèle 2,0–2,7 Go selon packing (PTQ1_0 2,00 Go, PQ2_0 2,42 Go, Q2_0 2,56 Go, mmproj Q8_0 0,62 Go).
+  - Référence de comparaison : `granite4.2:8b` 5,3 Go (128k, texte seul) ; `qwen3.5:4b` 3,3 Go (dense, déjà présent dans Ollama local) ; `bonsai-2:27b` Ollama 8,3 Go (Bonsai 2, moins fort en agentique que 2.5 et plus gros).
+- **Décisions** :
+  1. **Nexus** : modèle par défaut **`prism/bonsai-2.5-27b`** (provider `prism`, `http://host.docker.internal:8080/v1`, contexte 32768, sortie 8192) via `llama-server` PrismML ; stockage 5,99 Go, du même ordre que l'ancien `qwen2.5:7b` (4,7 Go) et que `granite4.2:8b` (5,3 Go), pour un modèle 27B nettement plus capable. Replis déclarés dans `workspaces/opencode.json` : `ollama/bonsai-2:9b` (3,2 Go), `ollama/qwen3.5:4b` (3,3 Go, installé), `ollama/qwen2.5:7b` (4,7 Go, installé, `small_model`), `granite4.2:8b`. Outils Nexus (`AI-HELPER.py`, `BENCH-MODELES.py`, `APPRENDRE.py`, `EVAL-SORTIE.py`, `TEST-ORCHESTRATION.py`) alignés sur `bonsai-2:9b` pour Ollama et ajout de `bonsai-2.5-27b` au benchmark.
+  2. **Box MILES** : cible **`bonsai-2:9b`** (3,2 Go) en remplacement de `qwen2.5:3b` (1,9 Go) — +1,3 Go, dans l'autorisation de +2–3 Go, avec 262k contexte, vision et outils ; replis `granite4.2:3b` (2,2 Go) et `qwen3.5:4b` (3,3 Go, déjà présent dans le conteneur Ollama local de test). Aucune installation sur la box physique (hors ligne) ; qualification latence/mémoire à faire sur la box ou en QEMU à la reprise.
+  3. **Vérification locale** : `bonsai-2:9b` est désormais **téléchargé et chargé** dans le conteneur Ollama local de test `miles-ollama` (Ollama 0.40.16 ; `ollama show` : architecture `qwen35`, 9,0 B, contexte 262144, quantisation Q2_0, vision/tools/thinking, projecteur 456 M, `requires 0.40.6`, licence Apache 2.0 ; 3,2 Go). La box (Ollama 0.40.25) satisfait donc le prérequis de version ; la qualification réelle sur la box reste à faire. `bonsai-2.5-27b` (PrismML) et Magnitude ne sont pas installés ; leur benchmark et leur installation restent à faire avant de les déclarer validés.
+- **Conséquences / limites** : `opencode.json` pointe par défaut vers `prism/bonsai-2.5-27b`, qui nécessite l'installation de PrismML `llama-server` et du modèle (~6 Go) sur le poste ; d'ici là, utiliser le repli `ollama/qwen2.5:7b` ou `qwen3.5:4b`. DEC-078 est conservée pour historique ; ses cibles granite sont remplacées par le présent choix.
+
+## DEC-081 - Partitionnement box : DATA / AI / SITE / MEDIA persistants (disque ≥ 86 Go)
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur (réserver médias utilisateur, site hébergé par la box, IA et système).
+- **Schéma preseed (à valider en QEMU avant toute installation physique)** : p1 `MILES_EFI` 512 Mio FAT32 ; p2 BIOS-GRUB 1 Mio ; p3 swap 4 Gio ; p4/p5 `MILES_ROOT_A/B` 21 Gio ext4 chacune ; p6 `MILES_DATA` 10 Gio (`/var/lib/miles-data`) ; p7 `MILES_AI` 12 Gio (`/var/lib/miles-data/ai`) ; p8 `MILES_SITE` 2 Gio (`/var/lib/miles-data/site`) ; p9 `MILES_MEDIA` = reste du disque, minimum 8 Gio (~41 Gio sur le NVMe 119,2 Go constaté ; ~10 Gio sur un disque 86 Go) pour vidéo/photo/audio utilisateur à rétention quelques jours.
+- **Mise en œuvre** :
+  - `preseed.cfg` : recette `miles-ab` remplacée (ancienne : swap 16 Go, racines 28 Go, données 8 Go–reste).
+  - `miles-ab-setup` : vérifie les 5 partitions persistantes (p6–p9 + p1), attribue les labels GPT `MILES_AI`, `MILES_SITE`, `MILES_MEDIA`, écrit les entrées fstab par `PARTLABEL` avec `x-systemd.requires-mounts-for=/var/lib/miles-data` ; crée les sous-dossiers (`ai/ollama/models`, `site/www`, `media/{video,photo,audio,tmp}`) ; exclut ces volumes du clone A→B.
+  - `miles-provision.sh` : `MILES_SITE_DIR=/var/lib/miles-data/site/www` dans `miles-companion.service` ; `server.py` sert le site depuis `MILES_SITE_DIR` si `index.html` présent, sinon repli sur le build embarqué du slot.
+  - `miles-prepare.sh` : resynchronise le build site vers `MILES_SITE`, garantit les dossiers médias, pointe `ollama.service` vers `MILES_AI` (`OLLAMA_MODELS`) avec migration unique des modèles existants si présents.
+- **Rétention médias** : politique par défaut **7 jours** (vidéo/photo/audio dans `MILES_MEDIA`, quota implicite = taille de partition) ; aucun service de suppression automatique n'est activé tant que la fonctionnalité média n'est pas validée (pour éviter toute suppression destructive).
+- **Conséquences / limites** : ce schéma n'est pas encore installé ni validé QEMU ; toute ISO future doit être reconstruite depuis ce preseed et testée avant déploiement. L'installation physique actuelle (ab9) garde ses partitions ; aucune modification physique n'a été faite. Les scripts `miles-ab-setup` attendent désormais 9 partitions : une ISO antérieure ne doit pas être mélangée avec ce preseed.
+
+## DEC-082 - Site MILES : retour à l'identité visuelle d'origine et petites retouches ciblées
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, après refus utilisateur de la refonte « papier & encre ».
+- **Décisions** :
+  1. **Refonte rejetée et annulée** : `editorial.css` supprimé, pages `Presentation`, `Support`, `Partners` et `PublicChrome` restaurées dans leur identité d'origine (fond Liquid Chrome, lumière, StarBorder, ElectricBorder, FoldText, LightRays, ScrollMarquee, SpotlightCard, cartes créateurs, ouverture 3D d'origine avec LightRays).
+  2. **Retouches conservées, ciblées** : curseur `GlowCursor` adouci (anneau + point à ressort amorti, sans étincelles, couleurs du thème sombre) ; texte de chargement « Préparation de votre site et de ses animations… » ; accès public à `/partenaires` même quand la porte de la box est active (routes publiques hors garde) et état actif du lien Partenaires ; image du couvercle seul `box-lid-light-*` (site + kit presse) ; explication d'une ligne sur l'ESP32 dans le schéma d'architecture ; bouton « Découvrir le récit » transformé en visite guidée à vitesse lisible (accélérations/ralentissements par étape, traversée lente du film 3D, pauses courtes, interruption au moindre geste).
+  3. **Transition d'ouverture** : ajout d'un diaphragme d'appareil photo (`.mc-aperture`) autour du site en miniature : le cadre se referme brièvement sur la miniature puis s'ouvre pendant que le site grandit, avant de s'effacer ; le L de l'ouverture garde une échelle uniforme (suppression de l'écrasement non uniforme) mais les matériaux/lumières bleus d'origine sont conservés.
+  4. **Vérifications** : `tsc --noEmit` OK ; build public empreinte `1a41d4f5702c7321` ; aucune erreur console sur `/`, `/soutenir`, `/partenaires` ; clic sur « Découvrir le récit » testé (défilement progressif, libellé « Arrêter la lecture », arrêt à la molette) ; ligne ESP32 présente ; image presse = couvercle seul.
+- **Conséquences / limites** : la grande refonte éditoriale n'est pas conservée ; les modifications de contenu massives sont abandonnées. Les tests/QA/preuves et la copie du build Companion restent à rejouer après ce retour.
+
+## DEC-083 - Sécurité complémentaire, sobriété MCP et compétence conversion/copywriting
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Décisions** :
+  1. **Sécurité** : la Porte unique + trois cockpits (DEC-073) reste le socle ; document `docs/specs/SECURITE_COMPLEMENTAIRE_V1.md` propose des couches complémentaires sans remplacement : Cloudflare devant le site public, CrowdSec en phase 2 sur la box (après OTA/QEMU), BunkerWeb/open-appsec éventuellement sur un edge séparé, Arcjet seulement pour les fonctions publiques, rejet de Fingerprint/DataDome/Clerk/Auth0 pour la box (SaaS, traceurs, comptes locaux à préserver). Aucune installation effectuée.
+  2. **MCP** : document `Nexus/docs/MCP-SOBRIETE.md` reprend les règles de filtrage, lecture chirurgicale, délégation, non-redondance et priorité locale, et liste les proxys open-source (lazy-mcp, mcp-gateway, mcp-lazy-load, mcp-rtk, code-execution-mode) sans les installer.
+  3. **Compétence** : création de `Nexus/workspaces/competences/conversion-copywriting/` (mise en scène de conversion, copywriting humain anti-IA, sources skills-marketing-fr/marketingskills/humanizer/anti-ai-writing-humanizer) ; aucune réécriture massive du site MILES sans validation.
+- **Conséquences / limites** : propositions documentaires ; toute installation (Cloudflare, CrowdSec, proxy MCP, skills externes) reste soumise à validation.
+
+## DEC-084 - Ouverture ralentie, carré à 4 barres rebondissantes, hébergement hybride et candidats musique
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Ouverture** : timeline ralentie (`OPENING_TIMES`: convergence 2,35 s, tour 4,45 s, sortie 5,2 s, barre L 6,15 s, `finishAt` 9,65 s ; croissance du site 3,1 s) et lettres d'entrée légèrement plus lentes. Le flash blanc du L se condense en **4 barres lumineuses formant un carré** (`.mc-aperture-bar`), qui se referment sur le site miniature avec rebond (`back.out`), puis s'ouvrent par deux rebondissements (`back.out` / retour / poussée) avant de sortir de l'écran pendant que le site grandit ; fond de l'ouverture assombri pour détacher les barres. Aperçu : `1a41d4f...` → `b1017bb9c9be288b`.
+- **Hébergement hybride Netlify + box** : le mécanisme `boxRedirect.ts` existant est conservé ; `VITE_BOX_URL` documenté dans `.env.example` ; procédure ajoutée dans `docs/specs/SECURITE_COMPLEMENTAIRE_V1.md` §5 (variable Netlify, CSP `connect-src`, `COMPANION_ALLOWED_ORIGINS` sur la box, tunnel Cloudflare/ngrok sortant, Porte unique conservée, Tailscale admin seulement, aucun port direct).
+- **Musique** : analyse des 5 fichiers fournis (`docs/AUDIO_CANDIDATS.md`) ; les 3 titres actuels portent des métadonnées commerciales (no/vox, Ashafar) ; les 2 titres Sub_Clair (`Trap Instrumental` 2:15, `Disco Instrumental` 2:21) sont sur Pixabay (Content License). Page d'écoute privée `_candidats-audio/index.html` (non publiée). Orientation : Trap Sub_Clair pour un edit d'ouverture (build 0–11 s, drop ~0:12), Disco pour la section box/écosystème ; autres pistes libres listées (Pixabay, Chosic, FMA, Incompetech, Uppbeat, Bensound, Mixkit, YouTube Audio Library). **Aucun titre remplacé tant que l'utilisateur n'a pas choisi.**
+- **Conséquences / limites** : ralentissement de l'ouverture à ~9,7 s de timeline (≈11,8 s avec préchargement) ; prévoir `wait` plus long dans les preuves/QA ; remplacement musical et synchronisation beat-to-animation à faire après choix.
+
+## DEC-085 - Ouverture en 4 grandes bandes blanches synchronisées, musique en ligne et page d'écoute
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Ouverture** : le « carré » devient **4 grandes bandes blanches unies** (haut, bas, gauche, droite) qui couvrent tout l'écran au moment du flash du L, puis s'écartent progressivement en formant une ouverture carrée centrale qui **rebondit** (0 → 0,42 → 0,33 → 0,79 → 0,69 → 1 sur 3,1 s). Le site au centre est piloté par **la même progression** que les bandes (`progress.p`) : son échelle suit exactement chaque rebond. Fond uni `#fbfdff` sans dégradé ni ombre pour éviter toute couture au centre ; `rotationX` supprimé. Aperçu public reconstruit (empreinte source `d792e3672f5c7ab8`).
+- **Musique / site en ligne** : l'URL publique est `https://miles-companion.netlify.app`. Constat : le build actuellement déployé sur Netlify est ancien et `/assets/audio/*.mp3` y répond `text/html` (fallback SPA) → le lecteur affiche 0 s. En local, le nouveau build renvoie `206 audio/mpeg` et charge les 3 pistes. Cause racine : `public/assets/audio/` n'est pas encore dans Git et les changements ne sont pas commités/poussés. Ajout dans `netlify.toml` de règles `404` pour `/assets/*` et `/app/*` (fichier `public/404.html`) afin qu'un asset manquant ne soit jamais servi en HTML. **Aucun commit/push effectué.**
+- **Page d'écoute privée** (`_candidats-audio/index.html`) : `preload="auto"`, chargement explicite JS, badge de durée (« Prêt — 2:15 »…), message d'erreur avec lien direct vers le MP3. Les 5 fichiers y sont lisibles (test Playwright/file:// : durées 135 s, 141 s, 246 s, 167 s, 165 s).
+- **Conséquences / limites** : la mise en ligne du nouveau build (avec les MP3 suivis par Git) reste à faire après accord ; le choix des titres libres et le remplacement des 3 morceaux commerciaux restent en attente de la décision utilisateur.
+
+## DEC-086 - Bande-son 100 % libre : Trap Sub_Clair (intro) + Disco Sub_Clair (suite), sans push Netlify
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, sur décision utilisateur.
+- **Musique** : seuls les morceaux libres sont utilisés. Trap Instrumental (Sub_Clair, Pixabay
+  629686) pour l'ouverture / Deux idées / Deux créateurs (repères 0:00, 0:40, 1:24) et Disco
+  Instrumental (Sub_Clair, Pixabay 626296) pour La Miles Box / film / écosystème / ensemble /
+  outro (repères 0:00, 0:28, 0:56, 1:24, 1:52) ainsi que `/partenaires` et `/soutenir`.
+  `src/lib/soundtrack.ts` passe à 2 pistes / 8 sections, `TRACK_VERSION = "20261224a"`.
+- **Fichiers** : sources Pixabay normalisées localement (deux passes `ffmpeg loudnorm`, cible
+  -15 LUFS / -1,5 dBTP ; mesures finales -15,2 LUFS pour les deux, crêtes -7,1 et -4,6 dBFS),
+  encodage MP3 192 kbit/s 48 kHz stéréo, dans `public/assets/audio/sub_clair-trap-instrumental.mp3`
+  et `sub_clair-disco-instrumental.mp3`. Les 3 MP3 commerciaux sont retirés de `public/assets/audio/` et de
+  `_candidats-audio/` (ils restent uniquement dans les Downloads d'origine, hors projet).
+- **Licence** : Pixabay Content License (usage commercial et modification autorisés, attribution
+  non obligatoire, revente du fichier seul interdite). `THIRD_PARTY_NOTICES.md` et
+  `docs/AUDIO_CREDITS.md` mis à jour.
+- **Netlify / box** : aucun commit ni push (demande explicite) ; `VITE_BOX_URL` reste vide car
+  l'URL publique de la box n'est pas connue. Autres pistes libres proposées dans
+  `docs/AUDIO_CANDIDATS.md` §6 (Lifestyle Instrumental, Cinematic Intro, Disco House, Tech House,
+  Rap Trap Instrumental, Build Up / Power Build, etc.).
+
+## DEC-087 - Ouverture : bordure noire, rebonds fluides, lettres MILES désalignées, musique de fin Bombin
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Bandeaux blancs** : ajout d'un cadre noir sur les bords les plus éloignés de l'écran
+  (`.mc-shutter-frame`, `box-shadow` intérieur `clamp(12px, 2.2vmin, 24px) #020308`) pour
+  que les 4 bandes blanches restent distinctes du fond clair et des bords. Le fond derrière
+  la miniature passe en noir uni `#020308` (plus de dégradé bleu qui se confondait avec le
+  site) et ne change plus de couleur pendant l'agrandissement.
+- **Fluidité des rebonds** : les segments utilisent tous `sine.inOut` (vitesse nulle aux
+  extrema, aucune rupture de vitesse) avec une séquence amortie 0 → 0,40 → 0,31 → 0,74 →
+  0,64 → 0,93 → 0,89 → 1 sur 3,1 s. Le rendu WebGL des lettres 3D (`CurtainWord3D`) s'arrête
+  après la disparition du portail (`gateFadeAt + 0,35 s`) pour libérer le GPU pendant
+  l'agrandissement.
+- **Texte MILES 3D** : les lettres ne sont plus alignées droit sur une ligne fixe ; chacune
+  a sa propre hauteur, son inclinaison (`LETTER_STYLE` : décalages x/y/z et rotations
+  x/y/z) et un léger flottement sinusoïdal continu désynchronisé. Les transitions
+  d'arrivée, de sortie et de bascule du L vers la barre partent de cette pose inclinée
+  (continuité, pas de saut).
+- **Musique de fin** : ajout de `bombinsound-retro-funky-groove-2.mp3` (Bombinsound,
+  Pixabay 622860, « Retro Funky Groove Version 2 — Lightweight Funk », 63,97 s, normalisé
+  à -15,2 LUFS / crête -4,1 dBFS, MP3 192 kbit/s 48 kHz). `src/lib/soundtrack.ts` passe à
+  3 pistes : Trap Sub_Clair (intro/récit), Disco Sub_Clair (box/écosystème), Bombinsound
+  (Construire ensemble / outro / `/soutenir`) ; `/partenaires` garde Disco ;
+  `TRACK_VERSION = "20261224b"`.
+- **Vérifications** : `tsc` OK, `npm test` 60/60, `pytest` ciblé 50 passed, QA aperçus
+  0 erreur ; `/apercu?vue=musique` charge Trap (intro), Disco (La Miles Box) puis Bombin
+  (Construire ensemble) en `206 audio/mpeg` ; builds public/Companion empreinte source
+  `3e890690b176dab1`. Toujours aucun commit ni push Netlify ; `VITE_BOX_URL` vide.
+
+## DEC-088 - Ouverture : cadre blanc rectangulaire fin taillé comme le site ; balayage final animations/couleurs
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Ouverture** : le rideau n'est plus 4 panneaux pleine hauteur ni une ouverture carrée. Les 4 bandes
+  blanches forment un **cadre rectangulaire fin** (`bandThickness = clamp(12..30 px)`, ~27 px à
+  1200×760) qui entoure exactement la miniature du site (même format 16:10 que la page) : le cadre
+  est « taillé comme le site ». Échelle de la miniature = échelle du cadre, rebonds `sine.inOut`
+  fluides : 0,30 → 0,46 → 0,39 → 0,72 → 0,63 → 0,90 → 0,86 → 1,00 sur 3,1 s. Fond noir uni
+  `#020308` ; le cadre est poussé hors écran quand le site atteint 100 %. Le rendu WebGL des lettres
+  reste arrêté après `gateFadeAt + 0,35 s`.
+- **Balayage final (site public)** : ajout dans `src/pages/presentation.css` d'une couche
+  d'animations/décors doux : halos bleu/violet/cyan dérivants derrière les sections (`.mp-seq::after`,
+  `.mp-support-section::after`), respiration du halo du héros et du héros de soutien, dégradés animés
+  sur les titres (`mp-hero-line--2`, `mp-support-hero h1`), sur-titres et barre de progression avec
+  liseré lumineux animé, lueur des logos, bordures dégradées des cartes animées au survol, liens avec
+  soulignement dégradé, pastilles de statut colorées, pied de page avec liseré animé. Toutes les
+  nouvelles animations sont désactivées en `data-motion="reduce"` et `prefers-reduced-motion`.
+  Les boutons StarBorder ne sont pas restructurés (seule une lueur/translation au survol est ajoutée).
+- **Vérifications** : `tsc` OK, `npm test` 60/60, `pytest` ciblé 50 passed, QA aperçus 0 erreur,
+  `/soutenir` et `/partenaires` sans erreur ni débordement ; captures ouverture 6,35 / 6,7 / 8,0 /
+  8,7 s et héros/section. Build public et Companion empreinte source `0b8922c9e877d21e`.
+  Toujours aucun commit ni push Netlify ; `VITE_BOX_URL` vide.
+
+## DEC-089 - 3D MILES refaite (dégradé bleu-cyan-violet) et battements remplacés par une révélation 3D + glissement lumineux
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **3D MILES (`CurtainWord3D.tsx`)** : matériau refait pour supprimer les taches de texture/couleur/lumière : environnement studio équirectangulaire doux généré en canvas (dégradé + grandes zones lumineuses, plus de panneaux durs), éclairage homogène (hémisphère + key blanc + fill bleu + rims cyan/violet), normales d'origine conservées (plus de `computeVertexNormals` sur géométrie existante), doublon « rim » supprimé (il causait du z-fighting pointillé), matériau `MeshPhysicalMaterial` avec `vertexColors` : dégradé maîtrisé bleu électrique → cyan → indigo → violet sur tout le mot, clearcoat, reflets doux. Pose volontairement désalignée conservée.
+- **Battements supprimés** : plus de « respiration » du mot (pulse scale/rotation), plus de variation d'échelle pendant le tour, plus de rebonds du site pendant l'agrandissement, plus de `zoomPulse` caméra dans `BoxStage`, animation `mp-halo-breathe` retirée.
+- **Remplacement créatif** : le cadre rectangulaire blanc fin et la miniature avancent en **croissance monotone fluide** (`power3.inOut`, 2,85 s) ; la miniature arrive en **carte 3D légèrement inclinée** (rotationX 9°, rotationY -7°, y 24 px) et se redresse progressivement à plat pendant l'agrandissement ; un **unique glissement lumineux** (`.mc-shutter-sweep`, screen) traverse l'écran pendant la révélation.
+- **Vérifications** : `tsc` OK, `npm test` 10 fichiers / 69 tests OK, build public empreinte `0b62828579b14070`, captures 3D à 1,8 / 2,3 / 3,3 / 4,0 s et révélation 6,45 / 6,9 / 7,35 / 7,85 / 8,65 s ; poussé sur GitHub `main` (`4529a6c`). Netlify toujours bloqué par les crédits du compte.
+
+## DEC-090 - Système de like réintégré au site public + prompt de lancement ami
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Like** : `LikeCard` (vote J'aime / J'aime pas, un vote par navigateur, modifiable/retirable, totaux réels via `/api/vote`) est réintégré dans le pied de page public (`PublicFooter`, visible sur `/`, `/soutenir`, `/partenaires`) dans une section « Ça vous a plu ? ». Styles sombres `.mp-like*` ajoutés dans `presentation.css`.
+- **API locale** : `e2e/static-server.mjs` implémente le même contrat `/api/vote` (GET/POST, cookie HttpOnly `miles_local_voter`, stockage JSON temporaire `miles-local-votes.json`) pour que le like fonctionne en aperçu local sans Netlify. En production, la fonction Netlify `netlify/functions/api.mjs` (`@netlify/blobs`, store `miles-public-v2`) reste l'API de référence.
+- **GitHub** : site public et dernier correctif poussés sur `main` (`145b365`) ; dépôt public, branche par défaut `main` ; les routes et fichiers du cockpit de contrôle sont conservés. L'ancienne version de présentation n'est pas sur `main`.
+- **Prompt ami** : `docs/PROMPT_AMI_LANCEMENT_SITE.md` contient le prompt complet (clone `main`, `npm ci`, build `VITE_PUBLIC_COPY=1`, lancement `node e2e/static-server.mjs dist 4181`, contrôles like/ouverture/pages, ne pas publier sur Netlify).
+- **Vérifications** : `tsc` OK, `npm test` 69/69, build public `cfc86521c989061f` ; test Playwright local : GET/POST `/api/vote` 200, vote J'aime 0→1, retrait 1→0, aucune erreur ; footer desktop/mobile sans débordement. Netlify reste bloqué par les crédits du compte.
+
+## DEC-091 - Vote officiel vérifié par e-mail ou compte du site
+
+- **Date** : 2026-12-24
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Principe** : un vote (J'aime / J'aime pas) n'est compté dans les totaux officiels que si l'identité est vérifiée :
+  - **e-mail** : demande de confirmation (`POST /api/vote/request`) → jeton aléatoire 24 octets, durée 30 min, usage unique → e-mail Brevo avec bouton « Confirmer mon vote » (`GET /api/vote/confirm?token=...`) → vote officiel enregistré + cookie `miles_verified` signé ;
+  - **compte du site** : `POST /api/account/register` (e-mail + mot de passe ≥ 8 caractères, `scrypt` + sel) ou `POST /api/account/login` → cookie de session `miles_account` signé HMAC (30 jours) → vote direct.
+  - Unicité : identité = SHA-256 de l'e-mail normalisé ; un même e-mail (compte ou confirmation) n'a qu'un vote officiel, modifiable/retirable. Stockage Netlify Blobs `miles-public-v2` : `official/<hash>/<horodatage>-<aléa>-<u|d>`, `pending-vote/<token>`, `account/<hash>`.
+- **API** : `netlify/functions/api.mjs` réécrit (vote officiel, confirmation e-mail, comptes, endpoints `/api/account/me|logout`) ; Brevo via `BREVO_API_KEY` / `BREVO_FROM_EMAIL` / `BREVO_FROM_NAME` / `PUBLIC_SITE_URL` (sans clé Brevo, la voie e-mail répond 503 avec message clair, la voie compte fonctionne). Documentation `docs/VOTE_OFFICIEL.md` et `.env.example`.
+- **UI** : `LikeCard.tsx` réécrit — panneau de vérification avec onglets « Par e-mail » / « Mon compte », formulaire e-mail, attente avec polling automatique, formulaires compte (créer / se connecter), badge « Vote officiel vérifié », déconnexion. Styles sombres ajoutés dans `presentation.css`.
+- **Aperçu local** : `e2e/static-server.mjs` implémente le même contrat ; en mode local l'e-mail n'est pas réellement envoyé, la réponse fournit `localConfirmUrl` et l'UI affiche « Confirmer mon vote (aperçu local) ». Stockage JSON temporaire, supprimé après tests.
+- **Vérifications** : `tsc` OK, `node --check` OK, parcours e-mail testé (0 → 1 → 0 → J'aime pas), parcours compte testé (création + vote, déconnexion, connexion + changement de vote), aucun débordement mobile ; build public `68d696d47761607e` ; à pousser sur GitHub `main` + Netlify toujours bloqué crédits.
+
+## DEC-092 - Vote officiel en pop-up + redirection boîte mail, anti-spam ; 5 musiques avec fondu croisé ; MILES métallisé miroir
+
+- **Date** : 2026-12-25
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **Vote / like** : section « Ça vous a plu ? » mise en valeur (carte en verre, titre agrandi, boutons 58 px) ; vérification déplacée dans une **pop-up modale** (portal `body`, Escape/clic extérieur pour fermer, étapes 1-2-3, message clair « un seul clic sur le bouton dans l'e-mail suffit »). En production, ouverture automatique d'un onglet sur la boîte mail détectée (Gmail, Outlook/Hotmail, Yahoo, iCloud, Orange, Free, La Poste, Proton) dès l'envoi réussi ; en local, bouton « Confirmer mon vote (aperçu local) ». Anti-spam : limite `email` 5/min + 25/h par IP, cooldown 30 s par e-mail (`vote-throttle/<hash>`), délai Brevo 9 s max, jeton 24 octets à usage unique 30 min ; boutons Renvoyer / Modifier l'adresse.
+- **Musique** : ajout de deux compositions originales Milescorp générées par `scripts/generate-original-tracks.py` et normalisées : `miles-lueur-original.mp3` (« Lueur », 96 s, 90 BPM, écosystème) et `miles-nuit-douce-original.mp3` (« Nuit douce », 88 s, 72 BPM, outro + `/soutenir`). 5 pistes / 8 sections, `TRACK_VERSION = 20261225a`. `Soundtrack.tsx` passe en **crossfade à deux decks** (fondu croisé cosinus/sinus 1,8 s, aucun silence) ; en fin de piste, enchaînement sur la piste suivante (pas de boucle immédiate).
+- **3D MILES** : environnement studio 2048×1024 avec grandes boîtes à lumière et reflets bleus/cyan/violet, matériau `MeshPhysicalMaterial` plus métallique (metalness 0,86, roughness 0,14, clearcoat, envMapIntensity 1,55) tout en gardant le dégradé de couleurs de sommets — rendu chromé brillant avec reflets miroir.
+- **Vérifications** : `tsc` OK, `npm test` 69/69, `node --check` OK, build public `4b3f9ca1d3fb95f2`, captures 3D 2,3/3,3/4,0 s, pop-up desktop + mobile (390 px sans débordement), 5 requêtes audio 206 en aperçu sans erreur.
+- **À faire / externe** : pousser GitHub `main` ; configurer `BREVO_API_KEY` + `BREVO_FROM_EMAIL` dans Netlify pour l'envoi réel; crédits Netlify pour publier.
+
+## DEC-093 - 3D MILES acier brossé/miroir + reflet au sol, guillemets pop-up, MCP Brevo
+
+- **Date** : 2026-12-25
+- **Décidé par** : Agent A, à la demande utilisateur.
+- **3D MILES** : deuxième passe photoréaliste : matériau `MeshPhysicalMaterial` métal poli (`metalness 1`, `roughness` pilotée par une carte de micro-rayures procédurale + bump, clearcoat), environnement studio neutralisé (reflets argentés + accents cyan/bleu/violet) avec boîtes à lumière nettes, palette de sommets argent/glacier très légèrement teintée ; ajout d'un **reflet miroir au sol** (groupe miroir miroir y, opacité 0,15) visible pendant la pose des lettres et masqué pendant le tour. Captures 2,3 s / 3,3 s OK.
+- **Pop-up** : groupe `« J'aime »` / `« J'aime pas »` rendu insécable (`&nbsp;` + `.mp-like-modal-choice` nowrap) et fortes consignes « Confirmer mon vote » insécables ; titre borné (`overflow-wrap`, `text-wrap: balance`, `overflow-x: clip`) pour que les guillemets ne sortent plus du cadre, y compris à 390 px.
+- **MCP Brevo** : serveur MCP stdio sans dépendance `Milescorp/tools/brevo-mcp/server.mjs` (outils `brevo_status`, `brevo_list_senders`, `brevo_add_sender`, `brevo_send_email`, `brevo_send_test_vote_email`, `brevo_list_events`), ajouté à `C:\Users\StanC\.config\opencode\opencode.json` (namespace `brevo` chargé). Clé lue dans `BREVO_API_KEY` ou `C:\Users\StanC\.config\opencode\brevo-api-key.txt` (jamais dans le dépôt/chat). README `Milescorp/tools/brevo-mcp/README.md`.
+- **Vérifications** : `tsc` OK, `npm test` 69/69, build public `22e2ceb530259539` ; MCP testé en JSON-RPC (initialize, tools/list, brevo_status sans clé → message d'aide) ; poussé GitHub `main` (commit site à suivre). Netlify toujours bloqué crédits ; clé Brevo à créer par l'utilisateur.
+
+## DEC-094 - Ouverture photoréaliste MILES : film Blender Cycles hybride + automatiseur
+
+- **Date** : 2026-12-25 / 2026-12-26
+- **Décidé par** : Agent A, à la demande utilisateur (cadrage : hybride, acier brossé bleu foncé MILES, histoire actuelle plus cinématographique, 1440p 60 fps, GPU autorisé, temps illimité).
+- **Film** : `miles-companion-site/tools/intro-film/miles_intro_film.py` (Blender 5.3 headless + Cycles OptiX, RTX 3050 Ti 4 Go) — 372 images 2560×1440 à 60 fps (6,2 s), 48 spp adaptatif 0,012, import `miles-text.glb`, acier brossé PBR anisotrope (UV planaires XZ, bruit étiré, bump), sol miroir bleu nuit, studio de lames (key blanc froid derrière caméra + cyan + bleu + violet + rim), anneau, néons bokeh, caméra 44→50 mm / f/2,0→f/4,0, DOF, motion blur, animation image par image. Rendu : 22:07→22:42 (~35 min, ≈5,5 s/image).
+- **Récit conservé** : convergence M/I (gauche), L (haut), E/S (droite) 0–2,35 s ; tour complet 2,75–4,45 s ; sortie M/I/E/S 4,45–4,95 s ; L couché puis bascule à 4,95 s vers une barre acier biseautée propre (mêmes dimensions, flare radial + streak en post pour masquer), le sol est masqué à 4,95 s ; barre pleine largeur à 5,2 s puis remplit l'écran en bleu → blanc jusqu'à 6,15 s.
+- **Post-traitement** : `post.py` (OpenCV/NumPy, 4 workers, 299 s pour 372 images) — bloom multi-échelle, streak anamorphique, halo bleu nuit, poussière additive, flare de bascule à 4,95 s, aberration chromatique, vignette, étalonnage noirs `#020308` + contraste + saturation froide, grain animé, fondu au blanc 6,00→6,17 s.
+- **Automatiseur** : `auto.py` (`preview`, `final`, `encode`, `status`) : rendu par lots de 62 images avec reprise, post parallèle, encodage ffmpeg (MP4 H.264 High@L5.1 yuv420p faststart CRF 20, WebM VP9 CRF 34, 720p CRF 20, poster WebP), QA ffprobe + luminosité, journal `build/pipeline.log`. `tools/intro-film/README.md` documente la chaîne.
+- **Livrables** (dans `public/assets/`) : `video/miles-intro-1440p.mp4` 22,02 Mo (2560×1440, 60/1, 372 images, 6,2 s), `video/miles-intro-1440p.webm` 13,30 Mo, `video/miles-intro-720p.mp4` 2,54 Mo, `img/miles-intro-poster.webp` 35 Ko. QA `build/final/qa.json` : 372/372 images brutes et étalonnées, 0 échantillon sombre.
+- **Intégration site** : `CurtainReveal.tsx` joue le film muet en overlay synchronisé à la timeline GSAP (recalage dérive > 120 ms en lecture, suivi à l'arrêt), sources 1440p WebM+MP4 sur desktop, 720p MP4 seul en mobile/portrait (contenu, `object-fit: contain`), `FILM_WAIT = 4000 ms` puis repli automatique sur `CurtainWord3D` (WebGL), filtre des erreurs `<source>` (une source indisponible ne condamne pas le film), bouton Passer, mouvement réduit, calques DOM de l'ancienne scène masqués en mode film (`.mc-gate--film`). `src/lib/openingFilm.ts` + 3 tests. `Apercu.tsx` : note mise à jour.
+- **Vérifications** : `tsc` OK ; `npm test` **72/72** ; build public `94dbe8fa34532a0d` (139 fichiers, vidéos incluses) ; `node tools/intro-film/qa-site.mjs` **QA SITE OK** (0 erreur console) : desktop 1440×900 WebM 1440p 2560×1440, lecture réelle (vidéo en lecture, currentTime 3,892 s), ouverture terminée en **12,47 s** (préchargement 3 s + chargement vidéo + film + miniature + révélation), portail retiré, héros affiché, styles nettoyés ; skip OK ; mobile 390×844 source 720p MP4 + `contain` ; repli WebGL OK en bloquant les vidéos ; captures dans `tools/intro-film/build/site-qa/`.
+- **Nexus** : compétence `rendu-3d-photorealiste` créée avec retour d'expérience MILES ; `blender-animation` pointe vers elle.
+- **Reste / externe** : publication Netlify toujours bloquée par les crédits ; MCP Brevo à recharger (redémarrage OpenCode) et e-mail de vote réel à vérifier ; intermédiaires `tools/intro-film/build/` non versionnés.
+
+## DEC-095 - Ouverture MILES v2 : EXR linéaire + HDRI art-dirigé + LUT AgX + correction du grain
+
+- **Date** : 2026-12-26
+- **Décidé par** : Agent A, à la demande utilisateur (v1 jugée « pas du tout » réaliste : I coupé, faux brossage, transition artificielle, grain dans le texte).
+- **Diagnostic** : (1) le I et le S passaient sous le plan du sol (offsets -0,08/-0,09 vs sol à -0,545) → offsets adoucis et sol à -0,70 ; (2) les bandes du faux brossage venaient du bruit procédural 3D, pas du GLB (maillages fermés, biseaux lissés) ; (3) un bump de 0,22 sur la carte de brossage diffusait les reflets en aspect satin mat ; (4) le grain venait du grain filmique du post à 1,0× (bruit HF lettres 0,0042→0,0072, fond 0,0020→0,0064) + du débruitage OptiX à 32 spp sur l'acier anisotrope (bruit HF 0,0049 ; OIDN 128 spp : 0,0020) ; (5) la bascule L→barre par cube propre + flare était peu lisible.
+- **Méthode** : reverse engineering complet de `squirrel-view-opus-5-6` (MIT) — EXR linéaire beauty+mist, Cycles 26–56 spp + OIDN, LUT AgX MHC 65³ OpenColorIO, glare PSF 1/r² + bloom multi-échelle, franges ±0,055 %, grain en tuiles prégaussées, étalonnage — documenté dans `Nexus/workspaces/competences/rendu-3d-photorealiste/REVERSE-SQUIRREL-VIEW.md` et `CONNAISSANCES.md` §10–11.
+- **Film v2** (`tools/intro-film/miles_intro_film.py`) : rendu EXR linéaire 16 bits 2560×1440 60 fps, Cycles OptiX + **OpenImageDenoise** (RGB+albedo+normal, prefilter Accurate), 32 spp (≈7 s/image), rebonds max 6 / diffuse 2 / glossy 3 / transmission 0 ; studio HDRI `assets/miles_studio_2k.hdr` (dérivé CC0 Poly Haven `studio_small_09` de Sergej Majboroda : murs écrasés, sources recolorées, panneaux MILES blanc froid/cyan/bleu/violet + dégradés verticaux par lettre, rims, couverture zénith/nadir) ; acier brossé PBR : cartes 4096² normalisées 8 bits (`brush_rough.png` 0..1 → MapRange 0,016–0,135 ; `brush_height.png`), anisotropie 0,65, bump 0,02 ; sol diélectrique sombre (roughness 0,135) + cyclorama mat ; boîte frontale animée seulement pendant le spin ; **barre émettrice pure** (Emission, ColorRamp bleu→blanc→bleu en X × cœur chaud en Y × `GlowGain` 3,2→~13), le L se couche 4,45–4,98 s avec pré-incandescence puis disparaît dans l'embrasement, largeur pleine 5,42 s, hauteur pleine 5,90 s, sol/cyc masqués 5,46 s.
+- **Post v2** (`post.py`) : EXR → halo bleu nuit + poussière additive → glare PSF 1/r² + bloom (pulse ×1,75 à 4,985 s) + streak → vignette 28 % → franges 0,00055 → LUT AgX MHC 65³ (`assets/agx.npz`, générée par `export_lut.py`/PyOpenColorIO de Blender) → étalonnage hauts froids/ombres bleu nuit, saturation 1,12 → grain filmique **0,32×** → blanc final 5,98→6,15 s. 372 images en 710 s (4 workers).
+- **Automatiseur v2** : `auto.py` (`preview`, `final`, `encode`, `status`) — rendu EXR par lots de 62 avec reprise, post 4 workers, encodage MP4 CRF 17 / WebM VP9 CRF 30 / 720p CRF 20 / poster WebP, QA ffprobe + luminosité. Assets : `miles_studio_2k.hdr` (2,19 Mo), cartes (1,53/1,38 Mo), `agx.npz` (3,51 Mo), source CC0 (6,02 Mo).
+- **Livrables v2** (dans `public/assets/`) : `video/miles-intro-v2-1440p.mp4` **8,56 Mo** (H.264 High@L5.1, 2560×1440, 60/1, 372 images, 6,2 s), `video/miles-intro-v2-1440p.webm` **3,47 Mo** (VP9), `video/miles-intro-v2-720p.mp4` **1,40 Mo**, `img/miles-intro-v2-poster.webp` 6 Ko. Anciens fichiers v1 retirés de `public/assets/`. QA `build/v2/final/qa.json` : 372/372 EXR et PNG, 0 échantillon sombre.
+- **Site** : `openingFilm.ts` + test et `CurtainReveal.tsx` pointent sur les noms v2 (cache-busting) ; `qa-site.mjs` mis à jour ; `THIRD_PARTY_NOTICES.md` crédite Poly Haven `studio_small_09` (Sergej Majboroda, CC0) et le HDRI dérivé.
+- **Vérifications** : `tsc` OK ; `npm test` 72/72 ; build public `ff2721fb347751c1` (139 fichiers) ; `qa-site.mjs` **QA SITE OK** (0 erreur console) : desktop WebM v2 2560×1440, lecture réelle (currentTime 4,037 s), ouverture terminée en **12,44 s**, portail retiré, héros affiché ; skip OK ; mobile 390×844 source 720p v2 `contain` ; repli WebGL OK ; aperçu inline `/apercu` vérifié (film v2 en lecture, 0 erreur) ; captures `tools/intro-film/build/site-qa/`.
+- **Aperçus** : `tools/intro-film/build/v2/preview/final_contact_sheet.png`, `animatic_640.mp4`, `hero_pose_1440.png`, `hero_barre_1440.png` ; crop de contrôle sans grain `build/v2/preview/crop_150_oidn32.png`.
+- **Reste / externe** : crédits Netlify pour publier ; redémarrage OpenCode pour le MCP Brevo + vérification e-mail de vote réel ; intermédiaires `build/` non versionnés.
+
+## DEC-096 - Ouverture MILES v2.1 : fluidité de l'animation et netteté navigateur (MP4 prioritaire)
+
+- **Date** : 2026-12-26
+- **Décidé par** : Agent A, à la demande utilisateur (vidéo molle dans le navigateur, animation peu fluide avec ralentissements trop prononcés).
+- **Flou navigateur** : mesuré à l'image 150 — Laplacien moyen 1,38 pour le WebM VP9 CRF 30 contre 1,93 pour le MP4 H.264 CRF 17 et 1,89 pour l'image étalonnée ; Chrome/Firefox prenaient le WebM en premier. Correctifs : **MP4 H.264 en première `<source>`** (décodage matériel, net et fluide), WebM VP9 **CRF 24** en repli (5,31 Mo, Laplacien 1,21, encore plus mou que le MP4 mais secours), recalage `currentTime` sur la timeline GSAP seuillé à **300 ms** au lieu de 120 ms (plus de micro-seeks en lecture).
+- **Fluidité animation** : caméra en **spline de Hermite/Catmull-Rom non uniforme** (vitesse continue aux clés, 0,45–1,38 u/s mesuré) au lieu de smootherstep par segment (vitesse nulle à chaque repère, chute à 0,23 puis pic à 1,6) ; entrées raccourcies (durées 1,12–1,72 s, easing sinus) ; **tour complet 2,35–4,30 s** (0,15·p + 0,85·sinus, vitesse max ~4,6°/image, sans long palier) ; sortie M/I/E/S 4,30–5,05 s en p^1,65 (au lieu de p^2,4) ; L qui se couche 4,30–4,98 s et hauteur de barre 5,42–5,90 s en sinus fluide ; boîte frontale animée 2,12–4,48 s ; les repères de post (allumage 4,98 s, blanc 5,98–6,15 s) sont conservés.
+- **Nouveaux rendus** : 372 images 2560×1440 32 spp OIDN en 35 min 32 s (14:15→14:51) ; post 4 workers 788 s ; encodage MP4 CRF 17 **8,95 Mo** (16,4 s), WebM VP9 CRF 24 **5,31 Mo** (36,7 s), 720p CRF 20 **1,50 Mo**, poster 6 Ko. QA `build/v2/final/qa.json` : 372/372 EXR et PNG, 0 sombre.
+- **Vérifications** : `tsc` OK ; `npm test` 72/72 ; build public `fc75220c696979cc` (139 fichiers) ; `qa-site.mjs` **QA SITE OK** : navigateur charge le **MP4 1440p** (`currentSrc` .mp4, 2560×1440), lecture réelle (currentTime 3,95 s), ouverture en **12,94 s**, portail retiré + héros affiché, skip OK, mobile 720p `contain`, repli WebGL OK ; `/apercu` charge et lit le MP4, 0 erreur ; captures `tools/intro-film/build/site-qa/`.
+- **Documentation** : README v2.1 (repères, caméra, QA), Nexus `CONNAISSANCES.md` §11 (MP4 prioritaire, spline caméra, seuil 300 ms), aperçus `build/v2/preview/{final_contact_sheet.png,animatic_640.mp4,hero_pose_1440.png,hero_barre_1440.png,crop_150_oidn32.png}`.
+- **Reste / externe** : crédits Netlify pour publier ; redémarrage OpenCode pour le MCP Brevo + e-mail de vote réel.
+
+## DEC-097 - Film de presentation MILES v3 « L'idee prend corps » : cadrage 32 s 4K 120 fps, look-dev v3.0 non photorealiste -> refonte v3.1, automatiseur v3
+
+- **Date** : 2026-12-26
+- **Decide par** : Agent A (OpenCode), a la demande utilisateur. Film separe du site (le site garde son ouverture 1440p60 et son boitier interactif ; « le site on garde comme nous sommes »).
+- **Cadrage valide** : 32 s, 3840x2160, 120 i/s natif, 16:9 = 3 840 images ; 10 plans (studio lettres 0-3 s ; M -> monogramme 3-5,5 s ; hero boite 5,5-8 s ; eclate + composants PC/ESP32 8-13 s ; allumage 13-15,5 s ; nature 15,5-18,5 s ; bureau 18,5-21,5 s ; salon 21,5-24,5 s ; retour lettres 24,5-27,5 s ; end-card 27,5-32 s). Lettrrage option A (meme serif retravaille, delies epaissis, M monogramme derive), zero humain, musique inedite sans voix off, prenoms **Stan & Adam** sur l'end-card, assets Poly Haven CC0 + procedural, 32 spp final / 64 spp preuves, OIDN RGB_ALBEDO_NORMAL + ACCURATE + HIGH + seed anime, passes Denoising Data en EXR MultiLayer, pas de sampling adaptatif, tests 12-24 images consecutives en lecture reelle.
+- **Look-dev v3.0 (brouillon, non photorealiste)** : 10 stills 1280x720 40 spp (`tools/intro-film/build/v3/lookdev/png/shot01..10.png`), end-card (contraste WCAG median 12,64:1 ; 91,8 % des pixels du mot > 4,5:1 ; `endcard_metrics.json`), legendes 01-06 sur le plan 4, projection MILES sur le plan 8, planche `build/v3/lookdev/board/planche_look_v3.png`. Verdict utilisateur : pas photorealiste (aspect modelise). Diagnostic dans `Nexus/workspaces/recherches/miles-film-v3/DIAGNOSTIC-PHOTOREALISME.md` : geometrie trop simple, materiaux proceduraux pauvres, bleu trop sature, lumiere plate, decors peu denses ; source Squirrel View relue (textures 4K multi-echelles en metres, bump 4 echelles, ciel physique + soleil dur, EXR MultiLayer, post lineaire).
+- **Refonte v3.1** : plan pilote hero boite (textures PLA 4K procedurales, biseaux reels, studio a drapeaux noirs + softboxes a degrade + light linking, HDRI enrichi), puis decors PBR 4K (Poly Haven textures), cameras/DOF, post lineaire complet, modules separes valides par planches et crops 100 % 64 spp.
+- **Automatiseur v3** : `tools/intro-film/v3/auto.py` + `film_spec.json` + `README.md` ; commandes `status`, `assets`, `lookdev`, `compose`, `render` (lots avec reprise ; necessite `render_film.py` a ecrire), `encode`. Sorties lourdes sur `D:/MILES-film-v3` (C: ~14,6 Go libres, D: ~375 Go, E: ~437 Go). `auto.py status` OK : 10/10 stills look-dev, 0/3 840 images finales ; `auto.py assets` : 2 options manquantes seulement (numba, tesseract OCR).
+- **Materiel** : RTX 3050 Ti Laptop 4 Go VRAM, 16 Go RAM, i7-12650H -> 4K 120 fps native = 3 840 images, rendu long en lots (estimation 20-35 h+ selon densite) ; 4 Go VRAM = risque sur decors denses 4K 32-64 spp (tester, sinon tuiles/ferme ou GPU plus gros).
+- **Recherche web** : connecteur Perplexity indisponible (connexion de compte non aboutie cote interface, API payante) -> recherches gratuites par lecture directe (code Squirrel View MIT, docs Blender, API Poly Haven, articles publics).
+- **Reste** : plan pilote photorealiste v3.1, `render_film.py`, audio ; credits Netlify ; Brevo (redemarrage OpenCode).

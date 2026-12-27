@@ -77,7 +77,16 @@ from app.version import VERSION
 
 ROOT = Path(__file__).resolve().parent
 REPO_ROOT = ROOT.parents[2]
-DIST_DIR = ROOT / "dist"
+_BUNDLED_DIST_DIR = ROOT / "dist"
+# Le site public peut être servi depuis la partition persistante MILES_SITE
+# (MILES_SITE_DIR=/var/lib/miles-data/site/www). Si le dossier n'est pas encore
+# déployé (premier boot, QEMU), on retombe sur le build embarqué dans le slot.
+_SITE_OVERRIDE = os.environ.get("MILES_SITE_DIR", "").strip()
+DIST_DIR = (
+    Path(_SITE_OVERRIDE)
+    if _SITE_OVERRIDE and (Path(_SITE_OVERRIDE) / "index.html").is_file()
+    else _BUNDLED_DIST_DIR
+)
 ASSETS_DIR = ROOT / "assets"
 COCKPIT_DIR = REPO_ROOT / "assets" / "web"
 COCKPIT_PREFIX = "/cockpit/"

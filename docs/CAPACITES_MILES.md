@@ -1,5 +1,8 @@
 # Capacités MILES — état au 2026-12-20
 
+
+> **Modèle local - cible 2026-12-24 (DEC-080)** : la box est validee en reel avec `qwen2.5:3b` (1,9 Go). Le remplacement prevu a la prochaine mise a jour est **`bonsai-2:9b`** (Bonsai 2 9B de Prism ML sur base Qwen3.5-9B, poids ternaires, 3,2 Go dans Ollama, 262k contexte, tools/thinking/vision, Apache 2.0, necessite Ollama >= 0.40.6) — +1,3 Go par rapport a `qwen2.5:3b`, dans l'enveloppe autorisee de +2–3 Go. Replis : `granite4.2:3b` (2,2 Go) ou `qwen3.5:4b` (3,3 Go, deja present dans le conteneur local de test). A installer et qualifier sur la box (latence CPU 2 coeurs, memoire) quand le tunnel Tailscale sera de nouveau disponible ; aucune installation sur la box physique n'a ete faite. Pour Nexus (PC, RTX 3050 4 Go, 15,6 Go RAM), la cible est **Bonsai 2.5 27B** (Prism ML, Qwen3.8-27B ternaire, 5,99 Go PTQ1_0, 262k, tools/thinking/vision, Apache 2.0) via `llama-server` PrismML ; Magnitude (tiering GPU/RAM/SSD, Apache 2.0) reste une piste d'experimentation a valider. Telecharge et charge dans le conteneur Ollama local de test (`miles-ollama`, Ollama 0.40.16) ; pas encore sur la box.
+
 - **Auteur** : Agent A
 - **Périmètre** : checklist demandée par l’utilisateur (12 sections), statuts et preuves.
 - **Définitions de statut** (section 11 de la demande) :
@@ -97,7 +100,7 @@
 | Mini-PC Lenovo ThinkCentre M75q Tiny retenu | À vérifier — écart constaté | La box jointe via Tailscale le 2026-12-20 rapporte `HP ProDesk 405 G4 Desktop Mini` (HP, carte 8626, BIOS R24 02.09.00), pas un Lenovo M75q. Confirmer s’il s’agit d’une autre box ou d’un changement de matériel |
 | Configuration réelle du processeur vérifiée | Validée (matériel observé) | `AMD Athlon PRO 200GE w/ Radeon Vega Graphics`, 2 cœurs / 4 threads, 1 socket, 3,2 GHz max (`lscpu` sur la box, 2026-12-20) — différent du M75q annoncé |
 | Capacité et disposition des barrettes RAM vérifiées | Partielle | 6,7 Gio utilisables (`free -h`, 56 blocs mémoire) ; nombre de barrettes/slots à confirmer avec `dmidecode` (root) |
-| Capacité et état du SSD vérifiés | Partielle | NVMe 119,2 Go (`nvme0n1`) : ESP 487 Mo, swap 15,3 Go, racines A/B 26,1 Go, données 51,4 Go ; santé SMART à vérifier avec `smartctl` (root) |
+| Capacité et état du SSD vérifiés | Partielle | NVMe 119,2 Go (`nvme0n1`) : installation actuelle ab9 ESP 487 Mo, swap 15,3 Go, racines A/B 26,1 Go, données 51,4 Go ; santé SMART à vérifier avec `smartctl` (root). **Nouveau schéma preseed (DEC-081, à valider en QEMU avant tout déploiement)** : ESP 512 Mo, BIOS 1 Mo, swap 4 Go, racines A/B 21 Go, `MILES_DATA` 10 Go, `MILES_AI` 12 Go, `MILES_SITE` 2 Go, `MILES_MEDIA` = reste (≥ 8 Go ; ~41 Go sur 119 Go) pour vidéo/photo/audio à rétention quelques jours |
 | Debian installé et stable | Validée | box 1.2.0 slot A, services actifs, OTA A/B testée |
 | Démarrage automatique de MILES testé | Validée | `miles.service` actif au boot, `miles-companion`, `rauc`, `miles-ab-*`, Ollama |
 | Refroidissement et fonctionnement prolongé testés | À vérifier | pas de campagne thermique/endurance consignée |

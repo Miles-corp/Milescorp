@@ -27,14 +27,22 @@ PKNAME="$(lsblk -nro PKNAME "$ROOT_DEV" | head -n1)"
 DISK="/dev/$PKNAME"
 ROOT_B="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 5 {print $1; exit}')"
 DATA_DEV="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 6 {print $1; exit}')"
+AI_DEV="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 7 {print $1; exit}')"
+SITE_DEV="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 8 {print $1; exit}')"
+MEDIA_DEV="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 9 {print $1; exit}')"
 EFI_DEV="/dev/$(lsblk -nro NAME,PARTN "$DISK" | awk '$2 == 1 {print $1; exit}')"
-[[ -b "$ROOT_B" && -b "$DATA_DEV" && -b "$EFI_DEV" ]] || fail "partitions A/B/données/EFI incomplètes"
+[[ -b "$ROOT_B" && -b "$DATA_DEV" && -b "$AI_DEV" && -b "$SITE_DEV" && -b "$MEDIA_DEV" && -b "$EFI_DEV" ]] \
+    || fail "partitions A/B/données/IA/site/médias/EFI incomplètes"
 [[ "$(blkid -s TYPE -o value "$ROOT_DEV")" == "ext4" ]] || fail "slot A n'est pas ext4"
 [[ "$(blkid -s TYPE -o value "$ROOT_B")" == "ext4" ]] || fail "slot B n'est pas ext4"
 [[ "$(blkid -s TYPE -o value "$DATA_DEV")" == "ext4" ]] || fail "partition de données n'est pas ext4"
+[[ "$(blkid -s TYPE -o value "$AI_DEV")" == "ext4" ]] || fail "partition IA n'est pas ext4"
+[[ "$(blkid -s TYPE -o value "$SITE_DEV")" == "ext4" ]] || fail "partition site n'est pas ext4"
+[[ "$(blkid -s TYPE -o value "$MEDIA_DEV")" == "ext4" ]] || fail "partition médias n'est pas ext4"
 [[ "$(blkid -s TYPE -o value "$EFI_DEV")" == "vfat" ]] || fail "ESP n'est pas FAT"
-mountpoint -q "$DATA" || fail "partition persistante non montée"
-mountpoint -q "$EFI" || fail "ESP non montée"
+for mp in "$DATA" "$DATA/ai" "$DATA/site" "$DATA/media" "$EFI"; do
+    mountpoint -q "$mp" || fail "point de montage persistant non monté : $mp"
+done
 command -v sgdisk >/dev/null || fail "sgdisk absent"
 command -v grub-install >/dev/null || fail "grub-install absent"
 command -v rauc >/dev/null || fail "RAUC absent"
@@ -60,6 +68,9 @@ sgdisk \
     --change-name=4:MILES_ROOT_A \
     --change-name=5:MILES_ROOT_B \
     --change-name=6:MILES_DATA \
+    --change-name=7:MILES_AI \
+    --change-name=8:MILES_SITE \
+    --change-name=9:MILES_MEDIA \
     "$DISK" >/dev/null
 partprobe "$DISK" 2>/dev/null || true
 udevadm settle
@@ -72,11 +83,17 @@ awk '
     $2 == "/" { next }
     $2 == "/boot/efi" { print "PARTLABEL=MILES_EFI /boot/efi vfat defaults 0 1"; next }
     $2 == "/var/lib/miles-data" { print "PARTLABEL=MILES_DATA /var/lib/miles-data ext4 defaults,noatime 0 2"; next }
+    $2 == "/var/lib/miles-data/ai" { print "PARTLABEL=MILES_AI /var/lib/miles-data/ai ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
+    $2 == "/var/lib/miles-data/site" { print "PARTLABEL=MILES_SITE /var/lib/miles-data/site ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
+    $2 == "/var/lib/miles-data/media" { print "PARTLABEL=MILES_MEDIA /var/lib/miles-data/media ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
     $2 == "/mnt/miles-slot-b" { next }
     { print }
 ' /etc/fstab > "$FSTAB_TMP"
 grep -q ' /boot/efi ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_EFI /boot/efi vfat defaults 0 1' >> "$FSTAB_TMP"
 grep -q ' /var/lib/miles-data ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_DATA /var/lib/miles-data ext4 defaults,noatime 0 2' >> "$FSTAB_TMP"
+grep -q ' /var/lib/miles-data/ai ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_AI /var/lib/miles-data/ai ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
+grep -q ' /var/lib/miles-data/site ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_SITE /var/lib/miles-data/site ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
+grep -q ' /var/lib/miles-data/media ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_MEDIA /var/lib/miles-data/media ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
 install -o root -g root -m 0644 "$FSTAB_TMP" /etc/fstab
 rm -f "$FSTAB_TMP"
 
@@ -84,6 +101,22 @@ rm -f "$FSTAB_TMP"
 install -d -o root -g root -m 0755 "$DATA/system" "$DATA/rauc"
 install -d -o miles -g miles -m 0750 "$DATA/miles" "$DATA/miles/data" "$DATA/miles/ssh"
 install -d -o root -g miles-tunnel -m 0750 "$DATA/miles-tunnel"
+
+# Volumes persistants dédiés (partitions MILES_AI, MILES_SITE, MILES_MEDIA).
+# Ils survivent aux bascules A/B et aux OTA ; le site public est servi depuis
+# MILES_SITE (MILES_SITE_DIR), les modèles locaux depuis MILES_AI
+# (OLLAMA_MODELS), et les médias utilisateur depuis MILES_MEDIA.
+install -d -o root -g root -m 0755 "$DATA/ai" "$DATA/site"
+install -d -o root -g root -m 0750 "$DATA/ai/ollama" "$DATA/ai/ollama/models"
+if id ollama >/dev/null 2>&1; then
+    chown -R ollama:ollama "$DATA/ai/ollama"
+fi
+install -d -o root -g root -m 0755 "$DATA/site/www"
+if [[ -d /opt/Milescorp/app/interface/companion/dist && ! -f "$DATA/site/www/index.html" ]]; then
+    rsync -a --delete /opt/Milescorp/app/interface/companion/dist/ "$DATA/site/www/"
+fi
+install -d -o miles -g miles -m 0750 \
+    "$DATA/media" "$DATA/media/video" "$DATA/media/photo" "$DATA/media/audio" "$DATA/media/tmp"
 if [[ -d /opt/Milescorp/data && ! -L /opt/Milescorp/data ]]; then
     rsync -aHAX --numeric-ids /opt/Milescorp/data/ "$DATA/miles/data/"
 fi
@@ -243,6 +276,9 @@ else
         --exclude=/proc/*** --exclude=/sys/*** --exclude=/dev/*** \
         --exclude=/run/*** --exclude=/tmp/*** --exclude=/mnt/*** \
         --exclude=/media/*** --exclude=/boot/efi/*** \
+        --exclude=/var/lib/miles-data/ai/*** \
+        --exclude=/var/lib/miles-data/site/*** \
+        --exclude=/var/lib/miles-data/media/*** \
         / "$MOUNT_B/"
     touch "$MOUNT_B/.miles-ab-seeded"
 fi

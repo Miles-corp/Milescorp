@@ -26,6 +26,45 @@ log "=== MILES prepare $MILES_VERSION — debut ==="
 install -d -o miles -g miles -m 0750 "$DATA" "$VOICE" "$CAMERA" "$DATA/data"
 FAILED=0
 
+# 0. Volumes persistants IA / site / médias (créés par le preseed ; on garantit
+#    les sous-dossiers et les liens de service). Le site public est resynchronisé
+#    depuis le build du slot vers MILES_SITE ; les modèles Ollama sont déplacés
+#    vers MILES_AI via OLLAMA_MODELS sans perdre un modèle déjà téléchargé.
+ROOT_DATA=/var/lib/miles-data
+install -d -o root -g root -m 0755 "$ROOT_DATA/site" "$ROOT_DATA/site/www"
+if [[ -d /opt/Milescorp/app/interface/companion/dist ]]; then
+    rsync -a --delete /opt/Milescorp/app/interface/companion/dist/ "$ROOT_DATA/site/www/" >>"$LOG" 2>&1 \
+        || log "ATTENTION : synchronisation du site vers MILES_SITE en echec."
+fi
+install -d -o root -g root -m 0755 "$ROOT_DATA/ai"
+install -d -o root -g root -m 0750 "$ROOT_DATA/ai/ollama" "$ROOT_DATA/ai/ollama/models"
+install -d -o miles -g miles -m 0750 "$ROOT_DATA/media" "$ROOT_DATA/media/video" \
+    "$ROOT_DATA/media/photo" "$ROOT_DATA/media/audio" "$ROOT_DATA/media/tmp"
+# Dossiers IA : propriété du compte ollama s'il existe (installation manuelle
+# ou paquet), sinon root. Le service ollama est pointé vers MILES_AI.
+if id ollama >/dev/null 2>&1; then
+    chown -R ollama:ollama "$ROOT_DATA/ai/ollama"
+fi
+if command -v systemctl >/dev/null 2>&1 \
+   && [[ "$(systemctl show -p LoadState --value ollama.service 2>/dev/null || true)" == "loaded" ]]; then
+    OLLAMA_DEFAULT_MODELS=/usr/share/ollama/.ollama/models
+    if [[ -d "$OLLAMA_DEFAULT_MODELS" ]] \
+       && find "$OLLAMA_DEFAULT_MODELS" -mindepth 1 -print -quit 2>/dev/null | grep -q . \
+       && ! find "$ROOT_DATA/ai/ollama/models" -mindepth 1 -print -quit 2>/dev/null | grep -q .; then
+        log "Migration des modeles Ollama vers MILES_AI..."
+        rsync -aHAX --numeric-ids "$OLLAMA_DEFAULT_MODELS/" "$ROOT_DATA/ai/ollama/models/" >>"$LOG" 2>&1 || true
+        id ollama >/dev/null 2>&1 && chown -R ollama:ollama "$ROOT_DATA/ai/ollama"
+    fi
+    install -d -m 0755 /etc/systemd/system/ollama.service.d
+    cat > /etc/systemd/system/ollama.service.d/10-miles-persistence.conf <<'OLLAMA_PERSIST'
+[Service]
+Environment="OLLAMA_MODELS=/var/lib/miles-data/ai/ollama/models"
+OLLAMA_PERSIST
+    chmod 0644 /etc/systemd/system/ollama.service.d/10-miles-persistence.conf
+    systemctl daemon-reload >>"$LOG" 2>&1 || true
+    systemctl restart ollama.service >>"$LOG" 2>&1 || log "ATTENTION : redemarrage ollama.service en echec."
+fi
+
 has_network() {
     curl -fsS --max-time 10 -o /dev/null https://pypi.org/simple/ 2>/dev/null || \
     curl -fsS --max-time 10 -o /dev/null https://github.com 2>/dev/null

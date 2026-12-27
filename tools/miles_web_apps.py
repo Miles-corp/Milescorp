@@ -41,7 +41,7 @@ import miles_updates_console as updates_mod  # noqa: E402
 from miles_fast_upload import CancelToken, CancelledUpload  # noqa: E402
 
 WEBUI_DIR = TOOLS_DIR / "webui"
-APP_VERSION = "3.5.5"
+APP_VERSION = "3.5.6"
 #: Apres une approbation, la box est redemarree tout de suite si l'installation
 #: se termine dans ce delai ; sinon le redemarrage reste planifie a 03h00.
 AUTO_REBOOT_FAST_SECONDS = 120
@@ -2319,7 +2319,11 @@ class UpdatesWebApi(_WebApiBase):
                 pyw = Path(python_exe).with_name("pythonw.exe")
                 if pyw.is_file():
                     python_exe = str(pyw)
-                launch_script = str(TOOLS_DIR / "miles_updates_console.py")
+                launcher = staging / "miles_launcher.py"
+                if launcher.is_file():
+                    launch_script = str(TOOLS_DIR / "miles_launcher.py")
+                else:
+                    launch_script = str(TOOLS_DIR / "miles_updates_console.py")
 
                 updater = updates_root / "apply-update.ps1"
                 updater.write_text(
@@ -2793,6 +2797,9 @@ def _register_drop_handler(window: Any, api: _WebApiBase) -> None:
 
 
 def _launch_web(api: _WebApiBase, title: str, *, width: int = 1180, height: int = 790) -> bool:
+    # Rendu logiciel de WebView2 : evite les fenetres noires/bloquees sur
+    # certains pilotes graphiques (AMD/Intel notamment) sans changer l'interface.
+    os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--disable-gpu")
     import webview
 
     index = WEBUI_DIR / "index.html"

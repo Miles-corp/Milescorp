@@ -75,12 +75,14 @@ un espace public ou un journal de CI.
 
 1. Écrire l'ISO validée sur la clé USB (mode DD).
 2. Démarrer la box sur la clé (F12/F9/F8 selon le firmware) en BIOS ou UEFI.
-3. L'installateur partitionne automatiquement :
-   - ESP partagée,
-   - zone BIOS-GRUB,
-   - swap,
-   - deux racines ext4 de 28 Go (A et B),
-   - partition de données persistante.
+3. L'installateur partitionne automatiquement (schéma DEC-081, preseed actuel) :
+   - ESP partagée (512 Mo) et zone BIOS-GRUB (1 Mo),
+   - swap 4 Go,
+   - deux racines ext4 de 21 Go (A et B),
+   - `MILES_DATA` 10 Go pour les données système persistantes (`/var/lib/miles-data`),
+   - `MILES_AI` 12 Go pour les modèles locaux (`/var/lib/miles-data/ai`),
+   - `MILES_SITE` 2 Go pour le site public servi par la box (`/var/lib/miles-data/site`),
+   - `MILES_MEDIA` = espace restant (≥ 8 Go, ~41 Go sur 119 Go) pour les médias utilisateur vidéo/photo/audio à rétention quelques jours (`/var/lib/miles-data/media`).
 4. Ne rien toucher. Au premier démarrage, `miles-provision` initialise les
    labels GPT, clone A vers B, installe GRUB (BIOS et UEFI), active RAUC et le
    contrôleur A/B (`miles-ab-controller`, timer `miles-ab-auto.timer` 4×/jour,

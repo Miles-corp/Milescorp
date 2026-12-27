@@ -531,6 +531,11 @@ class TestAucunDroitNouveau(unittest.TestCase):
 
         S3 : action_write_note est la seule addition volontaire (écriture
         bornée à data/notes, confirmée) — listée ici pour le tracer.
+        TASK-DEV-108 : l'adaptateur MILES_API matériel (commit b5d6f82) ajoute
+        7 outils strictement en lecture seule (boucle locale HTTP 127.0.0.1:18471) :
+        actuator_status, hardware_status, list_sensors, read_button, read_distance,
+        read_motion, sensor_history — listés ici pour le tracer, sans écriture ni
+        permission supplémentaire.
         """
         registry = build_default_registry()
         self.assertEqual(
@@ -541,6 +546,13 @@ class TestAucunDroitNouveau(unittest.TestCase):
                 "action_read_file",
                 "action_workdir",
                 "action_write_note",
+                "actuator_status",
+                "hardware_status",
+                "list_sensors",
+                "read_button",
+                "read_distance",
+                "read_motion",
+                "sensor_history",
                 "status_read",
             ],
         )

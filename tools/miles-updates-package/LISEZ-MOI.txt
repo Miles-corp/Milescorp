@@ -1,4 +1,4 @@
-MILES UPDATES 3.2 - application unique pour les deux fondateurs
+MILES UPDATES 3.5.6 - application unique pour les deux fondateurs
 ===============================================================
 
 Miles Updates est l'application identique a installer sur le PC des deux
@@ -86,3 +86,16 @@ configure localement (chiffre DPAPI). Ne partagez jamais votre jeton.
    tout seul. Les jetons et le suivi local sont conserves.
 
 Aucune cle privee ni aucun jeton n'est contenu dans ce paquet.
+
+6. DIAGNOSTIC DE LANCEMENT
+   Si le raccourci du Bureau ne lance rien ou affiche une fenetre vide :
+   - ouvrir le dossier %LOCALAPPDATA%\MilesUpdates\app ;
+   - double-cliquer sur « Diagnostic Miles Updates.cmd » : il affiche la
+     version de Python, l'etat de Tkinter et de l'interface web, le message
+     d'erreur exact et le journal %LOCALAPPDATA%\MilesUpdates\launch.log ;
+   - au choix 2, il lance le mode secours Tkinter (utile si l'interface
+     WebView2 est instable sur certains pilotes graphiques AMD/Intel) ;
+   - verifier que Python 3.12+ est installe avec Tkinter (python.org) puis
+     relancer « Installer Miles Updates.cmd ».
+   L'installateur copie l'application dans ce dossier stable : le raccourci
+   reste valable meme si le zip ou le dossier Telechargements est deplace.

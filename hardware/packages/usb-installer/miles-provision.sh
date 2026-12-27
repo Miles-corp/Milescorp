@@ -187,6 +187,7 @@ WorkingDirectory=/opt/Milescorp
 Environment=COMPANION_ALLOW_LAN=1
 Environment=COMPANION_LAN_AUDITED=1
 Environment=COMPANION_LAN_HOST=0.0.0.0
+Environment=MILES_SITE_DIR=/var/lib/miles-data/site/www
 ExecStart=/opt/Milescorp/.venv/bin/python -m app.interface.companion.server --port 8787 --lan
 Restart=on-failure
 RestartSec=5
