@@ -903,3 +903,10 @@ Aucun blocage à ce jour.
 - **Lot C (TASK-DEV-063 DONE)** : jumelage local V1 (code 6 chiffres TTL 120 s usage unique temps constant, jeton hache revocable, 5 routes pair/local*, Host/Origin + refus proxy + sans CORS, classification IP explicite, audit sans secret). 2 revues -> APPROUVE.
 - **Tests** : suite complete **1375 passed, 13 skipped** (192,6 s) ; cibles Lot A 209/222 + 256 ; Lot C 36 + 168.
 - **Reste** : UI box/site jumelage + test LAN reel ; `openai_compat` activable via Companion (config env/coffre pour l'instant) ; branchement `miles.py` RoutingProvider production + gateway/abonnements (TASK-DEV-077) ; Lot E (boite/ISO/OTA QEMU) et 3e PC ; film v3 en parallele (post_linear valide bit-a-bit, render_film v1, animatique plan 3 OK, commit `3cbb309`).
+
+## Assistant MILES - openai_compat Companion/quotas + routines + voix CLI (2026-12-27, Agent A)
+
+- **3 lots livres, revus, corriges** : (1) `openai_compat` activable via `/setup` (local-only, URL validee, rollback) + catalogue/coffre + `provider_daily_limits` editables (entiers stricts) — 140 tests cibles ; (2) planificateur de routines Companion (`routines.py`, migration legacy `enabled=0`, droits createur/admin, `/run` avec controles forfait/fournisseur/quota, pas de daemon) — 29 + 202 tests ; (3) voix Vosk/Piper factorisee (`app/voice/engine.py`, `VoskPiperVoice`, CLI `/voice`, `/listen`, `/say`, desactivee par defaut, sans reseau) — 81 tests voix/CLI.
+- **Suite complete** : **1477 passed, 13 skipped** (203,5 s). DEC-099 ajoute.
+- **Limites** : frontend dist non reconstruit ; `miles.py` pas encore branche sur `openai_compat`/RoutingProvider production ; gateway MILES Cloud/abonnements (TASK-DEV-077) a construire ; routines sans daemon ; wake word/micro/binaires reels non testes.
+- **Commit** : a suivre sur `main` (Milescorp).

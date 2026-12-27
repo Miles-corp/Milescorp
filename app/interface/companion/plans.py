@@ -57,6 +57,18 @@ DEFAULT_PLANS: list[dict[str, Any]] = [
 
 PLAN_PROVIDERS = ("groq", "gemini", "openai", "anthropic", "mistral", "openai_compat")
 
+#: Borne supérieure raisonnable des quotas et valeurs numériques de forfait.
+MAX_QUOTA = 10_000_000
+
+
+def _entier_strict(valeur: Any, message: str = "Valeur numérique invalide.") -> int:
+    """Entier strict (pas bool), dans l'intervalle 0..MAX_QUOTA."""
+    if isinstance(valeur, bool) or not isinstance(valeur, int):
+        raise ValueError(message)
+    if valeur < 0 or valeur > MAX_QUOTA:
+        raise ValueError(message)
+    return valeur
+
 
 def _store():
     return store_module.get_store()
@@ -115,12 +127,11 @@ def _parser_limites_fournisseurs(raw: Any) -> dict[str, int]:
         nom = str(cle or "").strip().lower()
         if nom not in PLAN_PROVIDERS:
             continue
-        try:
-            entier = int(valeur)
-        except (TypeError, ValueError):
+        if isinstance(valeur, bool) or not isinstance(valeur, int):
             continue
-        if entier >= 0:
-            limites[nom] = entier
+        if valeur < 0 or valeur > MAX_QUOTA:
+            continue
+        limites[nom] = valeur
     return limites
 
 
@@ -170,12 +181,22 @@ def save_plan(data: dict[str, Any]) -> dict[str, Any]:
     name = str(data.get("name") or "").strip()[:80]
     if not name:
         raise ValueError("Nom de forfait requis.")
-    try:
-        price = max(0, int(data.get("price_cents") or 0))
-        duration = max(0, int(data.get("duration_days") or 0))
-        limit = max(100, int(data.get("daily_token_limit") or 10_000))
-    except (TypeError, ValueError) as exc:
-        raise ValueError("Valeurs numériques invalides.") from exc
+    raw_price = data.get("price_cents")
+    raw_duration = data.get("duration_days")
+    raw_limit = data.get("daily_token_limit")
+    price = _entier_strict(
+        0 if raw_price is None else raw_price, "Valeurs numériques invalides."
+    )
+    duration = _entier_strict(
+        0 if raw_duration is None else raw_duration, "Valeurs numériques invalides."
+    )
+    if raw_limit is None:
+        limit = 10_000
+    else:
+        limit = _entier_strict(raw_limit, "Valeurs numériques invalides.")
+        if limit == 0:
+            limit = 10_000
+    limit = max(100, limit)
     raw_providers = data.get("providers")
     if not isinstance(raw_providers, list) or not raw_providers:
         raise ValueError("Au moins un fournisseur autorisé est requis.")
@@ -204,13 +225,13 @@ def save_plan(data: dict[str, Any]) -> dict[str, Any]:
             nom_p = str(cle or "").strip().lower()
             if nom_p not in PLAN_PROVIDERS:
                 raise ValueError("Fournisseur inconnu dans les limites.")
-            try:
-                entier = int(valeur)
-            except (TypeError, ValueError) as exc:
-                raise ValueError("Limite par fournisseur invalide.") from exc
-            if entier < 0:
+            if isinstance(valeur, bool) or not isinstance(valeur, int):
+                raise ValueError("Limite par fournisseur invalide (entier strict attendu).")
+            if valeur < 0:
                 raise ValueError("Limite par fournisseur négative interdite.")
-            limites[nom_p] = entier
+            if valeur > MAX_QUOTA:
+                raise ValueError("Limite par fournisseur trop élevée.")
+            limites[nom_p] = valeur
     is_free = 1 if bool(data.get("is_free")) or price == 0 else 0
     active = 1 if bool(data.get("active", True)) else 0
     if existing is None:
@@ -585,6 +606,9 @@ def plan_summary(account_id: str) -> dict[str, Any]:
             "messages_today": usage["messages"],
             "daily_token_limit": limit,
             "remaining": max(0, limit - usage["tokens"]) if plan else 0,
+            "provider_daily_limits": (
+                dict(plan.get("provider_daily_limits") or {}) if plan else {}
+            ),
             "par_fournisseur": get_usage_by_provider(account_id, period="day"),
         },
     }

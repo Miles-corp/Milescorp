@@ -8,7 +8,11 @@ from __future__ import annotations
 
 import builtins
 import logging
+import os
 import sys
+import uuid
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 from app.ai_providers.base import AIProvider, AIProviderError
@@ -31,6 +35,7 @@ from app.security.validator import ActionValidator, ActionResult
 from app.tools.grants import default_session_id
 from app.tools.service import ToolService
 from app.utilities.redaction import sanitize_text
+from app.voice.base import VoiceUnavailableError, VoskPiperVoice
 
 logger = logging.getLogger("miles.cli")
 if not logger.handlers:
@@ -72,6 +77,9 @@ HELP_TEXT = """\nCommandes disponibles :
   /mission-answer Répondre à une demande (usage: /mission-answer <id> <texte>)
   /mission-cancel Arrêter une mission (usage: /mission-cancel <id>)
   /mission-resume Reprendre une mission (usage: /mission-resume <id>)
+  /voice on|off|status Activer/désactiver la voix locale (Vosk/Piper) ou afficher son état
+  /listen [fichier.wav] Transcrire un WAV (ou le micro si disponible), voix activée requise
+  /say <texte> Synthétiser un texte en fichier WAV, voix activée requise
 Tapez votre message pour discuter avec l'assistant.
 """
 
@@ -89,6 +97,7 @@ class CLI:
         tool_service: ToolService | None = None,
         mission_runner: MissionRunner | None = None,
         session_id: str | None = None,
+        voice: Any = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -107,6 +116,11 @@ class CLI:
         self.session_id = session_id or default_session_id("cli")
         self._restored_message_count = 0
         self._running = True
+        # Voix locale optionnelle : désactivée par défaut (mode texte inchangé).
+        self._voice_enabled = self._coerce_voice_enabled(
+            settings.get("voice_enabled", False)
+        )
+        self._voice = voice
 
     def run(self) -> None:
         """Lancer la boucle principale de l'interface terminal."""
@@ -399,6 +413,12 @@ class CLI:
             self._handle_mission_cancel_command(args)
         elif cmd == "/mission-resume":
             self._handle_mission_resume_command(args)
+        elif cmd == "/voice":
+            self._handle_voice_command(args)
+        elif cmd == "/say":
+            self._handle_say_command(args)
+        elif cmd == "/listen":
+            self._handle_listen_command(args)
         elif cmd == "/remember":
             if self.memory is None or not self.memory.is_available:
                 print("Mémoire persistante indisponible ou désactivée.")
@@ -1076,6 +1096,157 @@ class CLI:
             print(f"Mission inconnue : {args[0]}")
             return
         self._drive_mission(mission)
+
+    # --- Voix locale optionnelle (Vosk/Piper) ---
+
+    @staticmethod
+    def _coerce_voice_enabled(value: Any) -> bool:
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on")
+        return bool(value)
+
+    def _get_voice(self) -> Any:
+        if self._voice is None:
+            self._voice = VoskPiperVoice(settings=self.settings)
+        return self._voice
+
+    @staticmethod
+    def _print_voice_status(status: dict[str, Any]) -> None:
+        stt = "disponible" if status.get("stt") else "indisponible"
+        tts = "disponible" if status.get("tts") else "indisponible"
+        print(f"Reconnaissance vocale (Vosk) : {stt}")
+        print(f"Synthèse vocale (Piper) : {tts}")
+
+    def _handle_voice_command(self, args: list[str]) -> None:
+        """Activer/désactiver la voix locale ou afficher son état."""
+        if len(args) > 1:
+            print("Usage : /voice on | /voice off | /voice status")
+            return
+        sous = args[0].strip().lower() if args else "status"
+        if sous == "on":
+            self._voice_enabled = True
+            print("Voix activée pour cette session.")
+            try:
+                status = self._get_voice().status()
+            except Exception as exc:  # noqa: BLE001 — ne jamais faire planter le CLI
+                print(f"État des moteurs vocaux indisponible : {type(exc).__name__}.")
+                return
+            if isinstance(status, dict):
+                self._print_voice_status(status)
+                if not status.get("stt") and not status.get("tts"):
+                    print(
+                        "Moteurs vocaux indisponibles : le mode texte reste utilisable."
+                    )
+            return
+        if sous == "off":
+            self._voice_enabled = False
+            print("Voix désactivée (mode texte).")
+            return
+        if sous == "status":
+            etat = "activée" if self._voice_enabled else "désactivée"
+            print(f"Voix locale : {etat}")
+            try:
+                status = self._get_voice().status()
+            except Exception as exc:  # noqa: BLE001
+                print(f"État des moteurs vocaux indisponible : {type(exc).__name__}.")
+                return
+            if isinstance(status, dict):
+                self._print_voice_status(status)
+            return
+        print("Usage : /voice on | /voice off | /voice status")
+
+    def _voice_output_dir(self) -> Path:
+        configured = None
+        getter = getattr(self.settings, "get", None)
+        if callable(getter):
+            try:
+                configured = getter("voice_output_dir")
+            except Exception:  # noqa: BLE001
+                configured = None
+        if configured is None or not str(configured).strip():
+            configured = os.environ.get("MILES_VOICE_OUTPUT_DIR")
+        if configured is not None and str(configured).strip():
+            return Path(str(configured).strip()).expanduser()
+        return Path("data") / "voice"
+
+    def _next_voice_output_path(self) -> Path:
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        filename = f"say-{stamp}-{uuid.uuid4().hex[:8]}.wav"
+        return self._voice_output_dir() / filename
+
+    def _handle_say_command(self, args: list[str]) -> None:
+        """Synthétiser un texte en fichier WAV (voix activée requise)."""
+        if not self._voice_enabled:
+            print("Voix désactivée. Activez-la avec /voice on.")
+            return
+        text = " ".join(args).strip()
+        if not text:
+            print("Usage : /say <texte>")
+            return
+        try:
+            audio = self._get_voice().synthesize(text)
+        except VoiceUnavailableError as exc:
+            print(f"Synthèse vocale indisponible : {exc}")
+            return
+        except Exception as exc:  # noqa: BLE001 — ne jamais faire planter le CLI
+            print(f"Synthèse vocale impossible : {type(exc).__name__}.")
+            return
+        if not isinstance(audio, (bytes, bytearray)):
+            print("Synthèse vocale impossible : audio invalide.")
+            return
+        if not audio:
+            print("Synthèse vocale impossible : audio vide.")
+            return
+        try:
+            target = self._next_voice_output_path()
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(bytes(audio))
+        except OSError as exc:
+            print(f"Écriture du fichier audio impossible : {exc}")
+            return
+        print(f"Audio synthétisé : {target} ({len(audio)} octets).")
+
+    def _handle_listen_command(self, args: list[str]) -> None:
+        """Transcrire un fichier WAV fourni (ou le micro si disponible)."""
+        if not self._voice_enabled:
+            print("Voix désactivée. Activez-la avec /voice on.")
+            return
+        try:
+            voice = self._get_voice()
+            if args:
+                source = " ".join(args).strip()
+                if not source:
+                    print("Usage : /listen [fichier.wav]")
+                    return
+                path = Path(source).expanduser()
+                if not path.is_file():
+                    print(f"Fichier WAV introuvable : {source}")
+                    return
+                text = voice.transcribe(path)
+            else:
+                transcribe_mic = getattr(voice, "transcribe_microphone", None)
+                if not callable(transcribe_mic):
+                    print(
+                        "Microphone indisponible. Utilisez /listen <fichier.wav>."
+                    )
+                    return
+                text = transcribe_mic()
+        except VoiceUnavailableError as exc:
+            print(f"Reconnaissance vocale indisponible : {exc}")
+            return
+        except OSError as exc:
+            print(f"Lecture du fichier WAV impossible : {exc}")
+            return
+        except Exception as exc:  # noqa: BLE001 — ne jamais faire planter le CLI
+            print(f"Reconnaissance vocale impossible : {type(exc).__name__}.")
+            return
+        texte = str(text or "").strip()
+        if not texte:
+            print("Transcription vide.")
+            return
+        print(f"Transcription : {texte}")
 
     def propose_action(self, action_name: str, arguments: dict[str, Any]) -> None:
         """Proposer une action, la valider et l'exécuter si autorisée.

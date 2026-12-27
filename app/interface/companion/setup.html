@@ -31,6 +31,11 @@
     <label for="api_key">Clé API</label>
     <input id="api_key" name="api_key" type="password" required
            autocomplete="new-password" spellcheck="false">
+
+    <label for="base_url">URL de base <span class="hint">(requise pour « Compatible OpenAI », HTTPS sans identifiants)</span></label>
+    <input id="base_url" name="base_url" type="url" value=""
+           placeholder="https://api.exemple.tld/v1" spellcheck="false">
+
     <p class="hint">Saisie uniquement sur cette page, ouverte sur la box elle-même
     (127.0.0.1). Aucun formulaire de clé n'existe dans l'interface distante.</p>
 

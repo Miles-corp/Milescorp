@@ -70,6 +70,11 @@ CREATE TABLE IF NOT EXISTS audit (
     detail TEXT
 );
 
+-- Routines : schéma historique conservé pour les bases existantes ; les
+-- colonnes du planificateur (frequency, etc.) sont ajoutées par
+-- routines.ensure_schema(). `enabled` vaut 0 par défaut : une routine n'est
+-- jamais active sans création/activation explicite (les anciennes bases où
+-- la colonne avait DEFAULT 1 sont désactivées par la migration).
 CREATE TABLE IF NOT EXISTS routines (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -77,7 +82,7 @@ CREATE TABLE IF NOT EXISTS routines (
     created_by TEXT REFERENCES accounts(id) ON DELETE SET NULL,
     created_at REAL NOT NULL,
     last_run_at REAL,
-    enabled INTEGER NOT NULL DEFAULT 1
+    enabled INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS confirmation_tokens (

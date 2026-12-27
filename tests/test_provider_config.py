@@ -33,7 +33,9 @@ class TestLectureEtEtat(_Base):
     def test_statut_sans_secret(self) -> None:
         pc.set_key("groq", "gsk-super-cle-123456", self.env)
         lignes = pc.statut(self.env)
-        self.assertEqual(len(lignes), 4)
+        # 5 fournisseurs depuis l'ajout de openai_compat (fournisseur générique
+        # compatible OpenAI) à PROVIDERS_SUPPORTES.
+        self.assertEqual(len(lignes), 5)
         self.assertIn("configuree (n=", lignes[0]["cle"])
         brut = repr(lignes)
         self.assertNotIn("gsk-super-cle", brut)
@@ -132,6 +134,165 @@ class TestActivation(_Base):
             with self.assertRaises(ValueError):
                 pc.activate("openai", self.env)  # aucune cle openai
         self.assertEqual(self._lire(), avant)  # configuration precedente intacte
+
+
+class TestOpenAICompatConfig(_Base):
+    """Configuration du fournisseur générique compatible OpenAI."""
+
+    def test_cle_canonique_et_alias_lus(self) -> None:
+        action = pc.set_key("openai_compat", "sk-compat-123456", self.env)
+        self.assertEqual(action, "nouvelle")
+        contenu = self._lire()
+        self.assertIn("MILES_OPENAI_COMPAT_API_KEY=sk-compat-123456", contenu)
+        self.assertNotIn("MILES_API_KEY_OPENAI_COMPAT=", contenu)
+        self.assertEqual(pc.cle_pour("openai_compat", self.env), "sk-compat-123456")
+        statut = {e["provider"]: e for e in pc.statut(self.env)}
+        self.assertIn("configuree (n=", statut["openai_compat"]["cle"])
+        self.assertNotIn("sk-compat", repr(statut))
+
+        # Alias historique relu, puis remplacé par la forme canonique.
+        with open(self.env, "w", encoding="utf-8") as fh:
+            fh.write(
+                "MILES_API_KEY_OPENAI_COMPAT=sk-alias-999\n"
+                "MILES_MODEL_OPENAI_COMPAT=modele-alias\n"
+            )
+        self.assertEqual(pc.cle_pour("openai_compat", self.env), "sk-alias-999")
+        self.assertEqual(pc.modele_fournisseur("openai_compat", self.env), "modele-alias")
+        self.assertEqual(pc.set_key("openai_compat", "sk-nouvelle-111", self.env), "remplacee")
+        contenu = self._lire()
+        self.assertIn("MILES_OPENAI_COMPAT_API_KEY=sk-nouvelle-111", contenu)
+        self.assertNotIn("MILES_API_KEY_OPENAI_COMPAT=", contenu)
+
+    def test_modele_et_url_canoniques(self) -> None:
+        pc.set_model("openai_compat", "modele-compat", self.env)
+        pc.set_base_url("openai_compat", "https://api.exemple.tld/v1/", self.env)
+        contenu = self._lire()
+        self.assertIn("MILES_OPENAI_COMPAT_MODEL=modele-compat", contenu)
+        self.assertIn("MILES_OPENAI_COMPAT_BASE_URL=https://api.exemple.tld/v1", contenu)
+        self.assertEqual(pc.variable("MILES_OPENAI_COMPAT_BASE_URL", self.env), "https://api.exemple.tld/v1")
+        with self.assertRaises(ValueError):
+            pc.set_base_url("groq", "https://api.groq.com/openai/v1", self.env)
+
+    def test_url_refusee_https_identifiants_et_sans_secret_dans_erreur(self) -> None:
+        avant = self._lire() if os.path.isfile(self.env) else None
+        mauvaises = (
+            "",
+            "http://api.exemple.tld/v1",
+            "https://user:motdepasse-secret@api.exemple.tld/v1",
+            "https://api.exemple.tld/v1?cle=motdepasse-secret",
+            "https://localhost/v1",
+            "https://192.168.1.10/v1",
+            "https://127.0.0.1/v1",
+            "https://api.exemple.tld/v1#fragment",
+            "https://api.exemple.tld:99999/v1",
+            "https://api.exemple.tld:0/v1",
+            "https://api.exemple.tld:00/v1",
+            "https://127.1/v1",
+            "https://0x7f000001/v1",
+            "https://2130706433/v1",
+            "https://0177.0.0.1/v1",
+        )
+        for url in mauvaises:
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError) as ctx:
+                    pc.set_base_url("openai_compat", url, self.env)
+                message = str(ctx.exception)
+                self.assertNotIn("motdepasse-secret", message)
+                self.assertNotIn("api.exemple.tld", message)
+        apres = self._lire() if os.path.isfile(self.env) else None
+        self.assertEqual(avant, apres)
+
+    def test_port_zero_et_hotes_numeriques_ambigus_refuses(self) -> None:
+        for url in (
+            "https://api.exemple.tld:0/v1",
+            "https://127.1/v1",
+            "https://0x7f000001/v1",
+            "https://2130706433/v1",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    pc.valider_base_url(url)
+        # Les formes légitimes restent acceptées.
+        self.assertEqual(
+            pc.valider_base_url("https://api.exemple.tld/v1/"),
+            "https://api.exemple.tld/v1",
+        )
+        self.assertEqual(
+            pc.valider_base_url("https://api.exemple.tld:8443/v1"),
+            "https://api.exemple.tld:8443/v1",
+        )
+
+    def test_configurer_atomique_sur_echec_preserve_env(self) -> None:
+        pc.set_key("openai_compat", "sk-ancienne-123456", self.env)
+        pc.set_model("openai_compat", "ancien-modele", self.env)
+        pc.set_base_url("openai_compat", "https://ancien.exemple.tld/v1", self.env)
+        avant = self._lire()
+        with patch.object(pc, "write_env", side_effect=OSError("disque plein")):
+            with self.assertRaises(OSError):
+                pc.configurer(
+                    "openai_compat",
+                    api_key="sk-nouvelle-123456",
+                    model="nouveau-modele",
+                    base_url="https://nouveau.exemple.tld/v1",
+                    env_path=self.env,
+                )
+        self.assertEqual(self._lire(), avant)
+
+    def test_activation_openai_compat_exige_config_complete(self) -> None:
+        pc.set_key("openai_compat", "sk-compat-123456", self.env)
+        avant = self._lire()
+        with self.assertRaises(ValueError):
+            pc.activate("openai_compat", self.env)  # modele + URL absents
+        self.assertEqual(self._lire(), avant)
+        pc.set_model("openai_compat", "modele-compat", self.env)
+        avec_modele = self._lire()
+        with self.assertRaises(ValueError):
+            pc.activate("openai_compat", self.env)  # URL absente
+        self.assertEqual(self._lire(), avec_modele)
+        pc.set_base_url("openai_compat", "https://api.exemple.tld/v1", self.env)
+        info = pc.activate("openai_compat", self.env)
+        self.assertEqual(info["provider"], "openai_compat")
+        self.assertEqual(info["modele"], "modele-compat")
+        self.assertNotIn("sk-compat", repr(info))
+        contenu = self._lire()
+        self.assertIn("MILES_PROVIDER=remote", contenu)
+        self.assertIn("MILES_REMOTE_PROVIDER=openai_compat", contenu)
+        self.assertIn("MILES_REMOTE_API_KEY=sk-compat-123456", contenu)
+        self.assertIn("MILES_REMOTE_MODEL=modele-compat", contenu)
+        self.assertIn("MILES_REMOTE_BASE_URL=https://api.exemple.tld/v1", contenu)
+
+    def test_activation_url_invalide_preserve_et_sans_secret(self) -> None:
+        pc.set_key("groq", "gsk-avant", self.env)
+        pc.activate("groq", self.env)
+        pc.set_key("openai_compat", "sk-compat-123456", self.env)
+        pc.set_model("openai_compat", "modele-compat", self.env)
+        with self.assertRaises(ValueError) as ctx:
+            pc.activate(
+                "openai_compat",
+                self.env,
+                base_url="https://user:secret-url-pass@api.exemple.tld/v1",
+            )
+        self.assertNotIn("secret-url-pass", str(ctx.exception))
+        self.assertNotIn("sk-compat", str(ctx.exception))
+        # La configuration precedente (groq actif) reste intacte.
+        self.assertIn("MILES_REMOTE_PROVIDER=groq", self._lire())
+        self.assertNotIn("MILES_REMOTE_BASE_URL=", self._lire())
+
+    def test_suppression_retire_alias_et_remote(self) -> None:
+        with open(self.env, "w", encoding="utf-8") as fh:
+            fh.write(
+                "MILES_API_KEY_OPENAI_COMPAT=sk-alias-999\n"
+                "MILES_OPENAI_COMPAT_MODEL=modele-compat\n"
+                "MILES_OPENAI_COMPAT_BASE_URL=https://api.exemple.tld/v1\n"
+            )
+        pc.activate("openai_compat", self.env)
+        self.assertTrue(pc.remove_key("openai_compat", self.env))
+        contenu = self._lire()
+        self.assertNotIn("MILES_API_KEY_OPENAI_COMPAT=", contenu)
+        self.assertNotIn("MILES_OPENAI_COMPAT_API_KEY=", contenu)
+        self.assertNotIn("MILES_REMOTE_API_KEY=", contenu)
+        self.assertIn("MILES_REMOTE_PROVIDER=openai_compat", contenu)
+        self.assertFalse(pc.remove_key("openai_compat", self.env))
 
 
 class TestPrioriteEnvironnement(_Base):

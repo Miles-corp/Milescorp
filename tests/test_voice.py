@@ -10,8 +10,9 @@ Ces tests vérifient que :
 from __future__ import annotations
 
 import unittest
+from unittest import mock
 
-from app.voice.base import VoiceInterface, VoiceUnavailableError
+from app.voice.base import VoiceInterface, VoiceUnavailableError, VoskPiperVoice
 
 
 class TestVoiceInterfaceDisabled(unittest.TestCase):
@@ -39,6 +40,22 @@ class TestVoiceInterfaceEnabledWithoutDeps(unittest.TestCase):
         """Sur ce poste, pyttsx3 et speech_recognition ne sont pas installés."""
         with self.assertRaises(VoiceUnavailableError):
             VoiceInterface(enabled=True)
+
+
+class TestVoiceInterfaceSpeak(unittest.TestCase):
+    """speak() retourne les octets WAV synthétisés au lieu de les jeter."""
+
+    def test_speak_retourne_les_octets_synthetises(self) -> None:
+        wav = b"RIFF" + b"\x00" * 40
+        with mock.patch.object(
+            VoskPiperVoice, "available", return_value=True
+        ), mock.patch.object(
+            VoskPiperVoice, "synthesize", return_value=wav
+        ) as synth:
+            voice = VoiceInterface(enabled=True)
+            result = voice.speak("Bonjour")
+        self.assertEqual(result, wav)
+        synth.assert_called_once_with("Bonjour")
 
 
 class TestVoiceUnavailableError(unittest.TestCase):

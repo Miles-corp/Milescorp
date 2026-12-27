@@ -176,6 +176,33 @@ class TestLimitesFournisseursPersistees(unittest.TestCase):
                  "provider_daily_limits": {"inconnu": 10}}
             )
 
+    def test_quotas_non_stricts_refuses(self) -> None:
+        base = {
+            "id": "strict",
+            "name": "Strict",
+            "providers": ["groq"],
+        }
+        mauvaises = (True, False, 1.5, "10", -1, 10_000_001)
+        for valeur in mauvaises:
+            with self.subTest(limite_fournisseur=valeur):
+                with self.assertRaises(ValueError):
+                    plans.save_plan({
+                        **base,
+                        "provider_daily_limits": {"groq": valeur},
+                    })
+            if valeur is not True and valeur is not False:
+                with self.subTest(limite_globale=valeur):
+                    with self.assertRaises(ValueError):
+                        plans.save_plan({**base, "daily_token_limit": valeur})
+        # Le parseur tolérant ignore les mêmes valeurs invalides.
+        self.assertEqual(
+            plans._parser_limites_fournisseurs(
+                '{"groq": true, "gemini": 1.5, "openai": "10", '
+                '"anthropic": -1, "openai_compat": 10000001, "mistral": 50}'
+            ),
+            {"mistral": 50},
+        )
+
     def test_migration_idempotente_colonne_limites(self) -> None:
         chemin = Path(self._tmp.name) / "ancienne.db"
         conn = sqlite3.connect(str(chemin))
@@ -444,6 +471,113 @@ class TestMessageErreurFournisseurDistincte(CompanionStoreCase):
             )
         self.assertEqual(result["status"], 403)
         self.assertEqual(result["json"]["code"], "provider_not_allowed")
+
+
+class TestAdminPlansLimitesFournisseursHttp(CompanionStoreCase):
+    """La route admin des plans transmet, valide et renvoie les quotas par fournisseur."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.admin = auth.create_account(
+            "admin1", "mot-de-passe-admin1", role="admin", store=self.store
+        )
+        self.server = CompanionTestServer()
+        self.addCleanup(self.server.close)
+        login = self.server.login("admin1", "mot-de-passe-admin1")
+        self.assertEqual(login["status"], 200)
+        self.csrf = str(login["csrf"])
+
+    def test_admin_plans_save_et_lecture_des_quotas_fournisseurs(self) -> None:
+        plan = {
+            "id": "perso_limites",
+            "name": "Perso limites",
+            "price_cents": 0,
+            "duration_days": 0,
+            "daily_token_limit": 1000,
+            "providers": ["groq", "openai_compat"],
+            "provider_daily_limits": {"groq": 120, "openai_compat": 60},
+            "is_free": 1,
+        }
+        saved = self.server.request(
+            "/api/companion/admin/plans/save",
+            method="POST",
+            body=plan,
+            csrf=self.csrf,
+        )
+        self.assertEqual(saved["status"], 200)
+        self.assertEqual(
+            saved["json"]["plan"]["provider_daily_limits"],
+            {"groq": 120, "openai_compat": 60},
+        )
+        admin_entry = next(
+            item for item in saved["json"]["plans"] if item["id"] == "perso_limites"
+        )
+        self.assertEqual(
+            admin_entry["provider_daily_limits"], {"groq": 120, "openai_compat": 60}
+        )
+
+        listing = self.server.request("/api/companion/plans")
+        self.assertEqual(listing["status"], 200)
+        admin_plan = next(
+            item
+            for item in listing["json"]["admin_plans"]
+            if item["id"] == "perso_limites"
+        )
+        self.assertEqual(
+            admin_plan["provider_daily_limits"], {"groq": 120, "openai_compat": 60}
+        )
+
+        plans.select_plan(self.admin["id"], "perso_limites")
+        summary = plans.plan_summary(self.admin["id"])
+        self.assertEqual(
+            summary["usage"]["provider_daily_limits"],
+            {"groq": 120, "openai_compat": 60},
+        )
+
+        negative = self.server.request(
+            "/api/companion/admin/plans/save",
+            method="POST",
+            body=dict(plan, provider_daily_limits={"groq": -1}),
+            csrf=self.csrf,
+        )
+        self.assertEqual(negative["status"], 400)
+        unknown = self.server.request(
+            "/api/companion/admin/plans/save",
+            method="POST",
+            body=dict(plan, provider_daily_limits={"inconnu": 10}),
+            csrf=self.csrf,
+        )
+        self.assertEqual(unknown["status"], 400)
+        non_object = self.server.request(
+            "/api/companion/admin/plans/save",
+            method="POST",
+            body=dict(plan, provider_daily_limits=["groq"]),
+            csrf=self.csrf,
+        )
+        self.assertEqual(non_object["status"], 400)
+        for valeur in (True, 1.5, "10", -1, 10_000_001):
+            with self.subTest(valeur=valeur):
+                refus = self.server.request(
+                    "/api/companion/admin/plans/save",
+                    method="POST",
+                    body=dict(plan, provider_daily_limits={"groq": valeur}),
+                    csrf=self.csrf,
+                )
+                self.assertEqual(refus["status"], 400)
+        for valeur in (True, 1.5, "10", -1, 10_000_001):
+            with self.subTest(limite_globale=valeur):
+                refus = self.server.request(
+                    "/api/companion/admin/plans/save",
+                    method="POST",
+                    body=dict(plan, daily_token_limit=valeur),
+                    csrf=self.csrf,
+                )
+                self.assertEqual(refus["status"], 400)
+        # Les refus n'ont pas altéré les limites persistées.
+        self.assertEqual(
+            plans.get_plan("perso_limites")["provider_daily_limits"],
+            {"groq": 120, "openai_compat": 60},
+        )
 
 
 if __name__ == "__main__":

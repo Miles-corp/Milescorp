@@ -54,7 +54,7 @@ from typing import Any, Optional
 if __package__ in (None, ""):  # pragma: no cover - dépend du mode d'appel
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
-from app.config import keyvault
+from app.config import keyvault, provider_config
 from app.interface.companion import (
     ab_status,
     applets,
@@ -65,6 +65,7 @@ from app.interface.companion import (
     pairing,
     plans,
     providers,
+    routines,
     sensors,
     store as store_module,
     tunnel,
@@ -815,7 +816,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not self._origin_ok():
                 self._error(403, "Origine refusée.")
                 return
-            session = self._require_admin()
+            suffix = path[len("/api/companion/"):]
+            if suffix.startswith("routines/"):
+                if not self._gate_ok():
+                    self._send_json(
+                        403, {"error": "Code de la box requis.", "gate": True}
+                    )
+                    return
+                session = self._require_session()
+            else:
+                session = self._require_admin()
             if session is None:
                 return
             if not self._csrf_ok(session):
@@ -830,7 +840,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not self._origin_ok():
                 self._error(403, "Origine refusée.")
                 return
-            session = self._require_admin()
+            suffix = path[len("/api/companion/"):]
+            if suffix.startswith("routines/"):
+                if not self._gate_ok():
+                    self._send_json(
+                        403, {"error": "Code de la box requis.", "gate": True}
+                    )
+                    return
+                session = self._require_session()
+            else:
+                session = self._require_admin()
             if session is None:
                 return
             if not self._csrf_ok(session):
@@ -936,16 +955,44 @@ class Handler(http.server.BaseHTTPRequestHandler):
         de la box. Cette vérification protège GET /setup et POST /setup même
         si la policy du tunnel est absente ou mal configurée.
         """
-        if not self.client_address or not _is_loopback(str(self.client_address[0])):
+        if not self.client_address:
+            return False
+        raw = str(self.client_address[0] or "").strip().lower()
+        # Refus explicite des adresses IPv4-mappées en IPv6 : elles ne sont
+        # jamais produites par un navigateur local sur 127.0.0.1 et peuvent
+        # masquer une connexion relayée.
+        if not raw or raw.startswith("::ffff:"):
+            return False
+        if not _is_loopback(raw):
             return False
         proxy_headers = (
             "Forwarded",
             "X-Forwarded-For",
             "X-Forwarded-Host",
             "X-Forwarded-Proto",
+            "X-Forwarded-Port",
             "X-Original-Host",
+            "X-Real-IP",
+            "CF-Connecting-IP",
+            "CF-Ray",
+            "True-Client-IP",
+            "X-Client-IP",
+            "Via",
         )
-        return not any((self.headers.get(name) or "").strip() for name in proxy_headers)
+        if any((self.headers.get(name) or "").strip() for name in proxy_headers):
+            return False
+        host, _normalized = _host_header_parts(self.headers.get("Host") or "")
+        if not host:
+            return False
+        host_clean = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+        if host_clean == "localhost":
+            return True
+        if host_clean == "::1":
+            return True
+        try:
+            return ipaddress.ip_address(host_clean).is_loopback
+        except ValueError:
+            return False
 
     def _new_setup_token(self) -> str:
         token = secrets.token_urlsafe(32)
@@ -961,7 +1008,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         options = "".join(
             '<option value="%s">%s</option>' % (item["id"], item["label"])
             for item in providers.catalog()
-            if item["requires_key"] and item["id"] in providers.fournisseurs_soutenus()
+            if item["requires_key"]
         )
         return (
             template.replace("{{CSRF}}", token)
@@ -1001,8 +1048,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         provider = form.get("provider", "")
         api_key = form.get("api_key", "")
         model = form.get("model", "")
+        base_url = form.get("base_url", "")
         try:
-            result = providers.save_key(provider, api_key, model)
+            result = providers.save_key(provider, api_key, model, base_url=base_url)
         except (ValueError, OSError) as exc:
             audit.log_event(
                 "provider.key",
@@ -1403,10 +1451,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if suffix == "routines":
-            rows = store_module.get_store().query(
-                "SELECT * FROM routines ORDER BY created_at DESC"
-            )
-            self._send_json(200, {"routines": [dict(row) for row in rows]})
+            # Chacun voit ses propres routines ; un administrateur voit tout.
+            if session["role"] == "admin":
+                visible = routines.list_routines()
+            else:
+                visible = routines.list_routines(created_by=session["account_id"])
+            self._send_json(200, {"routines": visible})
             return
 
         if suffix == "devices":
@@ -1923,12 +1973,28 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if session["role"] != "admin":
                 self._error(403, "Action réservée aux administrateurs.")
                 return
+            # Saisie de clé : jamais via tunnel/proxy, uniquement en direct
+            # sur la box (même contrôle que la page locale /setup).
+            if not self._setup_is_direct_loopback():
+                audit.log_event(
+                    "provider.key.set",
+                    account=session,
+                    target="hors_box",
+                    outcome="refus",
+                )
+                self._error(
+                    403,
+                    "L'enregistrement d'une clé se fait directement sur la box "
+                    "(127.0.0.1), pas via un tunnel ou un proxy.",
+                )
+                return
             data = self._read_json()
             if data is None:
                 return
             provider_name = str(data.get("provider") or "").strip().lower()
             api_key = str(data.get("api_key") or "").strip()
             model = str(data.get("model") or "").strip()
+            base_url = str(data.get("base_url") or "").strip()
             skip_test = bool(data.get("skip_test", False))
             try:
                 provider_name = keyvault.normalize_provider(provider_name)
@@ -1939,9 +2005,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not providers.est_dans_catalogue(provider_name):
                 self._error(400, "Fournisseur non soutenu par MILES.")
                 return
+            if provider_name == "openai_compat":
+                if not model:
+                    self._error(400, "Modèle requis pour Compatible OpenAI.")
+                    return
+                if not base_url:
+                    base_url = providers.configured_base_url(provider_name)
+                try:
+                    model = provider_config.valider_modele(model)
+                    base_url = provider_config.valider_base_url(base_url)
+                except ValueError as exc:
+                    self._error(400, str(exc))
+                    return
             tested = False
             if not skip_test:
-                probe = providers.test_credentials(provider_name, api_key, model)
+                probe = providers.test_credentials(
+                    provider_name, api_key, model, base_url=base_url
+                )
                 tested = bool(probe.get("available"))
                 if not tested:
                     self._send_json(
@@ -1953,22 +2033,42 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         },
                     )
                     return
+            snapshot: Optional[tuple[str, Optional[str]]] = None
+            url_written = False
             try:
+                # Pour openai_compat, l'URL (.env) est écrite AVANT le coffre :
+                # un échec d'écriture de l'URL laisse le coffre intact.
+                if provider_name == "openai_compat":
+                    snapshot = providers.snapshot_env()
+                    providers.save_base_url(provider_name, base_url)
+                    url_written = True
                 saved = keyvault.set_provider_key(provider_name, api_key, model, tested_ok=tested)
             except keyvault.KeyVaultError as exc:
+                if url_written and snapshot is not None:
+                    providers.rollback_env(snapshot)
                 self._error(400, str(exc))
                 return
+            except ValueError as exc:
+                if url_written and snapshot is not None:
+                    providers.rollback_env(snapshot)
+                self._error(400, str(exc))
+                return
+            except OSError:
+                if url_written and snapshot is not None:
+                    providers.rollback_env(snapshot)
+                self._error(500, "Écriture de la configuration impossible.")
+                return
             audit.log_event("provider.key.set", account=session, target=provider_name, outcome="ok")
-            self._send_json(
-                200,
-                {
-                    "ok": True,
-                    "provider": saved["provider"],
-                    "model": saved["model"],
-                    "tested_ok": saved["tested_ok"],
-                    "provider_keys": keyvault.list_provider_keys(),
-                },
-            )
+            response: dict[str, Any] = {
+                "ok": True,
+                "provider": saved["provider"],
+                "model": saved["model"],
+                "tested_ok": saved["tested_ok"],
+                "provider_keys": keyvault.list_provider_keys(),
+            }
+            if provider_name == "openai_compat":
+                response["base_url_configured"] = True
+            self._send_json(200, response)
             return
 
         if suffix == "admin/providers/key/delete":
@@ -2175,19 +2275,59 @@ class Handler(http.server.BaseHTTPRequestHandler):
             data = self._read_json()
             if data is None:
                 return
-            name = str(data.get("name") or "").strip()[:80]
-            objective = str(data.get("objective") or "").strip()[:2000]
-            if not name or not objective:
-                self._error(400, "Nom et objectif requis.")
+            try:
+                routine = routines.create(
+                    data.get("name"),
+                    data.get("objective"),
+                    frequency=data.get("frequency", routines.DEFAULT_FREQUENCY),
+                    interval_minutes=data.get("interval_minutes"),
+                    enabled=data["enabled"] if "enabled" in data else True,
+                    created_by=session["account_id"],
+                    hour=data.get("hour", data.get("at_hour")),
+                    minute=data.get("minute", data.get("at_minute")),
+                    weekday=data.get("weekday"),
+                    now=_now(),
+                )
+            except routines.RoutineError as exc:
+                audit.log_event(
+                    "routine.create",
+                    account=session,
+                    outcome="refus",
+                    detail={"raison": str(exc)},
+                )
+                self._error(400, str(exc))
                 return
-            routine_id = secrets.token_hex(8)
-            store_module.get_store().execute(
-                "INSERT INTO routines (id, name, objective, created_by, created_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (routine_id, name, objective, session["account_id"], _now()),
+            audit.log_event(
+                "routine.create",
+                account=session,
+                target=routine["id"],
+                outcome="ok",
             )
-            audit.log_event("routine.create", account=session, target=routine_id, outcome="ok")
-            self._send_json(201, {"id": routine_id})
+            self._send_json(201, {"id": routine["id"], "routine": routine})
+            return
+
+        match = re.match(
+            r"^routines/([a-f0-9]{8,40})(?:/(update|toggle|run))?$", suffix
+        )
+        if match:
+            routine_id = match.group(1)
+            action = match.group(2)
+            if action == "run":
+                self._post_routine_run(session, routine_id)
+                return
+            if action == "toggle":
+                data = {}
+                if int(self.headers.get("Content-Length") or 0) > 0:
+                    parsed = self._read_json()
+                    if parsed is None:
+                        return
+                    data = parsed
+                self._routine_toggle(session, routine_id, data)
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            self._routine_update(session, routine_id, data)
             return
 
         if suffix == "actions/prepare":
@@ -2218,6 +2358,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _api_patch(self, path: str, session: dict[str, Any]) -> None:
         suffix = path[len("/api/companion/"):]
+        routine_match = re.match(r"^routines/([a-f0-9]{8,40})$", suffix)
+        if routine_match:
+            data = self._read_json()
+            if data is None:
+                return
+            self._routine_update(session, routine_match.group(1), data)
+            return
         match = re.match(r"^accounts/([a-f0-9]{8,40})$", suffix)
         if not match:
             self._error(404, "Route inconnue.")
@@ -2270,8 +2417,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
         match = re.match(r"^routines/([a-f0-9]{8,40})$", suffix)
         if match:
             routine_id = match.group(1)
-            store_module.get_store().execute("DELETE FROM routines WHERE id = ?", (routine_id,))
-            audit.log_event("routine.delete", account=session, target=routine_id, outcome="ok")
+            existing = routines.get(routine_id)
+            if existing is None:
+                audit.log_event(
+                    "routine.delete",
+                    account=session,
+                    target=routine_id,
+                    outcome="absent",
+                )
+                self._error(404, "Routine inconnue.")
+                return
+            if not self._routine_allowed(session, existing):
+                audit.log_event(
+                    "routine.delete",
+                    account=session,
+                    target=routine_id,
+                    outcome="refus",
+                    detail={"raison": "propriétaire ou admin requis"},
+                )
+                self._error(
+                    403,
+                    "Suppression réservée au créateur de la routine ou à un administrateur.",
+                )
+                return
+            removed = routines.delete(routine_id)
+            audit.log_event(
+                "routine.delete",
+                account=session,
+                target=routine_id,
+                outcome="ok" if removed else "absent",
+            )
+            if not removed:
+                self._error(404, "Routine inconnue.")
+                return
             self._send_json(200, {"ok": True})
             return
         match = re.match(r"^devices/([a-f0-9]{8,40})$", suffix)
@@ -2292,6 +2470,335 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True})
             return
         self._error(404, "Route inconnue.")
+
+    # ------------------------------------------------------------- routines
+    @staticmethod
+    def _routine_allowed(
+        session: dict[str, Any], routine: dict[str, Any]
+    ) -> bool:
+        """Modification/suppression/exécution : créateur ou administrateur."""
+        if session.get("role") == "admin":
+            return True
+        owner = routine.get("created_by")
+        return bool(owner) and owner == session.get("account_id")
+
+    def _routine_actor_check(
+        self,
+        session: dict[str, Any],
+        routine_id: str,
+        action: str,
+    ) -> Optional[dict[str, Any]]:
+        """Vérifier l'existence et le droit d'agir, sinon répondre 404/403."""
+        routine = routines.get(routine_id)
+        if routine is None:
+            audit.log_event(
+                "routine.%s" % action,
+                account=session,
+                target=routine_id,
+                outcome="absent",
+            )
+            self._error(404, "Routine inconnue.")
+            return None
+        if not self._routine_allowed(session, routine):
+            audit.log_event(
+                "routine.%s" % action,
+                account=session,
+                target=routine_id,
+                outcome="refus",
+                detail={"raison": "propriétaire ou admin requis"},
+            )
+            self._error(
+                403,
+                "Action réservée au créateur de la routine ou à un administrateur.",
+            )
+            return None
+        return routine
+
+    def _routine_mission_refus(
+        self, session: dict[str, Any], objective: str
+    ) -> Optional[dict[str, Any]]:
+        """Contrôles forfait/fournisseur/quota avant l'appel à MILES /mission.
+
+        Reprend les contrôles de ``POST /api/companion/message``. Retourne le
+        corps d'erreur (HTTP 403) si l'appel doit être refusé, sinon None.
+        """
+        account_id = session["account_id"]
+        subscription = plans.get_subscription(account_id)
+        if not subscription or subscription["status"] != "active":
+            status_value = subscription["status"] if subscription else "none"
+            if status_value == "pending":
+                text = "Votre forfait est en attente d'activation par un administrateur."
+            elif status_value == "expired":
+                text = "Votre forfait a expiré. Choisissez un nouveau forfait pour continuer."
+            else:
+                text = "Choisissez d'abord un forfait pour utiliser MILES."
+            return {
+                "error": text,
+                "code": "plan_required",
+                "plan_status": status_value,
+            }
+        plan = subscription["plan"]
+        env_providers = [
+            str(item.get("id"))
+            for item in providers.catalog()
+            if item.get("configured") and item.get("id") != "local"
+        ]
+        available = plans.configured_providers(env_providers)
+        chosen = plans.pick_provider(plan, available)
+        if not chosen:
+            return {
+                "error": (
+                    "Aucun fournisseur configuré pour le forfait %s. "
+                    "Un administrateur doit ajouter une clé API." % plan["name"]
+                ),
+                "code": "no_provider",
+            }
+        quota = plans.verifier_quota_compte(
+            account_id,
+            estimation=plans.estimate_tokens(objective),
+            fournisseur=chosen,
+        )
+        if not quota["autorise"]:
+            raison = quota.get("raison")
+            if raison == "fournisseur_non_autorise":
+                return {
+                    "error": (
+                        "Le fournisseur %s n'est pas autorisé par le forfait %s."
+                        % (chosen, plan["name"])
+                    ),
+                    "code": "provider_not_allowed",
+                    "provider": chosen,
+                }
+            if raison == "abonnement_inactif":
+                return {
+                    "error": "Choisissez d'abord un forfait pour utiliser MILES.",
+                    "code": "plan_required",
+                }
+            if raison == "quota_fournisseur":
+                return {
+                    "error": (
+                        "Quota quotidien atteint pour le fournisseur %s (forfait %s)."
+                        % (chosen, plan["name"])
+                    ),
+                    "code": "quota_exceeded",
+                    "provider": chosen,
+                }
+            usage = plans.get_usage_today(account_id)
+            return {
+                "error": (
+                    "Quota quotidien atteint (%d / %d tokens) pour le forfait %s. "
+                    "Revenez demain ou passez à un forfait supérieur."
+                    % (usage["tokens"], plan["daily_token_limit"], plan["name"])
+                ),
+                "code": "quota_exceeded",
+            }
+        return None
+
+    def _routine_update(
+        self,
+        session: dict[str, Any],
+        routine_id: str,
+        data: dict[str, Any],
+    ) -> None:
+        if self._routine_actor_check(session, routine_id, "update") is None:
+            return
+        fields: dict[str, Any] = {}
+        for source, target in (
+            ("name", "name"),
+            ("objective", "objective"),
+            ("frequency", "frequency"),
+            ("interval_minutes", "interval_minutes"),
+            ("enabled", "enabled"),
+            ("hour", "hour"),
+            ("minute", "minute"),
+            ("weekday", "weekday"),
+            ("at_hour", "hour"),
+            ("at_minute", "minute"),
+        ):
+            if source not in data:
+                continue
+            if source in ("at_hour", "at_minute") and target in data:
+                continue
+            fields[target] = data[source]
+        try:
+            routine = routines.update(
+                routine_id, now=_now(), **fields
+            )
+        except routines.RoutineNotFound as exc:
+            audit.log_event(
+                "routine.update",
+                account=session,
+                target=routine_id,
+                outcome="absent",
+            )
+            self._error(404, str(exc))
+            return
+        except routines.RoutineError as exc:
+            audit.log_event(
+                "routine.update",
+                account=session,
+                target=routine_id,
+                outcome="refus",
+                detail={"raison": str(exc)},
+            )
+            self._error(400, str(exc))
+            return
+        audit.log_event(
+            "routine.update",
+            account=session,
+            target=routine_id,
+            outcome="ok",
+        )
+        self._send_json(
+            200, {"ok": True, "id": routine_id, "routine": routine}
+        )
+
+    def _routine_toggle(
+        self,
+        session: dict[str, Any],
+        routine_id: str,
+        data: dict[str, Any],
+    ) -> None:
+        if self._routine_actor_check(session, routine_id, "toggle") is None:
+            return
+        try:
+            routine = routines.toggle(
+                routine_id,
+                enabled=data.get("enabled") if "enabled" in data else None,
+                now=_now(),
+            )
+        except routines.RoutineNotFound as exc:
+            audit.log_event(
+                "routine.toggle",
+                account=session,
+                target=routine_id,
+                outcome="absent",
+            )
+            self._error(404, str(exc))
+            return
+        except routines.RoutineError as exc:
+            audit.log_event(
+                "routine.toggle",
+                account=session,
+                target=routine_id,
+                outcome="refus",
+                detail={"raison": str(exc)},
+            )
+            self._error(400, str(exc))
+            return
+        audit.log_event(
+            "routine.toggle",
+            account=session,
+            target=routine_id,
+            outcome="ok",
+            detail={"enabled": routine["enabled"]},
+        )
+        self._send_json(
+            200, {"ok": True, "id": routine_id, "routine": routine}
+        )
+
+    def _post_routine_run(self, session: dict[str, Any], routine_id: str) -> None:
+        row = self._routine_actor_check(session, routine_id, "run")
+        if row is None:
+            return
+        if not row["enabled"]:
+            audit.log_event(
+                "routine.run",
+                account=session,
+                target=routine_id,
+                outcome="refus",
+                detail={"raison": "désactivée"},
+            )
+            self._error(409, "Routine désactivée.")
+            return
+        client = get_client()
+        launcher = None
+        if client.available:
+            # Même contrôle d'accès à MILES que POST /message (forfait actif,
+            # fournisseur autorisé/configuré, quota) : en cas de refus, aucune
+            # exécution n'est marquée et /mission n'est pas appelé.
+            refus = self._routine_mission_refus(session, row["objective"])
+            if refus is not None:
+                audit.log_event(
+                    "routine.run",
+                    account=session,
+                    target=routine_id,
+                    outcome="refus",
+                    detail={"raison": str(refus.get("code") or "forfait/quota")},
+                )
+                self._send_json(
+                    403, {"ok": False, "status": "refus", **refus}
+                )
+                return
+
+            def launcher(routine: dict[str, Any]) -> Any:
+                self._require_miles(client)
+                return client.request(
+                    "POST", "/mission", {"objective": routine["objective"]}
+                )[1]
+        try:
+            outcome = routines.run_routine(
+                routine_id, now=_now(), launcher=launcher
+            )
+        except routines.RoutineNotFound as exc:
+            audit.log_event(
+                "routine.run",
+                account=session,
+                target=routine_id,
+                outcome="absent",
+            )
+            self._error(404, str(exc))
+            return
+        except routines.RoutineError as exc:
+            audit.log_event(
+                "routine.run",
+                account=session,
+                target=routine_id,
+                outcome="refus",
+                detail={"raison": str(exc)},
+            )
+            self._error(400, str(exc))
+            return
+        except MilesError as exc:
+            audit.log_event(
+                "routine.run",
+                account=session,
+                target=routine_id,
+                outcome="error",
+            )
+            self._send_json(
+                exc.status,
+                {"ok": False, "status": "error", "error": exc.message},
+            )
+            return
+        except Exception:  # noqa: BLE001 - pas de détail interne au client
+            audit.log_event(
+                "routine.run",
+                account=session,
+                target=routine_id,
+                outcome="error",
+            )
+            self._send_json(
+                502,
+                {
+                    "ok": False,
+                    "status": "error",
+                    "error": "Lancement de la routine impossible.",
+                },
+            )
+            return
+        status = outcome["status"]
+        audit.log_event(
+            "routine.run",
+            account=session,
+            target=routine_id,
+            outcome="ok",
+            detail={"status": status},
+        )
+        payload: dict[str, Any] = {"ok": True, **outcome}
+        if status == "launched" and "result" in outcome:
+            payload["mission"] = outcome["result"]
+        self._send_json(200, payload)
 
     # ------------------------------------------------------------- comptes
     def _post_login(self) -> None:
@@ -2810,16 +3317,23 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return client.request("POST", "/mission", {"objective": objective[:2000]})[1]
         if action_id == "routine.run":
             routine_id = str(payload.get("routine_id") or "")
-            row = store_module.get_store().query_one(
-                "SELECT * FROM routines WHERE id = ? AND enabled = 1", (routine_id,)
-            )
-            if row is None:
+            row = routines.get(routine_id)
+            if row is None or not row["enabled"]:
                 raise ValueError("Routine inconnue ou désactivée.")
+            if not self._routine_allowed(session, row):
+                raise MilesError(
+                    "Action réservée au créateur de la routine ou à un administrateur.",
+                    403,
+                )
             self._require_miles(client)
+            refus = self._routine_mission_refus(session, row["objective"])
+            if refus is not None:
+                raise MilesError(
+                    str(refus.get("error") or "Forfait ou quota insuffisant."),
+                    403,
+                )
             result = client.request("POST", "/mission", {"objective": row["objective"]})[1]
-            store_module.get_store().execute(
-                "UPDATE routines SET last_run_at = ? WHERE id = ?", (_now(), routine_id)
-            )
+            routines.mark_run(routine_id, _now())
             return result
         if action_id == "mission.answer":
             self._require_miles(client)
