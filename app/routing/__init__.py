@@ -1,21 +1,41 @@
-"""Package de routage des demandes MILES (Q1)."""
+"""Package de routage des demandes MILES (Q1 + routage hybride par capacité)."""
 
 from app.routing.router import (
     APPROFONDI_ROLE,
+    CAPACITES,
+    MODE_API,
+    MODE_AUTO,
+    MODE_LOCAL,
     RAPIDE_ROLE,
+    ROUTING_MODE_ENV,
+    RoutingProvider,
+    capacites_detectees,
+    choisir_route,
     classifier,
     cible,
     journaliser,
+    journaliser_route,
     rendre_compte,
+    rendre_compte_route,
     router_actif,
 )
 
 __all__ = [
     "APPROFONDI_ROLE",
+    "CAPACITES",
+    "MODE_API",
+    "MODE_AUTO",
+    "MODE_LOCAL",
     "RAPIDE_ROLE",
+    "ROUTING_MODE_ENV",
+    "RoutingProvider",
+    "capacites_detectees",
+    "choisir_route",
     "classifier",
     "cible",
     "journaliser",
+    "journaliser_route",
     "rendre_compte",
+    "rendre_compte_route",
     "router_actif",
 ]

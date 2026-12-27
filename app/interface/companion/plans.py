@@ -55,7 +55,7 @@ DEFAULT_PLANS: list[dict[str, Any]] = [
     },
 ]
 
-PLAN_PROVIDERS = ("groq", "gemini", "openai", "anthropic", "mistral")
+PLAN_PROVIDERS = ("groq", "gemini", "openai", "anthropic", "mistral", "openai_compat")
 
 
 def _store():
@@ -99,6 +99,31 @@ def ensure_default_plans() -> None:
             )
 
 
+def _parser_limites_fournisseurs(raw: Any) -> dict[str, int]:
+    """Décoder un JSON de limites par fournisseur (objet nom -> entier >= 0)."""
+    if raw is None or raw == "":
+        return {}
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+    if not isinstance(raw, dict):
+        return {}
+    limites: dict[str, int] = {}
+    for cle, valeur in raw.items():
+        nom = str(cle or "").strip().lower()
+        if nom not in PLAN_PROVIDERS:
+            continue
+        try:
+            entier = int(valeur)
+        except (TypeError, ValueError):
+            continue
+        if entier >= 0:
+            limites[nom] = entier
+    return limites
+
+
 def _row_to_plan(row: Any) -> dict[str, Any]:
     try:
         providers_list = json.loads(row["providers"] or "[]")
@@ -106,6 +131,10 @@ def _row_to_plan(row: Any) -> dict[str, Any]:
         providers_list = []
     if not isinstance(providers_list, list):
         providers_list = []
+    try:
+        brut_limites = row["provider_daily_limits"]
+    except (IndexError, KeyError, TypeError):
+        brut_limites = "{}"
     return {
         "id": str(row["id"]),
         "name": str(row["name"]),
@@ -113,6 +142,7 @@ def _row_to_plan(row: Any) -> dict[str, Any]:
         "duration_days": int(row["duration_days"]),
         "daily_token_limit": int(row["daily_token_limit"]),
         "providers": [str(p) for p in providers_list if str(p) in PLAN_PROVIDERS],
+        "provider_daily_limits": _parser_limites_fournisseurs(brut_limites),
         "is_free": bool(row["is_free"]),
         "active": bool(row["active"]),
     }
@@ -156,22 +186,51 @@ def save_plan(data: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("Fournisseur inconnu dans le forfait.")
         if name_p not in providers:
             providers.append(name_p)
-    is_free = 1 if bool(data.get("is_free")) or price == 0 else 0
-    active = 1 if bool(data.get("active", True)) else 0
+    raw_limites = data.get("provider_daily_limits")
     ensure_default_plans()
     store = _store()
-    existing = store.query_one("SELECT id FROM plans WHERE id = ?", (plan_id,))
+    existing = store.query_one("SELECT * FROM plans WHERE id = ?", (plan_id,))
+    if raw_limites is None:
+        limites = (
+            _row_to_plan(existing).get("provider_daily_limits", {})
+            if existing is not None
+            else {}
+        )
+    else:
+        if not isinstance(raw_limites, dict):
+            raise ValueError("Limites par fournisseur invalides (objet attendu).")
+        limites = {}
+        for cle, valeur in raw_limites.items():
+            nom_p = str(cle or "").strip().lower()
+            if nom_p not in PLAN_PROVIDERS:
+                raise ValueError("Fournisseur inconnu dans les limites.")
+            try:
+                entier = int(valeur)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Limite par fournisseur invalide.") from exc
+            if entier < 0:
+                raise ValueError("Limite par fournisseur négative interdite.")
+            limites[nom_p] = entier
+    is_free = 1 if bool(data.get("is_free")) or price == 0 else 0
+    active = 1 if bool(data.get("active", True)) else 0
     if existing is None:
         store.execute(
             "INSERT INTO plans (id, name, price_cents, duration_days, daily_token_limit, "
-            "providers, is_free, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (plan_id, name, price, duration, limit, json.dumps(providers), is_free, active, _now()),
+            "providers, provider_daily_limits, is_free, active, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                plan_id, name, price, duration, limit, json.dumps(providers),
+                json.dumps(limites), is_free, active, _now(),
+            ),
         )
     else:
         store.execute(
             "UPDATE plans SET name = ?, price_cents = ?, duration_days = ?, daily_token_limit = ?, "
-            "providers = ?, is_free = ?, active = ? WHERE id = ?",
-            (name, price, duration, limit, json.dumps(providers), is_free, active, plan_id),
+            "providers = ?, provider_daily_limits = ?, is_free = ?, active = ? WHERE id = ?",
+            (
+                name, price, duration, limit, json.dumps(providers),
+                json.dumps(limites), is_free, active, plan_id,
+            ),
         )
     return get_plan(plan_id) or {}
 
@@ -273,16 +332,225 @@ def get_usage_today(account_id: str) -> dict[str, int]:
     return {"tokens": int(row["tokens"] or 0), "messages": int(row["messages"] or 0)}
 
 
-def add_usage(account_id: str, tokens: int, messages: int = 1) -> dict[str, int]:
+def add_usage(
+    account_id: str,
+    tokens: int,
+    messages: int = 1,
+    provider: Optional[str] = None,
+) -> dict[str, int]:
+    """Ajouter l'usage du jour (total et, si fourni, par fournisseur).
+
+    Les deux écritures (global + fournisseur) sont faites dans la même
+    transaction : un seul commit, ou aucun en cas d'échec.
+    """
     day = _today()
     store = _store()
-    store.execute(
-        "INSERT INTO usage_daily (account_id, day, tokens, messages) VALUES (?, ?, ?, ?) "
-        "ON CONFLICT(account_id, day) DO UPDATE SET tokens = tokens + excluded.tokens, "
-        "messages = messages + excluded.messages",
-        (str(account_id), day, max(0, int(tokens)), max(0, int(messages))),
-    )
+    jetons = max(0, int(tokens))
+    nb_messages = max(0, int(messages))
+    nom_fournisseur = str(provider or "").strip().lower()
+    with store.lock():
+        conn = store.transaction()
+        try:
+            conn.execute(
+                "INSERT INTO usage_daily (account_id, day, tokens, messages) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(account_id, day) DO UPDATE SET tokens = tokens + excluded.tokens, "
+                "messages = messages + excluded.messages",
+                (str(account_id), day, jetons, nb_messages),
+            )
+            if nom_fournisseur:
+                conn.execute(
+                    "INSERT INTO usage_provider_daily "
+                    "(account_id, day, provider, tokens, messages) VALUES (?, ?, ?, ?, ?) "
+                    "ON CONFLICT(account_id, day, provider) DO UPDATE SET "
+                    "tokens = tokens + excluded.tokens, messages = messages + excluded.messages",
+                    (str(account_id), day, nom_fournisseur, jetons, nb_messages),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
     return get_usage_today(account_id)
+
+
+def _valider_jour(day: Optional[str]) -> str:
+    """Valider un jour AAAA-MM-JJ (jour courant par défaut)."""
+    if day is None or (isinstance(day, str) and not day.strip()):
+        return _today()
+    texte = str(day).strip()
+    if len(texte) != 10 or texte[4] != "-" or texte[7] != "-":
+        raise ValueError("Jour invalide (attendu : AAAA-MM-JJ).")
+    try:
+        dt.datetime.strptime(texte, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError("Jour invalide (attendu : AAAA-MM-JJ).") from exc
+    return texte
+
+
+def _like_periode(period: str, day: str) -> str:
+    if period == "month":
+        return day[:7] + "-%"
+    if period == "day":
+        return day
+    raise ValueError("Période invalide (attendu : day ou month).")
+
+
+def get_usage_by_provider(
+    account_id: str,
+    *,
+    period: str = "day",
+    day: Optional[str] = None,
+) -> list[dict[str, Any]]:
+    """Usage de tokens par fournisseur pour un jour ou un mois (jour courant par défaut)."""
+    jour = _valider_jour(day)
+    motif = _like_periode(period, jour)
+    if period == "day":
+        rows = _store().query(
+            "SELECT provider, tokens, messages FROM usage_provider_daily "
+            "WHERE account_id = ? AND day = ? ORDER BY tokens DESC, provider ASC",
+            (str(account_id), motif),
+        )
+    else:
+        rows = _store().query(
+            "SELECT provider, SUM(tokens) AS tokens, SUM(messages) AS messages "
+            "FROM usage_provider_daily WHERE account_id = ? AND day LIKE ? "
+            "GROUP BY provider ORDER BY tokens DESC, provider ASC",
+            (str(account_id), motif),
+        )
+    return [
+        {
+            "provider": str(row["provider"]),
+            "tokens": int(row["tokens"] or 0),
+            "messages": int(row["messages"] or 0),
+        }
+        for row in rows
+    ]
+
+
+def get_provider_usage(
+    account_id: str,
+    provider: str,
+    *,
+    period: str = "day",
+    day: Optional[str] = None,
+) -> dict[str, int]:
+    """Usage d'un fournisseur précis sur la période (0 si absent)."""
+    nom = str(provider or "").strip().lower()
+    for item in get_usage_by_provider(account_id, period=period, day=day):
+        if item["provider"] == nom:
+            return {"tokens": item["tokens"], "messages": item["messages"]}
+    return {"tokens": 0, "messages": 0}
+
+
+def quota_restant(usage_tokens: int, daily_limit: int) -> int:
+    """Tokens restants sur le quota quotidien (0 au minimum)."""
+    return max(0, int(daily_limit) - max(0, int(usage_tokens)))
+
+
+def verifier_quota(
+    plan: dict[str, Any],
+    *,
+    tokens_utilises: int,
+    estimation: int = 0,
+    fournisseur: Optional[str] = None,
+    tokens_fournisseur: int = 0,
+    limites_fournisseurs: Optional[dict[str, int]] = None,
+) -> dict[str, Any]:
+    """Vérifier le quota d'un forfait (fonction pure, sans accès base).
+
+    Contrôle le plafond quotidien global ``daily_token_limit``, l'autorisation
+    du fournisseur par le plan et, si ``limites_fournisseurs`` (ou le champ
+    optionnel ``provider_daily_limits`` du plan) définit un plafond pour ce
+    fournisseur, son quota quotidien propre.
+    """
+    utilise = max(0, int(tokens_utilises))
+    estimation_n = max(0, int(estimation))
+    limite = max(0, int(plan.get("daily_token_limit") or 0))
+    resultat: dict[str, Any] = {
+        "autorise": True,
+        "raison": None,
+        "tokens_utilises": utilise,
+        "estimation": estimation_n,
+        "limite": limite,
+        "restant": quota_restant(utilise + estimation_n, limite),
+        "fournisseur": None,
+        "limite_fournisseur": None,
+        "restant_fournisseur": None,
+    }
+    # L'autorisation du fournisseur par le forfait passe AVANT le quota
+    # global : un fournisseur interdit (403 provider_not_allowed) ne doit
+    # pas être masqué par un 429 quota dépassé.
+    autorises = [str(p) for p in (plan.get("providers") or [])]
+    nom: Optional[str] = None
+    if fournisseur:
+        nom = str(fournisseur).strip().lower()
+        resultat["fournisseur"] = nom
+        # Fail-closed : un forfait sans fournisseur autorisé n'autorise rien.
+        if not autorises or nom not in autorises:
+            resultat["autorise"] = False
+            resultat["raison"] = "fournisseur_non_autorise"
+            return resultat
+    elif not autorises:
+        resultat["autorise"] = False
+        resultat["raison"] = "fournisseur_non_autorise"
+        return resultat
+    if utilise + estimation_n > limite:
+        resultat["autorise"] = False
+        resultat["raison"] = "quota_jour"
+        return resultat
+    if nom is not None:
+        limites = limites_fournisseurs
+        if limites is None:
+            limites = plan.get("provider_daily_limits")
+        if isinstance(limites, dict) and nom in limites:
+            limite_f = max(0, int(limites[nom]))
+            utilise_f = max(0, int(tokens_fournisseur))
+            resultat["limite_fournisseur"] = limite_f
+            resultat["restant_fournisseur"] = quota_restant(
+                utilise_f + estimation_n, limite_f
+            )
+            if utilise_f + estimation_n > limite_f:
+                resultat["autorise"] = False
+                resultat["raison"] = "quota_fournisseur"
+                return resultat
+    return resultat
+
+
+def verifier_quota_compte(
+    account_id: str,
+    *,
+    estimation: int = 0,
+    fournisseur: Optional[str] = None,
+    limites_fournisseurs: Optional[dict[str, int]] = None,
+) -> dict[str, Any]:
+    """Vérifier le quota du forfait actif d'un compte (usage du jour inclus)."""
+    subscription = get_subscription(account_id)
+    if not subscription or subscription["status"] != "active":
+        return {
+            "autorise": False,
+            "raison": "abonnement_inactif",
+            "plan": None,
+            "tokens_utilises": 0,
+            "estimation": max(0, int(estimation)),
+            "limite": 0,
+            "restant": 0,
+        }
+    plan = subscription["plan"]
+    usage = get_usage_today(account_id)
+    tokens_fournisseur = 0
+    if fournisseur:
+        tokens_fournisseur = get_provider_usage(
+            account_id, fournisseur, period="day"
+        )["tokens"]
+    resultat = verifier_quota(
+        plan,
+        tokens_utilises=usage["tokens"],
+        estimation=estimation,
+        fournisseur=fournisseur,
+        tokens_fournisseur=tokens_fournisseur,
+        limites_fournisseurs=limites_fournisseurs,
+    )
+    resultat["plan"] = plan["id"]
+    return resultat
 
 
 def configured_providers(env_providers: Optional[list[str]] = None) -> list[str]:
@@ -317,5 +585,6 @@ def plan_summary(account_id: str) -> dict[str, Any]:
             "messages_today": usage["messages"],
             "daily_token_limit": limit,
             "remaining": max(0, limit - usage["tokens"]) if plan else 0,
+            "par_fournisseur": get_usage_by_provider(account_id, period="day"),
         },
     }

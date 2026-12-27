@@ -32,11 +32,30 @@ LABELS: dict[str, str] = {
     "openai": "OpenAI",
     "anthropic": "Claude (Anthropic)",
     "gemini": "Gemini",
+    "openai_compat": "Compatible OpenAI",
     "local": "Ollama (local)",
 }
 
+#: Fournisseurs supplémentaires proposés dans le Companion sans être ajoutés
+#: à ``fournisseurs_soutenus()`` (liste blanche historique du registre).
+EXTRA_PROVIDERS = ("openai_compat",)
+
 #: Fournisseurs qui exigent une clé. `local` n'en exige pas.
 KEYLESS = {"local"}
+
+
+def _catalogue_ids() -> list[str]:
+    """Identifiants proposés par le catalogue Companion (hors ``local``)."""
+    ids = list(fournisseurs_soutenus())
+    for extra in EXTRA_PROVIDERS:
+        if extra not in ids:
+            ids.append(extra)
+    return ids
+
+
+def est_dans_catalogue(provider: str) -> bool:
+    """Le fournisseur fait-il partie du catalogue Companion (hors local) ?"""
+    return (provider or "").strip().lower() in _catalogue_ids()
 
 
 def _env_file() -> str:
@@ -77,6 +96,11 @@ def _model_for(provider: str) -> str:
     vault = _vault_entries().get(provider)
     if vault and vault.get("model"):
         return str(vault["model"])
+    if provider == "openai_compat":
+        return (
+            _env_value("MILES_OPENAI_COMPAT_MODEL")
+            or _env_value("MILES_MODEL_OPENAI_COMPAT")
+        )
     return _env_value("MILES_MODEL_%s" % provider.upper())
 
 
@@ -94,6 +118,11 @@ def _configured(provider: str) -> bool:
         return True
     if provider in _vault_entries():
         return True
+    if provider == "openai_compat":
+        return bool(
+            _env_value("MILES_API_KEY_OPENAI_COMPAT")
+            or _env_value("MILES_OPENAI_COMPAT_API_KEY")
+        )
     return bool(_env_value("MILES_API_KEY_%s" % provider.upper()) or (
         os.environ.get("MILES_API_KEY_%s" % provider.upper()) or ""
     ).strip())
@@ -104,7 +133,7 @@ def catalog() -> list[dict[str, Any]]:
     active = fournisseur_actif()
     mode = mode_actif()
     items = []
-    for provider in fournisseurs_soutenus() + ["local"]:
+    for provider in _catalogue_ids() + ["local"]:
         configured = _configured(provider)
         items.append(
             {
@@ -144,8 +173,21 @@ def status() -> dict[str, Any]:
 def activate(provider: str) -> dict[str, Any]:
     """Activer un fournisseur déjà configuré ; aucun redémarrage implicite."""
     provider = (provider or "").strip().lower()
-    if provider not in LABELS or provider not in (fournisseurs_soutenus() + ["local"]):
+    if provider not in LABELS or provider not in (_catalogue_ids() + ["local"]):
         raise ValueError("Fournisseur non soutenu.")
+    if provider == "openai_compat":
+        # TODO(openai_compat): activation complète non prise en charge ici.
+        # Le moteur distant générique exige MILES_OPENAI_COMPAT_BASE_URL,
+        # MILES_OPENAI_COMPAT_MODEL et une clé (coffre ou
+        # MILES_OPENAI_COMPAT_API_KEY), puis MILES_REMOTE_PROVIDER=openai_compat
+        # (ou MILES_REMOTE_BASE_URL). Tant que cette voie n'est pas unifiée
+        # avec provider_config, l'activation directe est refusée explicitement
+        # plutôt que de basculer silencieusement sur le mauvais fournisseur.
+        raise ValueError(
+            "Activation de openai_compat non prise en charge depuis l'interface : "
+            "configurez MILES_OPENAI_COMPAT_BASE_URL et MILES_OPENAI_COMPAT_MODEL "
+            "dans .env (aucun basculement silencieux)."
+        )
     if provider == "local":
         from app.config.setup import write_env
 
@@ -178,7 +220,7 @@ def activate(provider: str) -> dict[str, Any]:
 def test(provider: str) -> dict[str, Any]:
     """Sonde explicite de disponibilité, sans exposer la clé."""
     provider = (provider or "").strip().lower()
-    if provider not in LABELS or provider not in (fournisseurs_soutenus() + ["local"]):
+    if provider not in LABELS or provider not in (_catalogue_ids() + ["local"]):
         raise ValueError("Fournisseur non soutenu.")
     if provider != "local" and not _configured(provider):
         return {
@@ -200,6 +242,14 @@ def test(provider: str) -> dict[str, Any]:
             adapter = LocalProvider(
                 base_url=_env_value("MILES_LOCAL_BASE_URL") or "http://localhost:11434",
                 model=model,
+                timeout=5,
+            )
+        elif provider == "openai_compat":
+            adapter = build_provider(
+                provider,
+                model=model,
+                api_key=key_for(provider),
+                base_url=_env_value("MILES_OPENAI_COMPAT_BASE_URL") or None,
                 timeout=5,
             )
         else:
@@ -227,7 +277,7 @@ def test(provider: str) -> dict[str, Any]:
 def key_for(provider: str) -> Optional[str]:
     """Réservé au serveur : jamais renvoyé par une route ni journalisé."""
     provider = (provider or "").strip().lower()
-    if provider == "local" or provider not in fournisseurs_soutenus():
+    if provider == "local" or provider not in _catalogue_ids():
         return None
     try:
         from app.config import keyvault
@@ -237,6 +287,12 @@ def key_for(provider: str) -> Optional[str]:
             return str(vault["api_key"])
     except Exception:  # noqa: BLE001
         pass
+    if provider == "openai_compat":
+        return (
+            _env_value("MILES_API_KEY_OPENAI_COMPAT")
+            or _env_value("MILES_OPENAI_COMPAT_API_KEY")
+            or None
+        )
     return provider_config.cle_pour(provider, env_path=_env_file())
 
 
@@ -249,7 +305,7 @@ def test_credentials(provider: str, api_key: str, model: str = "") -> dict[str, 
         clean_key = keyvault.validate_key(api_key)
     except keyvault.KeyVaultError as exc:
         return {"provider": str(provider or ""), "available": False, "reason": str(exc)}
-    if name not in fournisseurs_soutenus():
+    if name not in _catalogue_ids():
         return {"provider": name, "available": False, "reason": "fournisseur non soutenu"}
     clean_model = str(model or "").strip()[:120] or keyvault.DEFAULT_MODELS.get(name, "")
     if not clean_model:
@@ -278,6 +334,15 @@ def save_key(provider: str, api_key: str, model: str = "") -> dict[str, Any]:
     par une route JSON de l'interface distante.
     """
     provider = (provider or "").strip().lower()
+    if provider == "openai_compat":
+        # TODO(openai_compat): la page /setup écrit via provider_config dont
+        # la liste blanche (4 fournisseurs) est verrouillée par les tests.
+        # openai_compat reste donc hors du formulaire /setup ; sa clé peut
+        # être placée dans le coffre ou MILES_OPENAI_COMPAT_API_KEY.
+        raise ValueError(
+            "openai_compat se configure via MILES_OPENAI_COMPAT_BASE_URL / "
+            "MILES_OPENAI_COMPAT_MODEL et le coffre (ou MILES_OPENAI_COMPAT_API_KEY)."
+        )
     if provider not in fournisseurs_soutenus():
         raise ValueError("Fournisseur non soutenu.")
     action = provider_config.set_key(provider, api_key, env_path=_env_file())

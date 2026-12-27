@@ -12,12 +12,21 @@ import sys
 from typing import Any, Optional
 
 from app.ai_providers.base import AIProvider, AIProviderError
+from app.ai_providers.local import LocalProvider
 from app.ai_providers.public_errors import public_provider_error, technical_detail
 from app.core.conversation import Conversation
 from app.memory.persistent import PersistentMemory, PersistentMemoryError
 from app.orchestration.progress import message_attente
 from app.orchestration.runner import MissionAuthorizationError, MissionRunner
-from app.routing import classifier, journaliser, rendre_compte, router_actif
+from app.routing import (
+    RoutingProvider,
+    choisir_route,
+    classifier,
+    journaliser,
+    journaliser_route,
+    rendre_compte_route,
+    router_actif,
+)
 from app.security.validator import ActionValidator, ActionResult
 from app.tools.grants import default_session_id
 from app.tools.service import ToolService
@@ -30,6 +39,9 @@ if not logger.handlers:
     logger.addHandler(logging.NullHandler())
 
 _INPUT_ORIGINAL = builtins.input
+#: Options de routeur acceptées (alias /f et /d compris) : ce ne sont pas
+#: des commandes, elles retombent vers la classification de la demande.
+_OPTIONS_ROUTEUR = ("/fast", "/deep", "/f", "/d")
 
 HELP_TEXT = """\nCommandes disponibles :
   /help        Afficher l'aide
@@ -174,10 +186,10 @@ class CLI:
         return brut.decode(encodage, errors="surrogateescape").rstrip("\r\n")
 
     def _process_input(self, text: str) -> None:
-        # Les options de routeur /fast et /deep ne sont PAS des commandes
-        # (Q1) : elles retombent vers la classification ci-dessous.
+        # Les options de routeur /fast (/f) et /deep (/d) ne sont PAS des
+        # commandes (Q1) : elles retombent vers la classification ci-dessous.
         premiere = text.lower().split(" ")[0] if text.split() else ""
-        if text.startswith("/") and premiere not in ("/fast", "/deep"):
+        if text.startswith("/") and premiere not in _OPTIONS_ROUTEUR:
             self._handle_command(text)
             return
 
@@ -188,21 +200,66 @@ class CLI:
             return
 
         # Routeur de demandes (Q1) : désactivé par défaut (MILES_ROUTER=1).
-        # Le choix est TOUJOURS affiché (règle DEC-005 : aucun basculement
-        # silencieux). Le texte nettoyé (option /fast ou /deep retirée) est
-        # celui envoyé au fournisseur.
+        # Un SEUL compte rendu est affiché : celui de la route réellement
+        # exécutée (règle DEC-005 : aucun basculement silencieux et aucune
+        # ligne contradictoire). Le texte nettoyé (option /fast|/f|/deep|/d
+        # retirée) est celui envoyé au fournisseur.
+        route = None
         if router_actif():
-            decision = classifier(text)
+            texte_original = text
+            decision = classifier(texte_original)
             journaliser(decision)
-            print(rendre_compte(decision, self.provider.name, self.settings))
-            text = decision["clean"] or text
+            if isinstance(self.provider, RoutingProvider):
+                route = self.provider.choisir(texte_original)
+            else:
+                nom = str(getattr(self.provider, "name", "") or "").strip()
+                est_local = isinstance(self.provider, LocalProvider) or nom.lower().startswith("local")
+                route = choisir_route(
+                    texte_original,
+                    mode=self.settings.get("routing_mode"),
+                    fournisseur_force=self.settings.get("routing_provider"),
+                    local_disponible=est_local,
+                    cloud_disponibles=[] if est_local else ([nom] if nom else []),
+                )
+                journaliser_route(route)
+            print(rendre_compte_route(route))
+            if isinstance(self.provider, RoutingProvider):
+                if route.get("cible") is None:
+                    # Court-circuit propre : ni appel au wrapper, ni ajout à
+                    # l'historique (la conversation reste inchangée).
+                    print(
+                        "Aucun appel effectué : aucun fournisseur disponible (%s)."
+                        % route.get("reason", "indisponible")
+                    )
+                    return
+            else:
+                executable = False
+                if route.get("cible") == "local":
+                    executable = est_local
+                elif route.get("cible") == "cloud":
+                    executable = bool(nom) and not est_local and (
+                        route.get("fournisseur") == nom.lower()
+                    )
+                if not executable:
+                    # Ne jamais appeler un fournisseur que la route n'a pas
+                    # retenu : le compte rendu reflète l'action réelle.
+                    print(
+                        "Aucun appel effectué : la route choisie n'est pas "
+                        "exécutable par le fournisseur courant (%s)."
+                        % (nom or "aucun")
+                    )
+                    return
+            text = route["clean"] or texte_original
 
         self.conversation.add_user_message(text)
         context = self.conversation.get_context()
 
         print("...", end="", flush=True)
         try:
-            response = self.provider.chat(context)
+            if route is not None and isinstance(self.provider, RoutingProvider):
+                response = self.provider.chat(context, route=route)
+            else:
+                response = self.provider.chat(context)
         except AIProviderError as exc:
             # Message public : aucun détail technique ni secret affiché.
             # Le détail technique est conservé dans les journaux locaux,
@@ -220,6 +277,10 @@ class CLI:
             return
 
         print(f"\r{response}")
+        if isinstance(self.provider, RoutingProvider):
+            derniere = getattr(self.provider, "derniere_route", None)
+            if derniere and derniere.get("reason_code") == "repli_local_echec_cloud":
+                print(rendre_compte_route(derniere))
         if not self.conversation.add_assistant_message(response):
             print(
                 "\nAvertissement : la réponse n'a pas pu être enregistrée "

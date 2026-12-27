@@ -279,3 +279,14 @@ def modele_actif(env_path: str | None = None) -> str | None:
     valeurs = _lire_env(env_path)
     return (os.environ.get("MILES_REMOTE_MODEL")
             or valeurs.get("MILES_REMOTE_MODEL")) or None
+
+
+def variable(nom: str, env_path: str | None = None) -> str | None:
+    """Lire une variable MILES (environnement puis .env), ou None.
+
+    Lecture seule, sans journalisation : la valeur n'est jamais retournee
+    par une interface ; elle sert uniquement a construire un adaptateur
+    (ex. fournisseur compatible OpenAI generique).
+    """
+    valeurs = _lire_env(env_path)
+    return (os.environ.get(nom) or valeurs.get(nom)) or None

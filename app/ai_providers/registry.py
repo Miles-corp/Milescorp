@@ -19,6 +19,7 @@ from app.ai_providers.anthropic import AnthropicProvider
 from app.ai_providers.base import AIProvider, AIProviderError
 from app.ai_providers.gemini import GeminiProvider, GEMINI_BASE
 from app.ai_providers.local import LocalProvider
+from app.ai_providers.openai_compat import OpenAICompatibleProvider
 from app.ai_providers.remote import RemoteProvider
 
 #: Fabric : nom -> (classe, url_base_defaut | None, protocole)
@@ -48,6 +49,11 @@ FABRIQUES: dict[str, dict[str, Any]] = {
 }
 
 
+#: Nom du fournisseur générique compatible OpenAI (hors liste blanche UI
+#: tant qu'un hôte approuvé/modèle n'est pas configuré explicitement).
+GENERIC_OPENAI_COMPAT = "openai_compat"
+
+
 def fournisseurs_soutenus() -> list[str]:
     """Noms de fournisseurs supportés (ordre stable pour l'interface)."""
     return list(FABRIQUES)
@@ -57,29 +63,84 @@ def est_soutenu(nom: str) -> bool:
     return (nom or "").strip().lower() in FABRIQUES
 
 
+def build_openai_compatible(
+    *,
+    model: str = "",
+    base_url: str = "",
+    api_key: str | None = None,
+    timeout: int = 30,
+    allowed_hosts: list[str] | tuple[str, ...] | str | None = None,
+    label: str = GENERIC_OPENAI_COMPAT,
+) -> OpenAICompatibleProvider:
+    """Construire un fournisseur générique compatible OpenAI (Groq, xAI, ...).
+
+    Les valeurs absentes peuvent provenir de la configuration existante
+    (environnement puis ``.env``) :
+    - ``MILES_OPENAI_COMPAT_BASE_URL`` ;
+    - ``MILES_OPENAI_COMPAT_MODEL`` ;
+    - ``MILES_OPENAI_COMPAT_API_KEY`` (ou ``MILES_API_KEY_OPENAI_COMPAT``) ;
+    - ``MILES_OPENAI_COMPAT_ALLOWED_HOSTS`` (liste séparée par des virgules).
+
+    Aucune valeur par défaut d'hôte ou de modèle n'est inventée : l'URL et
+    le modèle doivent être fournis explicitement ou par configuration.
+    """
+    from app.config import provider_config as cfg
+
+    base = str(base_url or cfg.variable("MILES_OPENAI_COMPAT_BASE_URL") or "").strip()
+    modele = str(model or cfg.variable("MILES_OPENAI_COMPAT_MODEL") or "").strip()
+    cle = api_key or cfg.variable("MILES_OPENAI_COMPAT_API_KEY") or cfg.variable(
+        "MILES_API_KEY_OPENAI_COMPAT"
+    )
+    cle = str(cle).strip() if cle is not None else None
+    hotes = allowed_hosts
+    if hotes is None:
+        brut = cfg.variable("MILES_OPENAI_COMPAT_ALLOWED_HOSTS")
+        hotes = brut if brut else None
+    return OpenAICompatibleProvider(
+        base_url=base,
+        model=modele,
+        api_key=cle,
+        timeout=timeout,
+        allowed_hosts=hotes,
+        label=label,
+    )
+
+
 def build_provider(
     nom: str,
     *,
-    model: str,
+    model: str = "",
     api_key: str | None = None,
     base_url: str | None = None,
     timeout: int = 30,
+    allowed_hosts: list[str] | tuple[str, ...] | str | None = None,
 ) -> AIProvider:
     """Construire le bon adaptateur pour le fournisseur demandé.
 
     Args:
-        nom: identifiant du fournisseur (voir fournisseurs_soutenus()).
-        model: **obligatoire** — jamais d'identifiant inventé par MILES.
+        nom: identifiant du fournisseur (voir fournisseurs_soutenus()), ou
+            ``openai_compat`` pour un endpoint compatible OpenAI générique.
+        model: **obligatoire** — jamais d'identifiant inventé par MILES ;
+            pour ``openai_compat``, peut venir de ``MILES_OPENAI_COMPAT_MODEL``.
         api_key: clé du fournisseur (None = non configuré, l'adaptateur
             refusera proprement plutôt que d'appeler sans identité).
         base_url: surcharge d'URL de base (défaut = URL du protocole).
         timeout: délai en secondes.
+        allowed_hosts: liste blanche d'hôtes (fournisseur générique seul).
 
     Raises:
-        ValueError: fournisseur inconnu ou modèle manquant (aucun secret
-            dans le message).
+        ValueError: fournisseur inconnu, modèle manquant ou configuration
+            générique invalide (aucun secret dans le message).
     """
     cle = (nom or "").strip().lower()
+    if cle == GENERIC_OPENAI_COMPAT:
+        return build_openai_compatible(
+            model=model,
+            base_url=base_url or "",
+            api_key=api_key,
+            timeout=timeout,
+            allowed_hosts=allowed_hosts,
+        )
     if cle not in FABRIQUES:
         raise ValueError(
             f"Fournisseur inconnu : {nom!r} (supportes : "
@@ -102,9 +163,12 @@ __all__ = [
     "AIProviderError",
     "AnthropicProvider",
     "FABRIQUES",
+    "GENERIC_OPENAI_COMPAT",
     "GeminiProvider",
     "LocalProvider",
+    "OpenAICompatibleProvider",
     "RemoteProvider",
+    "build_openai_compatible",
     "build_provider",
     "est_soutenu",
     "fournisseurs_soutenus",

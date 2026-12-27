@@ -178,11 +178,7 @@ def _is_loopback(host: str) -> bool:
 
 
 def _is_private_host(host: str) -> bool:
-    try:
-        addr = ipaddress.ip_address(host)
-    except ValueError:
-        return False
-    return addr.is_private and not addr.is_loopback
+    return pairing.is_lan_address(host)
 
 
 def _safe_join(base: Path, relative: str) -> Optional[Path]:
@@ -222,6 +218,48 @@ def _device_label(user_agent: str) -> str:
     if "ipad" in ua:
         return "iPad"
     return "Navigateur"
+
+
+_LOCAL_PAIR_LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+
+
+def _is_local_pair_suffix(suffix: str) -> bool:
+    return suffix == "pair/local" or suffix.startswith("pair/local/")
+
+
+def _is_local_pair_path(path: str) -> bool:
+    clean = str(path or "").split("?", 1)[0]
+    return clean == "/api/companion/pair/local" or clean.startswith(
+        "/api/companion/pair/local/"
+    )
+
+
+def _host_header_parts(value: str) -> tuple[str, str]:
+    """Décompose un en-tête Host en (hôte normalisé, hôte:port normalisé)."""
+    raw = str(value or "").strip().lower()
+    if not raw or any(char in raw for char in " \t/@\\"):
+        return "", ""
+    if raw.startswith("["):
+        end = raw.find("]")
+        if end < 0:
+            return "", ""
+        host = raw[: end + 1]
+        rest = raw[end + 1 :]
+        if rest:
+            if not rest.startswith(":"):
+                return "", ""
+            port = rest[1:]
+            if not port.isdigit() or not 0 < int(port) <= 65535:
+                return "", ""
+        return host, raw
+    if raw.count(":") == 1:
+        host, port = raw.split(":", 1)
+        if not host or not port.isdigit() or not 0 < int(port) <= 65535:
+            return "", ""
+        return host, raw
+    if ":" in raw:
+        return "", ""
+    return raw, raw
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -546,6 +584,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return ""
 
     def _cors_headers(self) -> dict[str, str]:
+        if _is_local_pair_path(self.path):
+            # Les routes de jumelage local V1 ne renvoient jamais d'en-tête CORS.
+            return {}
         origin = self._cors_origin()
         if not origin:
             return {}
@@ -920,7 +961,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         options = "".join(
             '<option value="%s">%s</option>' % (item["id"], item["label"])
             for item in providers.catalog()
-            if item["requires_key"]
+            if item["requires_key"] and item["id"] in providers.fournisseurs_soutenus()
         )
         return (
             template.replace("{{CSRF}}", token)
@@ -1125,6 +1166,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._error(503, str(exc))
                 return
             self._send_json(200, status_payload)
+            return
+
+        # Jumelage local V1 (code court) : joignable sans porte ni compte,
+        # mais uniquement depuis le réseau local direct de la box.
+        if suffix == "pair/local/status":
+            self._get_local_pair_status()
+            return
+
+        if suffix == "pair/local/devices":
+            self._get_local_pair_devices()
             return
 
         # Porte d'entrée : le code de la box est exigé avant tout le reste
@@ -1507,7 +1558,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def _api_post(self, path: str) -> None:
         suffix = path[len("/api/companion/"):]
-        if not self._origin_ok():
+        # Les routes de jumelage local V1 valident elles-mêmes Host et Origin
+        # (origine locale stricte ou absente), hors origines distantes CORS.
+        if not _is_local_pair_suffix(suffix) and not self._origin_ok():
             self._error(403, "Origine refusée.")
             return
 
@@ -1545,6 +1598,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     )
                 },
             )
+            return
+
+        # Jumelage local V1 : le code court (6 chiffres, 2 min) est généré et
+        # révoqué sur la box (boucle locale directe), puis consommé depuis le
+        # réseau local direct. Aucun paquet hors réseau local.
+        if suffix == "pair/local/code":
+            self._post_local_pair_code()
+            return
+
+        if suffix == "pair/local/revoke":
+            self._post_local_pair_revoke()
+            return
+
+        if suffix == "pair/local":
+            self._post_local_pair()
             return
 
         if not self._gate_ok() and suffix != "pair":
@@ -1868,7 +1936,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             except keyvault.KeyVaultError as exc:
                 self._error(400, str(exc))
                 return
-            if provider_name not in providers.fournisseurs_soutenus():
+            if not providers.est_dans_catalogue(provider_name):
                 self._error(400, "Fournisseur non soutenu par MILES.")
                 return
             tested = False
@@ -1999,23 +2067,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             plan = subscription["plan"]
             usage = plans.get_usage_today(account_id)
             estimated = plans.estimate_tokens(message)
-            if usage["tokens"] + estimated > int(plan["daily_token_limit"]):
-                self._send_json(
-                    429,
-                    {
-                        "error": (
-                            "Quota quotidien atteint (%d / %d tokens) pour le forfait %s. "
-                            "Revenez demain ou passez à un forfait supérieur."
-                            % (usage["tokens"], plan["daily_token_limit"], plan["name"])
-                        ),
-                        "code": "quota_exceeded",
-                        "usage": {
-                            "tokens_today": usage["tokens"],
-                            "daily_token_limit": plan["daily_token_limit"],
-                        },
-                    },
-                )
-                return
             env_providers = [
                 str(item.get("id"))
                 for item in providers.catalog()
@@ -2035,6 +2086,67 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     },
                 )
                 return
+            # Contrôle unique (global + autorisation + plafond fournisseur).
+            quota = plans.verifier_quota_compte(
+                account_id, estimation=estimated, fournisseur=chosen
+            )
+            if not quota["autorise"]:
+                raison = quota.get("raison")
+                if raison == "fournisseur_non_autorise":
+                    self._send_json(
+                        403,
+                        {
+                            "error": (
+                                "Le fournisseur %s n'est pas autorisé par le forfait %s."
+                                % (chosen, plan["name"])
+                            ),
+                            "code": "provider_not_allowed",
+                            "provider": chosen,
+                        },
+                    )
+                    return
+                if raison == "abonnement_inactif":
+                    self._send_json(
+                        402,
+                        {
+                            "error": "Choisissez d'abord un forfait pour utiliser MILES.",
+                            "code": "plan_required",
+                        },
+                    )
+                    return
+                if raison == "quota_fournisseur":
+                    self._send_json(
+                        429,
+                        {
+                            "error": (
+                                "Quota quotidien atteint pour le fournisseur %s (forfait %s)."
+                                % (chosen, plan["name"])
+                            ),
+                            "code": "quota_exceeded",
+                            "usage": {
+                                "tokens_today": usage["tokens"],
+                                "daily_token_limit": plan["daily_token_limit"],
+                                "provider": chosen,
+                            },
+                        },
+                    )
+                    return
+                self._send_json(
+                    429,
+                    {
+                        "error": (
+                            "Quota quotidien atteint (%d / %d tokens) pour le forfait %s. "
+                            "Revenez demain ou passez à un forfait supérieur."
+                            % (usage["tokens"], plan["daily_token_limit"], plan["name"])
+                        ),
+                        "code": "quota_exceeded",
+                        "usage": {
+                            "tokens_today": usage["tokens"],
+                            "daily_token_limit": plan["daily_token_limit"],
+                        },
+                    },
+                )
+                return
             try:
                 status, payload = client.request(
                     "POST",
@@ -2047,7 +2159,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if status == 200 and isinstance(payload, dict) and "response" in payload:
                 response_text = str(payload.get("response") or "")
                 tokens = plans.estimate_tokens(message) + plans.estimate_tokens(response_text)
-                usage_after = plans.add_usage(account_id, tokens, 1)
+                usage_after = plans.add_usage(account_id, tokens, 1, provider=chosen)
                 payload.pop("provider", None)
                 payload["plan"] = {
                     "id": plan["id"],
@@ -2298,6 +2410,231 @@ class Handler(http.server.BaseHTTPRequestHandler):
             detail={"role": account["role"]},
         )
         self._send_json(201, {"account": account})
+
+    # ------------------------------------------------- jumelage local V1
+    def _proxy_headers_present(self) -> bool:
+        proxy_headers = (
+            "Forwarded",
+            "X-Forwarded-For",
+            "X-Forwarded-Host",
+            "X-Forwarded-Proto",
+            "X-Original-Host",
+        )
+        return any((self.headers.get(name) or "").strip() for name in proxy_headers)
+
+    def _client_is_local_network(self) -> bool:
+        if not self.client_address:
+            return False
+        return pairing.is_local_client_address(str(self.client_address[0]))
+
+    def _local_host_allowed(self, *, loopback_only: bool) -> str:
+        """Retourne l'hôte normalisé autorisé, ou "" si l'en-tête Host est refusé."""
+        host, normalized = _host_header_parts(self.headers.get("Host") or "")
+        if not host:
+            return ""
+        if host in _LOCAL_PAIR_LOOPBACK_HOSTS:
+            return normalized
+        # Requête locale ou déjà sur la boucle locale : seuls 127.0.0.1,
+        # localhost et [::1] sont admis (anti-DNS rebinding). Un client du LAN
+        # peut viser la box par son IP LAN littérale explicite.
+        if loopback_only or self._client_is_loopback():
+            return ""
+        literal = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+        if pairing.is_lan_address(literal):
+            return normalized
+        return ""
+
+    def _local_origin_allowed(self, host: str, *, loopback_only: bool) -> bool:
+        """Origin absente ou locale : boucle locale, ou même origine sur le LAN."""
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True
+        try:
+            parsed = urllib.parse.urlsplit(origin)
+        except ValueError:
+            return False
+        if parsed.scheme not in ("http", "https"):
+            return False
+        if parsed.username is not None or parsed.password is not None:
+            return False
+        if parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+            return False
+        hostname = (parsed.hostname or "").lower()
+        if not hostname:
+            return False
+        if hostname == "localhost" or pairing.is_loopback_address(hostname):
+            return True
+        if loopback_only:
+            return False
+        return parsed.netloc.lower() == host
+
+    def _local_request_ok(self, *, loopback_only: bool = False) -> bool:
+        """V1 : direct sur le réseau local, jamais via un tunnel ou un proxy.
+
+        Exige un Host local explicite (127.0.0.1, localhost, [::1], ou une IP
+        LAN littérale pour un client LAN) et une Origin locale ou absente.
+        """
+        if self._proxy_headers_present():
+            return False
+        if loopback_only:
+            if not self._client_is_loopback():
+                return False
+        elif not self._client_is_local_network():
+            return False
+        host = self._local_host_allowed(loopback_only=loopback_only)
+        if not host:
+            return False
+        return self._local_origin_allowed(host, loopback_only=loopback_only)
+
+    def _request_device_token(self) -> str:
+        token = self._cookie(COOKIE_DEVICE).strip()
+        if token:
+            return token
+        header = (self.headers.get("Authorization") or "").strip()
+        if header.lower().startswith("bearer "):
+            return header[7:].strip()
+        return ""
+
+    def _get_local_pair_status(self) -> None:
+        if not self._local_request_ok():
+            self._error(403, "Jumelage local uniquement sur le réseau local de la box.")
+            return
+        token = self._request_device_token()
+        device = pairing.resolve_paired_device(token) if token else None
+        if device is None:
+            self._send_json(
+                401, {"paired": False, "error": "Jeton d'appareil absent ou révoqué."}
+            )
+            return
+        identity = pairing.get_identity()
+        self._send_json(
+            200,
+            {
+                "paired": True,
+                "device": device,
+                "box": {"id": identity["box_id"], "name": identity["name"]},
+            },
+        )
+
+    def _get_local_pair_devices(self) -> None:
+        if not self._local_request_ok(loopback_only=True):
+            self._error(403, "Gestion du jumelage réservée à la box elle-même.")
+            return
+        identity = pairing.get_identity()
+        self._send_json(
+            200,
+            {
+                "devices": pairing.list_paired_devices(),
+                "box": {"id": identity["box_id"], "name": identity["name"]},
+            },
+        )
+
+    def _post_local_pair_code(self) -> None:
+        """Afficher un nouveau code court sur la box (boucle locale directe)."""
+        if not self._local_request_ok(loopback_only=True):
+            self._error(403, "Le code de jumelage s'affiche uniquement sur la box elle-même.")
+            return
+        challenge = pairing.local_code_manager().generate()
+        identity = pairing.get_identity()
+        audit.log_event("pair.local.code", target=identity.get("box_id"), outcome="ok")
+        self._send_json(
+            200,
+            {
+                "ok": True,
+                "code": challenge["code"],
+                "expires_at": challenge["expires_at"],
+                "ttl_s": challenge["ttl_s"],
+                "box": {"id": identity["box_id"], "name": identity["name"]},
+            },
+        )
+
+    def _post_local_pair(self) -> None:
+        """Jumeler l'appareil avec le code court affiché par la box."""
+        if not self._local_request_ok():
+            self._error(403, "Le jumelage local se fait uniquement sur le réseau local de la box.")
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        raw_code = data.get("code")
+        code = "" if raw_code is None else str(raw_code).strip()
+        if not code:
+            audit.log_event("pair.local", outcome="refus")
+            self._error(400, "Code de jumelage manquant.")
+            return
+        result = pairing.local_code_manager().verify(code)
+        if not result.get("ok"):
+            reason = str(result.get("reason") or "incorrect")
+            if reason == "limited":
+                audit.log_event("pair.local", outcome="limite")
+                self._send_json(
+                    429, {"error": "Trop de tentatives : demandez un nouveau code sur la box."}
+                )
+                return
+            if reason == "expired":
+                audit.log_event("pair.local", outcome="expire")
+                self._send_json(
+                    410,
+                    {"error": "Code de jumelage expiré : demandez un nouveau code sur la box."},
+                )
+                return
+            audit.log_event("pair.local", outcome="refus")
+            self._error(401, "Code de jumelage incorrect ou expiré.")
+            return
+        user_agent = self.headers.get("User-Agent") or ""
+        label = str(data.get("label") or "").strip()[:40] or _device_label(user_agent)
+        ip = self.client_address[0] if self.client_address else ""
+        device, device_token = pairing.create_paired_device(
+            label, ip=ip, user_agent=user_agent
+        )
+        identity = pairing.get_identity()
+        audit.log_event(
+            "pair.local",
+            target=label,
+            outcome="ok",
+            detail={"device_id": device["id"], "box": identity["box_id"]},
+        )
+        secure = _env("COMPANION_SECURE_COOKIES") == "1"
+        cookie = "%s=%s; HttpOnly; %s; Path=/; Max-Age=%d%s" % (
+            COOKIE_DEVICE,
+            device_token,
+            self._cookie_attrs("Lax"),
+            DEVICE_TTL_S,
+            "; Secure" if secure else "",
+        )
+        self._send_body(
+            _json_dumps(
+                {
+                    "ok": True,
+                    "token": device_token,
+                    "box": {"id": identity["box_id"], "name": identity["name"]},
+                    "device": device,
+                }
+            ),
+            200,
+            "application/json; charset=utf-8",
+            extra={"Set-Cookie": cookie},
+        )
+
+    def _post_local_pair_revoke(self) -> None:
+        """Révoquer un jeton d'appareil depuis la box, sans compte (V1)."""
+        if not self._local_request_ok(loopback_only=True):
+            self._error(403, "La révocation du jumelage se fait uniquement sur la box elle-même.")
+            return
+        data = self._read_json()
+        if data is None:
+            return
+        device_id = str(data.get("device_id") or "").strip()
+        if not device_id:
+            self._error(400, "Appareil manquant.")
+            return
+        removed = pairing.revoke_paired_device(device_id)
+        if removed is None:
+            audit.log_event("device.revoke", target=device_id[:64], outcome="absent")
+            self._error(404, "Appareil inconnu.")
+            return
+        audit.log_event("device.revoke", target=removed["label"], outcome="ok")
+        self._send_json(200, {"ok": True, "removed": removed})
 
     # ----------------------------------------------------------- appairage
     def _post_pair(self) -> None:

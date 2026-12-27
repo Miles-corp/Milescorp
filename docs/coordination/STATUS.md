@@ -895,3 +895,11 @@ Aucun blocage à ce jour.
 - **Pilote v5** : `build/v3/pilot/pilot_box_v5.png` (1920x1080 64 spp ~12 s + post), `pilot_box_v5_crop.png`, `pilot_box_v5_macro.png` (1600x900) ; copies Nexus `apercus/` (+ `boite_reelle_*`). Stries du dessus encore peu visibles (OIDN) -> a reprendre en normal map bakee.
 - **2e PC via RJ45** : carte Ethernet PC1 en APIPA 169.254.177.14 (100 Mbps), aucun pair detecte ; kit pret dans `E:\MILES-film-v3\worker-kit\` (`rapport-pc.ps1` + `LIRE-MOI.txt` : IP manuelle 169.254.177.15, partage SMB de E:\MILES-film-v3, Flamenco). Attendre rapport PC2 (specs GPU/VRAM/RAM) + partage active ; ne pas oublier le 3e PC.
 - **Git** : commits `49d6f4b` et suivant pousses sur origin/main.
+
+## Assistant MILES - Lot A routage hybride + Lot C jumelage local V1 (2026-12-27, Agent A)
+
+- **Cadrage (DEC-098)** : priorite C/E/F/A/B/D ; hybride local->cloud via Companion + abonnements Milescorp a quotas par fournisseur ; main uniquement ; modifications locales Agent A publiees (commit `08d8c13`, test outils materiaux corrige).
+- **Lot A** : `openai_compat` (SSRF: DNS + refus IP privees/link-local + redirections refusees, erreurs sans corps/cle), routage par capacites (simple->local, complexe->cloud, modes auto/local/api, `/fast` `/deep`, repli annonce), quotas par fournisseur persistes + `add_usage` atomique + 403 distinct du 429, CLI honnete (route affichee = executee), catalogue/coffre Companion. 2 revues independantes -> APPROUVE AVEC RESERVES -> reserves corrigees (CLI compte rendu unique, cible=None sans appel/historique, catalogue/keyvault, alias `/f` `/d`, 403 prioritaire).
+- **Lot C (TASK-DEV-063 DONE)** : jumelage local V1 (code 6 chiffres TTL 120 s usage unique temps constant, jeton hache revocable, 5 routes pair/local*, Host/Origin + refus proxy + sans CORS, classification IP explicite, audit sans secret). 2 revues -> APPROUVE.
+- **Tests** : suite complete **1375 passed, 13 skipped** (192,6 s) ; cibles Lot A 209/222 + 256 ; Lot C 36 + 168.
+- **Reste** : UI box/site jumelage + test LAN reel ; `openai_compat` activable via Companion (config env/coffre pour l'instant) ; branchement `miles.py` RoutingProvider production + gateway/abonnements (TASK-DEV-077) ; Lot E (boite/ISO/OTA QEMU) et 3e PC ; film v3 en parallele (post_linear valide bit-a-bit, render_film v1, animatique plan 3 OK, commit `3cbb309`).

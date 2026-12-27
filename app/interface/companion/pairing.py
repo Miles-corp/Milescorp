@@ -35,7 +35,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 ROOT = Path(__file__).resolve().parent
 DEFAULT_IDENTITY = ROOT.parents[2] / "data" / "box_identity.json"
@@ -178,11 +178,7 @@ def detect_lan_host() -> str:
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             address = info[4][0]
-            try:
-                parsed = ipaddress.ip_address(address)
-            except ValueError:
-                continue
-            if parsed.is_private and not parsed.is_loopback and not parsed.is_link_local:
+            if is_lan_address(address):
                 return address
     except OSError:
         pass
@@ -221,6 +217,264 @@ def startup_lines(host: str, port: int, scheme: str = "http") -> list[str]:
             "--out data/box-qr.png --host %s --port %d" % (host, port)
         )
     return lines
+
+
+# ------------------------------------------------ jumelage local V1 (code court)
+#
+# Code à 6 chiffres affiché par la box, valable 2 minutes, à usage unique ;
+# comparaison à temps constant, tentatives limitées, jeton d'appareil
+# révocable (seul son hachage SHA-256 est stocké dans `paired_devices`).
+# Aucune socket n'est ouverte : cette logique ne produit aucun paquet.
+
+LOCAL_CODE_DIGITS = 6
+LOCAL_CODE_TTL_S = 120.0
+LOCAL_CODE_MAX_ATTEMPTS = 5
+LOCAL_CODE_LOCKOUT_S = 120.0
+LOCAL_DEVICE_TOKEN_BYTES = 32
+LOCAL_DEVICE_LABEL_MAX = 40
+LOCAL_TOKEN_MAX_LEN = 512
+
+# Verrouillage des essais : le compteur (5 essais) et le verrou (120 s) sont
+# volontairement GLOBAUX à la box et non par client. C'est un choix assumé
+# anti-force-brute : un seul code actif à la fois (6 chiffres, 10^6
+# combinaisons, 2 min), aucun état par adresse à stocker, et un attaquant ne
+# peut pas multiplier les essais en changeant d'adresse. Conséquence connue :
+# un tiers sur le réseau local peut bloquer le code 120 s ; il suffit alors de
+# générer un nouveau code depuis la box elle-même (boucle locale) pour réarmer.
+_LOCAL_LOOPBACK_NETWORKS = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("::1/128"),
+)
+_LOCAL_LAN_NETWORKS = (
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("fc00::/7"),
+)
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _parse_ip_address(address: str) -> Optional[Any]:
+    raw = str(address or "").strip()
+    if raw.startswith("::ffff:"):
+        raw = raw[7:]
+    try:
+        return ipaddress.ip_address(raw)
+    except ValueError:
+        return None
+
+
+def _ip_in_networks(addr: Any, networks: tuple[Any, ...]) -> bool:
+    return any(addr.version == net.version and addr in net for net in networks)
+
+
+def is_loopback_address(address: str) -> bool:
+    """Boucle locale uniquement : 127.0.0.0/8 ou ::1."""
+    addr = _parse_ip_address(address)
+    return addr is not None and _ip_in_networks(addr, _LOCAL_LOOPBACK_NETWORKS)
+
+
+def is_lan_address(address: str) -> bool:
+    """LAN explicitement défini : RFC1918 ou fc00::/7 (jamais link-local/doc)."""
+    addr = _parse_ip_address(address)
+    return addr is not None and _ip_in_networks(addr, _LOCAL_LAN_NETWORKS)
+
+
+def _code_bytes(value: str) -> bytes:
+    """Représentation fixe (6 octets) pour une comparaison à temps constant."""
+    raw = str(value if value is not None else "").encode("utf-8", "replace")
+    return raw[:LOCAL_CODE_DIGITS].ljust(LOCAL_CODE_DIGITS, b"\x00")
+
+
+class LocalCodeManager:
+    """Codes courts de jumelage local (mémoire de la box uniquement)."""
+
+    def __init__(self, now: Optional[Callable[[], float]] = None) -> None:
+        self._lock = threading.Lock()
+        self._now = now or (lambda: _now())
+        self._code = ""
+        self._expires_at = 0.0
+        self._attempts = 0
+        self._locked_until = 0.0
+
+    def _clear_locked(self) -> None:
+        self._code = ""
+        self._expires_at = 0.0
+        self._attempts = 0
+        self._locked_until = 0.0
+
+    def generate(self) -> dict[str, Any]:
+        """Émettre un nouveau code ; l'ancien code devient immédiatement invalide."""
+        with self._lock:
+            current = self._now()
+            value = secrets.randbelow(10 ** LOCAL_CODE_DIGITS)
+            self._code = ("%0*d" % (LOCAL_CODE_DIGITS, value))[:LOCAL_CODE_DIGITS]
+            self._expires_at = current + LOCAL_CODE_TTL_S
+            self._attempts = 0
+            self._locked_until = 0.0
+            return {
+                "code": self._code,
+                "created_at": current,
+                "expires_at": self._expires_at,
+                "ttl_s": int(LOCAL_CODE_TTL_S),
+            }
+
+    def verify(self, candidate: str) -> dict[str, Any]:
+        """Vérifier et consommer un code (usage unique, temps constant)."""
+        with self._lock:
+            current = self._now()
+            if current < self._locked_until:
+                return {"ok": False, "reason": "limited"}
+            if not self._code:
+                return {"ok": False, "reason": "absent"}
+            if current >= self._expires_at:
+                self._clear_locked()
+                return {"ok": False, "reason": "expired"}
+            text = candidate if isinstance(candidate, str) else ""
+            matches = hmac.compare_digest(_code_bytes(text), self._code.encode("ascii"))
+            valid_format = len(text) == LOCAL_CODE_DIGITS and text.isascii() and text.isdigit()
+            if valid_format and matches:
+                self._clear_locked()
+                return {"ok": True, "reason": "ok"}
+            # Compteur global volontaire (5 essais / 120 s) : voir le
+            # commentaire des constantes LOCAL_CODE_* ci-dessus.
+            self._attempts += 1
+            if self._attempts >= LOCAL_CODE_MAX_ATTEMPTS:
+                self._clear_locked()
+                self._locked_until = current + LOCAL_CODE_LOCKOUT_S
+                return {"ok": False, "reason": "limited"}
+            return {"ok": False, "reason": "incorrect"}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._clear_locked()
+
+
+_LOCAL_CODE_MANAGER = LocalCodeManager()
+
+
+def local_code_manager() -> LocalCodeManager:
+    return _LOCAL_CODE_MANAGER
+
+
+def reset_local_pairing() -> None:
+    """Effacer le code et le verrou en mémoire (tests, changement de config)."""
+    _LOCAL_CODE_MANAGER.reset()
+
+
+def is_local_client_address(address: str) -> bool:
+    """Boucle locale (127/8, ::1) ou LAN explicite (RFC1918, fc00::/7).
+
+    Volontairement hors de cette liste : link-local (169.254/16, fe80::/10),
+    adresses de documentation/test (192.0.2/24, 198.51.100/24, 203.0.113/24,
+    2001:db8::/32), non spécifiées, multicast et adresses publiques.
+    """
+    return is_loopback_address(address) or is_lan_address(address)
+
+
+def hash_device_token(token: str) -> str:
+    return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+
+
+def _device_store(store: Any = None) -> Any:
+    if store is not None:
+        return store
+    from app.interface.companion import store as store_module
+
+    return store_module.get_store()
+
+
+def _device_payload(row: Any) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "label": row["label"],
+        "paired_at": row["created_at"],
+        "last_seen_at": row["last_seen_at"],
+    }
+
+
+def create_paired_device(
+    label: str,
+    *,
+    ip: str = "",
+    user_agent: str = "",
+    store: Any = None,
+) -> tuple[dict[str, Any], str]:
+    """Créer un jeton de jumelage propre à l'appareil ; seul son hachage est stocké."""
+    token = secrets.token_urlsafe(LOCAL_DEVICE_TOKEN_BYTES)
+    device_id = secrets.token_hex(8)
+    now = _now()
+    clean_label = str(label or "").strip()[:LOCAL_DEVICE_LABEL_MAX] or "Appareil"
+    db = _device_store(store)
+    db.execute(
+        "INSERT INTO paired_devices "
+        "(id, label, token_hash, created_at, last_seen_at, ip_hash, ua_hash) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            device_id,
+            clean_label,
+            hash_device_token(token),
+            now,
+            now,
+            hashlib.sha256(ip.encode("utf-8")).hexdigest() if ip else "",
+            hashlib.sha256(user_agent.encode("utf-8")).hexdigest() if user_agent else "",
+        ),
+    )
+    return (
+        {
+            "id": device_id,
+            "label": clean_label,
+            "paired_at": now,
+            "last_seen_at": now,
+        },
+        token,
+    )
+
+
+def resolve_paired_device(
+    token: str, *, store: Any = None, touch: bool = True
+) -> Optional[dict[str, Any]]:
+    """Résoudre un jeton d'appareil ; None si inconnu ou révoqué."""
+    if not isinstance(token, str) or not token or len(token) > LOCAL_TOKEN_MAX_LEN:
+        return None
+    db = _device_store(store)
+    row = db.query_one(
+        "SELECT * FROM paired_devices WHERE token_hash = ?",
+        (hash_device_token(token),),
+    )
+    if row is None:
+        return None
+    payload = _device_payload(row)
+    now = _now()
+    if touch and now - float(row["last_seen_at"]) > 60:
+        db.execute(
+            "UPDATE paired_devices SET last_seen_at = ? WHERE id = ?",
+            (now, row["id"]),
+        )
+        payload["last_seen_at"] = now
+    return payload
+
+
+def list_paired_devices(store: Any = None) -> list[dict[str, Any]]:
+    db = _device_store(store)
+    rows = db.query("SELECT * FROM paired_devices ORDER BY created_at DESC")
+    return [_device_payload(row) for row in rows]
+
+
+def revoke_paired_device(device_id: str, store: Any = None) -> Optional[dict[str, Any]]:
+    """Révoquer un jeton ; retourne l'appareil retiré, ou None s'il est inconnu."""
+    clean = str(device_id or "").strip()
+    if not clean or len(clean) > 64:
+        return None
+    db = _device_store(store)
+    row = db.query_one("SELECT * FROM paired_devices WHERE id = ?", (clean,))
+    if row is None:
+        return None
+    db.execute("DELETE FROM paired_devices WHERE id = ?", (clean,))
+    return _device_payload(row)
 
 
 def main(argv: Optional[list[str]] = None) -> int:

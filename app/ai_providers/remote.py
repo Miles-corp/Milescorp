@@ -13,6 +13,26 @@ from app.ai_providers.base import AIProvider, AIProviderError
 #: Cloudflare (HTTP 403 / 1010) sur certains fournisseurs, dont Groq.
 MILES_USER_AGENT = "MILES/1.0"
 
+#: Référence d'origine de ``urlopen`` : si un test la remplace, on respecte
+#: le remplacement ; sinon on passe par l'ouvreur sans suivi de redirection.
+_URLOPEN_ORIGINAL = urllib.request.urlopen
+
+
+class _SansRedirection(urllib.request.HTTPRedirectHandler):
+    """Refuser toute redirection 3xx (protection SSRF / fuite d'en-tête)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        return None
+
+
+_OPENER_SANS_REDIRECTION = urllib.request.build_opener(_SansRedirection)
+
+
+def _ouvrir_sans_redirection(req: urllib.request.Request, timeout: float):
+    if urllib.request.urlopen is not _URLOPEN_ORIGINAL:
+        return urllib.request.urlopen(req, timeout=timeout)
+    return _OPENER_SANS_REDIRECTION.open(req, timeout=timeout)
+
 
 class RemoteProvider(AIProvider):
     """Fournisseur IA appelant un service distant compatible (OpenAI-like ou autre)."""
@@ -54,6 +74,12 @@ class RemoteProvider(AIProvider):
         secondaire = "/health" if self._openai_compat else "/models"
         return [principal, secondaire]
 
+    def _probe_headers(self) -> dict[str, str]:
+        return {
+            "Accept": "application/json",
+            "User-Agent": MILES_USER_AGENT,
+        }
+
     def availability_probe(self) -> dict[str, Any]:
         """Sonde de disponibilité détaillée, SANS aucun secret dans la sortie.
 
@@ -71,12 +97,12 @@ class RemoteProvider(AIProvider):
                 req = urllib.request.Request(
                     url,
                     method="GET",
-                    headers={
-                        "Accept": "application/json",
-                        "User-Agent": MILES_USER_AGENT,
-                    },
+                    headers=self._probe_headers(),
                 )
-                with urllib.request.urlopen(req, timeout=min(self._timeout, 5)) as resp:
+                with _ouvrir_sans_redirection(req, timeout=min(self._timeout, 5)) as resp:
+                    if 300 <= resp.status < 400:
+                        causes.append(f"http_{resp.status}")
+                        continue
                     if resp.status < 400:
                         return {"disponible": True, "cause": "ok", "endpoint": chemin}
                     if resp.status in (401, 403):
@@ -102,6 +128,39 @@ class RemoteProvider(AIProvider):
     def is_available(self) -> bool:
         """Vérifier la disponibilité (voir availability_probe pour la cause)."""
         return bool(self.availability_probe()["disponible"])
+
+    # --- Erreurs (surchargeables par les fournisseurs génériques) ---
+    def _erreur_http(self, code: int, body_text: str) -> AIProviderError:
+        return AIProviderError(
+            f"Erreur HTTP {code} du fournisseur distant: {body_text[:200]}"
+        )
+
+    def _erreur_reseau(self, exc: Exception) -> AIProviderError:
+        return AIProviderError(
+            f"Impossible de joindre le fournisseur distant ({self._base_url}): {exc}"
+        )
+
+    def _erreur_inattendue(self, exc: Exception) -> AIProviderError:
+        return AIProviderError(
+            f"Erreur inattendue avec le fournisseur distant: {exc}"
+        )
+
+    # --- Erreurs de parsing (surchargées pour ne jamais exposer le corps) ---
+    def _erreur_reponse_non_json(self, raw: str, exc: Exception) -> AIProviderError:
+        return AIProviderError(
+            f"Réponse invalide (non-JSON) du fournisseur distant: {raw[:200]}"
+        )
+
+    def _erreur_format_reponse(self, exc: Exception) -> AIProviderError:
+        return AIProviderError(
+            f"Format de réponse inattendu du fournisseur distant: {exc}"
+        )
+
+    def _erreur_sans_choix(self) -> AIProviderError:
+        return AIProviderError("Aucun choix retourné par le fournisseur distant.")
+
+    def _erreur_contenu_vide(self) -> AIProviderError:
+        return AIProviderError("Réponse vide du fournisseur distant.")
 
     def chat(self, messages: list[dict[str, str]]) -> str:
         """Envoyer les messages au fournisseur distant et retourner la réponse."""
@@ -129,45 +188,41 @@ class RemoteProvider(AIProvider):
         )
 
         try:
-            with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            with _ouvrir_sans_redirection(req, timeout=self._timeout) as resp:
+                if 300 <= resp.status < 400:
+                    raise self._erreur_http(resp.status, "")
                 if resp.status >= 400:
                     body_text = resp.read().decode("utf-8", errors="replace")
-                    raise AIProviderError(
-                        f"Erreur HTTP {resp.status} du fournisseur distant: {body_text[:200]}"
-                    )
+                    raise self._erreur_http(resp.status, body_text)
                 raw = resp.read().decode("utf-8")
+        except AIProviderError:
+            raise
         except urllib.error.HTTPError as exc:
             body_text = exc.read().decode("utf-8", errors="replace") if exc.fp else ""
-            raise AIProviderError(
-                f"Erreur HTTP {exc.code} du fournisseur distant: {body_text[:200]}"
-            ) from exc
+            raise self._erreur_http(exc.code, body_text) from exc
         except urllib.error.URLError as exc:
-            raise AIProviderError(
-                f"Impossible de joindre le fournisseur distant ({self._base_url}): {exc}"
-            ) from exc
+            raise self._erreur_reseau(exc) from exc
+        except TimeoutError as exc:
+            raise self._erreur_reseau(exc) from exc
         except Exception as exc:  # noqa: BLE001
-            raise AIProviderError(
-                f"Erreur inattendue avec le fournisseur distant: {exc}"
-            ) from exc
+            raise self._erreur_inattendue(exc) from exc
 
         try:
             data = json.loads(raw)
         except json.JSONDecodeError as exc:
-            raise AIProviderError(
-                f"Réponse invalide (non-JSON) du fournisseur distant: {raw[:200]}"
-            ) from exc
+            raise self._erreur_reponse_non_json(raw, exc) from exc
 
         # Extraction robuste du contenu de réponse (format OpenAI-like)
         try:
             choices = data.get("choices", [])
             if not choices:
-                raise AIProviderError("Aucun choix retourné par le fournisseur distant.")
+                raise self._erreur_sans_choix()
             message = choices[0].get("message", {})
             content = message.get("content", "")
             if not content:
-                raise AIProviderError("Réponse vide du fournisseur distant.")
+                raise self._erreur_contenu_vide()
             return str(content)
+        except AIProviderError:
+            raise
         except (AttributeError, IndexError, TypeError) as exc:
-            raise AIProviderError(
-                f"Format de réponse inattendu du fournisseur distant: {exc}"
-            ) from exc
+            raise self._erreur_format_reponse(exc) from exc

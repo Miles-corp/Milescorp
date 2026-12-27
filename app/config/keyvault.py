@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Any, Optional
 
-PROVIDERS = ("groq", "openai", "anthropic", "gemini", "mistral")
+PROVIDERS = ("groq", "openai", "anthropic", "gemini", "mistral", "openai_compat")
 PROVIDER_ALIASES = {"claude": "anthropic"}
 
 DEFAULT_MODELS = {
@@ -32,6 +32,9 @@ DEFAULT_MODELS = {
     "mistral": "mistral-small-latest",
     "openai": "gpt-4o-mini",
     "anthropic": "claude-3-5-haiku-latest",
+    # Aucun modèle n'est inventé pour le fournisseur compatible OpenAI
+    # générique : l'identifiant doit être fourni explicitement.
+    "openai_compat": "",
 }
 
 _FORBIDDEN = ('"', "'", "\\", "\n", "\r")

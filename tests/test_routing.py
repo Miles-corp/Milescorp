@@ -74,7 +74,8 @@ class TestActivation(unittest.TestCase):
             sortie = io.StringIO()
             with redirect_stdout(sortie):
                 cli._process_input("bonjour simple")
-        self.assertIn("[routeur : rapide -> fournisseur-capture", sortie.getvalue())
+        self.assertIn("[routeur : cloud -> fournisseur-capture", sortie.getvalue())
+        self.assertNotIn("rapide -> fournisseur-capture", sortie.getvalue())
 
 
 class TestClassification(unittest.TestCase):

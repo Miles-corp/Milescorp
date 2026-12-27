@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS plans (
     duration_days INTEGER NOT NULL DEFAULT 0,
     daily_token_limit INTEGER NOT NULL DEFAULT 10000,
     providers TEXT NOT NULL DEFAULT '["groq"]',
+    provider_daily_limits TEXT NOT NULL DEFAULT '{}',
     is_free INTEGER NOT NULL DEFAULT 0,
     active INTEGER NOT NULL DEFAULT 1,
     created_at REAL NOT NULL
@@ -140,10 +141,31 @@ CREATE TABLE IF NOT EXISTS usage_daily (
     PRIMARY KEY (account_id, day)
 );
 
+CREATE TABLE IF NOT EXISTS usage_provider_daily (
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    tokens INTEGER NOT NULL DEFAULT 0,
+    messages INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (account_id, day, provider)
+);
+
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit(at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 CREATE INDEX IF NOT EXISTS idx_tokens_account ON confirmation_tokens(account_id);
 """
+
+
+def _migrer_schema(conn: sqlite3.Connection) -> None:
+    """Migrations idempotentes des bases existantes (colonnes ajoutées)."""
+    colonnes = {
+        str(row[1]) for row in conn.execute("PRAGMA table_info(plans)").fetchall()
+    }
+    if "provider_daily_limits" not in colonnes:
+        conn.execute(
+            "ALTER TABLE plans ADD COLUMN provider_daily_limits "
+            "TEXT NOT NULL DEFAULT '{}'"
+        )
 
 
 def db_path() -> Path:
@@ -164,6 +186,7 @@ class Store:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        _migrer_schema(self._conn)
         self._conn.commit()
 
     # ------------------------------------------------------------- outils
