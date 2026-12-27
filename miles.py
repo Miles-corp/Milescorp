@@ -109,17 +109,177 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+#: Fournisseurs cloud candidats au routage hybride (ordre de préférence).
+_FOURNISSEURS_ROUTAGE: tuple[str, ...] = (
+    "groq",
+    "openai",
+    "anthropic",
+    "gemini",
+    "openai_compat",
+)
+
+
+def _texte_propre(valeur) -> str | None:
+    """Texte strippé (espaces, tabulations, CRLF), ou None si vide/blanc.
+
+    Règle DEC-017 : une valeur blanche équivaut à une source absente et ne
+    doit pas masquer la source suivante.
+    """
+    if valeur is None:
+        return None
+    texte = str(valeur).strip()
+    return texte or None
+
+
+def _settings_explicite(settings: Settings, cle: str):
+    """Valeur de settings seulement si elle diffère du défaut intégré.
+
+    Les défauts ``miles-default`` (modèle) et ``http://localhost:8000``
+    (URL legacy) ne sont pas des configurations fournisseur : les retenir
+    inventerait un modèle ou dirigerait un cloud vers la boucle locale.
+    Une valeur blanche (espaces/CRLF) est traitée comme absente.
+    """
+    valeur = _texte_propre(settings.get(cle))
+    if valeur is None:
+        return None
+    defaut = Settings.DEFAULTS.get(cle)
+    if defaut is not None and valeur == defaut:
+        return None
+    return valeur
+
+
+def _base_url_openai_compat(settings: Settings, *, actif: bool = True) -> str | None:
+    """URL de base du fournisseur générique : env/.env puis settings.
+
+    Le coffre ne stocke que la clé et le modèle (jamais d'URL) : la source
+    unique de l'URL est ``MILES_OPENAI_COMPAT_BASE_URL`` (écrite par /setup
+    et le Companion), puis ``MILES_REMOTE_BASE_URL``/``remote_base_url``
+    explicite uniquement lorsque ``openai_compat`` est le fournisseur actif.
+    Les valeurs blanches sont ignorées (DEC-017). La valeur par défaut
+    historique ``remote_base_url`` (localhost) n'est jamais retenue : elle ne
+    doit pas masquer l'absence de configuration HTTPS du fournisseur générique.
+    """
+    from app.config.provider_config import variable
+
+    url = _texte_propre(variable("MILES_OPENAI_COMPAT_BASE_URL"))
+    if url:
+        return url
+    if not actif:
+        return None
+    url = _texte_propre(variable("MILES_REMOTE_BASE_URL"))
+    if url:
+        return url
+    return _texte_propre(_settings_explicite(settings, "remote_base_url"))
+
+
+def _construire_fournisseur_cloud(
+    nom: str, settings: Settings, *, actif: bool = False
+):
+    """Construire un fournisseur cloud configuré (clé + modèle), sinon None.
+
+    Priorité : coffre (clé et modèle), puis variables du fournisseur
+    (env/.env), puis settings explicites pour le fournisseur actif. Les
+    valeurs blanches sont traitées comme absentes (DEC-017). Aucun
+    avertissement n'est émis pour un fournisseur simplement absent : seuls
+    ceux réellement configurés mais invalides sont signalés (message sans
+    secret). Aucune sonde réseau n'est effectuée à la construction : seul
+    ``openai_compat`` résout le nom d'hôte de son URL, pour validation.
+    """
+    from app.ai_providers.registry import GENERIC_OPENAI_COMPAT, build_provider
+    from app.config import keyvault
+    from app.config.provider_config import cle_pour, modele_fournisseur, variable
+
+    vault = keyvault.get_provider_key(nom) or {}
+    modele = _texte_propre(vault.get("model")) or _texte_propre(
+        modele_fournisseur(nom)
+    ) or ""
+    api_key = _texte_propre(vault.get("api_key")) or _texte_propre(
+        cle_pour(nom)
+    )
+    if actif:
+        if not modele:
+            modele = _settings_explicite(settings, "remote_model") or ""
+        if not api_key:
+            api_key = _settings_explicite(settings, "remote_api_key")
+    if not modele or not api_key:
+        return None
+    base_url = None
+    if nom == GENERIC_OPENAI_COMPAT:
+        base_url = _base_url_openai_compat(settings, actif=actif)
+        if not base_url:
+            return None
+    elif actif:
+        base_url = _texte_propre(
+            variable("MILES_REMOTE_BASE_URL")
+        ) or _texte_propre(_settings_explicite(settings, "remote_base_url"))
+    try:
+        return build_provider(
+            nom,
+            model=str(modele),
+            api_key=api_key,
+            base_url=base_url,
+            timeout=int(settings.get("remote_timeout", 30)),
+        )
+    except (ValueError, TypeError) as exc:
+        print(
+            f"Avertissement : fournisseur {nom} inutilisable ({exc}).",
+            file=sys.stderr,
+        )
+        return None
+
+
+def _build_routing_provider(settings: Settings):
+    """Construire le routeur hybride de production (MILES_ROUTER=1).
+
+    Fournisseurs disponibles : le local (réglages ``local_*``) et chaque
+    fournisseur cloud réellement configuré (clé + modèle, coffre, env/.env
+    ou settings du fournisseur actif). Les fournisseurs absents sont
+    simplement ignorés.
+    """
+    from app.config.provider_config import fournisseur_actif
+    from app.routing import RoutingProvider
+    from app.routing.router import _normaliser_mode
+
+    local = LocalProvider(
+        base_url=settings.get("local_base_url"),
+        model=settings.get("local_model"),
+        api_key=settings.get("local_api_key"),
+        timeout=settings.get("local_timeout", 60),
+    )
+    actif = str(fournisseur_actif(defaut=None) or "").strip().lower()
+    clouds = {}
+    for nom in _FOURNISSEURS_ROUTAGE:
+        fournisseur = _construire_fournisseur_cloud(
+            nom, settings, actif=(nom == actif)
+        )
+        if fournisseur is not None:
+            clouds[nom] = fournisseur
+    mode = _normaliser_mode(
+        os.environ.get("MILES_ROUTING_MODE") or settings.get("routing_mode")
+    )
+    return RoutingProvider(local=local, clouds=clouds, mode=mode)
+
+
 def _build_provider(settings: Settings):
     """Instancier le fournisseur IA configuré, ou None si inconnu.
 
+    Routage hybride : si MILES_ROUTER=1, construit un ``RoutingProvider``
+    de production (local + fournisseurs cloud configurés). Sans cette
+    variable, le comportement historique reste inchangé.
+
     Multi-IA (mission) : si MILES_REMOTE_PROVIDER est défini (une
     commande /provider <x> l'écrit), le registre construit l'adaptateur
-    NATIF du fournisseur (groq/openai compat, anthropic, gemini).
+    NATIF du fournisseur (groq/openai compat, anthropic, gemini, ou le
+    générique openai_compat validé par ``OpenAICompatibleProvider``).
     Sinon : voie rétrocompatible historique INCHANGÉE à partir de
     MILES_REMOTE_* — l'installation existante continue de fonctionner.
     Un échec de construction n'est jamais silencieux : avertissement en
     err, puis aucun fournisseur (pas de repli caché sur un autre).
     """
+    from app.routing import router_actif
+
+    if router_actif():
+        return _build_routing_provider(settings)
     if settings.provider == "local":
         return LocalProvider(
             base_url=settings.get("local_base_url"),
@@ -128,27 +288,59 @@ def _build_provider(settings: Settings):
             timeout=settings.get("local_timeout", 60),
         )
     # --- Multi-IA : fournisseur distant choisi explicitement
-    from app.ai_providers.registry import build_provider, est_soutenu
-    from app.config.provider_config import cle_pour, modele_fournisseur, fournisseur_actif
+    from app.ai_providers.registry import (
+        GENERIC_OPENAI_COMPAT,
+        build_provider,
+        est_soutenu,
+    )
+    from app.config.provider_config import (
+        cle_pour,
+        fournisseur_actif,
+        modele_fournisseur,
+    )
 
     nom = fournisseur_actif(defaut=None)
-    if nom and est_soutenu(nom):
+    nom_normalise = str(nom or "").strip().lower()
+    if nom_normalise and (
+        nom_normalise == GENERIC_OPENAI_COMPAT or est_soutenu(nom_normalise)
+    ):
         from app.config import keyvault
 
-        vault = keyvault.get_provider_key(nom)
-        modele = (vault or {}).get("model") or modele_fournisseur(nom) or settings.get("remote_model")
-        api_key = (vault or {}).get("api_key") or cle_pour(nom) or settings.get("remote_api_key")
+        vault = keyvault.get_provider_key(nom_normalise) or {}
+        modele = _texte_propre(vault.get("model")) or _texte_propre(
+            modele_fournisseur(nom_normalise)
+        ) or ""
+        if not modele:
+            if nom_normalise == GENERIC_OPENAI_COMPAT:
+                # Ne jamais inventer « miles-default » pour le générique.
+                modele = _settings_explicite(settings, "remote_model") or ""
+            else:
+                modele = settings.get("remote_model")
+        api_key = (
+            _texte_propre(vault.get("api_key"))
+            or _texte_propre(cle_pour(nom_normalise))
+            or _settings_explicite(settings, "remote_api_key")
+        )
         try:
+            if nom_normalise == GENERIC_OPENAI_COMPAT:
+                base_url = _base_url_openai_compat(settings)
+                if not api_key:
+                    raise ValueError(
+                        "Cle API manquante pour openai_compat "
+                        "(MILES_OPENAI_COMPAT_API_KEY ou MILES_REMOTE_API_KEY)."
+                    )
+            else:
+                base_url = _texte_propre(settings.get("remote_base_url"))
             return build_provider(
-                nom,
+                nom_normalise,
                 model=modele or "",
                 api_key=api_key,
-                base_url=settings.get("remote_base_url") or None,
+                base_url=base_url,
                 timeout=int(settings.get("remote_timeout", 30)),
             )
-        except ValueError as exc:
+        except (ValueError, TypeError) as exc:
             print(
-                f"Avertissement : fournisseur {nom} inutilisable ({exc}).",
+                f"Avertissement : fournisseur {nom_normalise} inutilisable ({exc}).",
                 file=sys.stderr,
             )
             return None

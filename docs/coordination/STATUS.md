@@ -910,3 +910,10 @@ Aucun blocage à ce jour.
 - **Suite complete** : **1477 passed, 13 skipped** (203,5 s). DEC-099 ajoute.
 - **Limites** : frontend dist non reconstruit ; `miles.py` pas encore branche sur `openai_compat`/RoutingProvider production ; gateway MILES Cloud/abonnements (TASK-DEV-077) a construire ; routines sans daemon ; wake word/micro/binaires reels non testes.
 - **Commit** : a suivre sur `main` (Milescorp).
+
+## Assistant MILES - production miles.py + memoire automatique + fondations MILES Cloud (2026-12-27, Agent A)
+
+- **3 lots livres / revus / corriges** : (1) `miles.py` : openai_compat (coffre > env > settings, valeurs blanches=absentes) + RoutingProvider production sous MILES_ROUTER=1, 18 tests dedies, revue -> 3 mineurs corriges ; (2) memoire automatique `app/memory/auto_memory.py` + CLI `/resume` `/souvenirs-auto` `/confirmer-auto`, hypotheses `auto:*` TTL 30 j, secrets FR masques (majeur corrige apres revue), 45 tests ; (3) fondations `app/miles_cloud/` (plans neutres, jetons box haches, coffre, metering atomique fail-closed, gateway un seul upstream, hausse non approuvee refusee), 96 tests, revue -> 4 mineurs documentes.
+- **Suite complete** : **1636 passed, 13 skipped** (212,3 s). DEC-100 ajoute.
+- **Arret demande (actions humaines)** : prix/quotas/paiement/hebergement passerelle ; comptes et cles fournisseurs reels ; consentement/CGU ; provisioning jetons box ; UI admin/rebuild frontend dist ; branchement passerelle <-> Companion ; 2e PC Ryzen/Tailscale ; micro/binaires voix reels.
+- **Commit** : a suivre sur `main` (Milescorp).

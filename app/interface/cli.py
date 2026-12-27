@@ -19,6 +19,13 @@ from app.ai_providers.base import AIProvider, AIProviderError
 from app.ai_providers.local import LocalProvider
 from app.ai_providers.public_errors import public_provider_error, technical_detail
 from app.core.conversation import Conversation
+from app.memory.auto_memory import (
+    confirmer_candidat,
+    enregistrer_candidats,
+    extraire_candidats,
+    lister_candidats,
+    resume_session,
+)
 from app.memory.persistent import PersistentMemory, PersistentMemoryError
 from app.orchestration.progress import message_attente
 from app.orchestration.runner import MissionAuthorizationError, MissionRunner
@@ -66,6 +73,9 @@ HELP_TEXT = """\nCommandes disponibles :
   /hypothese <texte>  Enregistrer une hypothèse (jamais un fait)
   /contradictions     Lister les contradictions/dupliqués signalés
   /confirmer <id>     Confirmer un lien de contradiction
+  /resume      Afficher le résumé extractif de la session
+  /souvenirs-auto Lister les souvenirs automatiques en attente (hypothèses)
+  /confirmer-auto <id> Confirmer un souvenir automatique (hypothèse -> fait)
   /conversations Lister les conversations enregistrées
   /new         Démarrer une nouvelle conversation
   /tools       Lister les outils disponibles
@@ -143,6 +153,10 @@ class CLI:
                 continue
 
             self._process_input(user_input.strip())
+
+        # Fin de session : proposer les souvenirs automatiques (hypothèses
+        # en attente uniquement, jamais de fait sans confirmation humaine).
+        self._extraire_souvenirs_auto(annoncer=True)
 
     def set_restored_message_count(self, count: int) -> None:
         """Indiquer le nombre de messages restaurés au démarrage."""
@@ -306,6 +320,9 @@ class CLI:
         args = text.split()[1:] if len(text.split()) > 1 else []
 
         if cmd in ("/quit", "/q", "/exit"):
+            # Fin de session : les candidats éventuels sont enregistrés comme
+            # hypothèses (jamais des faits) sans bloquer la sortie.
+            self._extraire_souvenirs_auto(annoncer=True)
             print("Au revoir !")
             self._running = False
         elif cmd == "/help":
@@ -526,6 +543,12 @@ class CLI:
                 print(f"Lien {link_id} confirmé (confidence : confirme).")
             else:
                 print(f"Lien {link_id} introuvable ou non visible.")
+        elif cmd == "/resume":
+            self._handle_resume_command()
+        elif cmd == "/souvenirs-auto":
+            self._handle_souvenirs_auto_command()
+        elif cmd == "/confirmer-auto":
+            self._handle_confirmer_auto_command(args)
         else:
             print(f"Commande inconnue : {cmd}. Tapez /help pour l'aide.")
 
@@ -764,6 +787,126 @@ class CLI:
             print(
                 f"  [{m['id']}] {m['content']} "
                 f"(catégorie: {m['category']}, importance: {m['importance']})"
+            )
+
+    # --- Mémoire automatique (heuristiques locales, hypothèses seulement) ---
+
+    def _messages_session(self) -> list[dict[str, Any]]:
+        """Messages de la session courante (transcription complète si active)."""
+        conversation = self.conversation
+        transcript = getattr(conversation, "transcript", None)
+        conversation_id = getattr(conversation, "conversation_id", None)
+        if (
+            getattr(conversation, "is_persistent", False)
+            and transcript is not None
+            and conversation_id
+        ):
+            try:
+                rows = transcript.load_messages(conversation_id)
+                if rows:
+                    return list(rows)
+            except Exception:  # noqa: BLE001 — repli sur le contexte mémoire
+                pass
+        return conversation.get_context()
+
+    def _extraire_souvenirs_auto(self, annoncer: bool = False) -> list[int]:
+        """Extraire et enregistrer les candidats de la session (hypothèses).
+
+        Silencieux et non bloquant : toute erreur est absorbée. Les candidats
+        sont stockés en catégorie ``auto`` et ``kind='hypothese'`` ; ils ne
+        deviennent jamais des faits sans ``/confirmer-auto``.
+        """
+        if self.memory is None or not getattr(self.memory, "is_available", False):
+            return []
+        try:
+            messages = self._messages_session()
+            candidats = extraire_candidats(messages)
+            if not candidats:
+                return []
+            ids = enregistrer_candidats(
+                self.memory, candidats, owner_user_id=""
+            )
+        except Exception as exc:  # noqa: BLE001 — ne jamais bloquer la session
+            logger.debug("Mémoire automatique ignorée (%s).", type(exc).__name__)
+            return []
+        if ids and annoncer:
+            print(
+                f"{len(ids)} souvenir(s) automatique(s) en attente de confirmation "
+                "(hypothèses) — voir /souvenirs-auto."
+            )
+        return ids
+
+    def _handle_resume_command(self) -> None:
+        """Afficher le résumé extractif de la session (sans écriture)."""
+        messages = self._messages_session()
+        resume = resume_session(messages)
+        if not resume:
+            print("Aucune conversation à résumer.")
+            return
+        print("Résumé de la session :")
+        print(resume)
+
+    def _handle_souvenirs_auto_command(self) -> None:
+        """Lister les candidats automatiques en attente de confirmation."""
+        if self.memory is None or not getattr(self.memory, "is_available", False):
+            print("Mémoire persistante indisponible ou désactivée.")
+            return
+        # Génération à la demande : idempotente grâce à la déduplication.
+        self._extraire_souvenirs_auto(annoncer=False)
+        try:
+            candidats = lister_candidats(self.memory, owner_user_id="")
+        except Exception as exc:  # noqa: BLE001 — jamais de plantage CLI
+            logger.debug("Lecture des candidats impossible (%s).", type(exc).__name__)
+            print("Impossible de lire les souvenirs automatiques.")
+            return
+        if not candidats:
+            print("Aucun souvenir automatique en attente de confirmation.")
+            return
+        print(
+            f"Souvenirs automatiques en attente de confirmation ({len(candidats)}) "
+            "— hypothèses, jamais des faits :"
+        )
+        for candidat in candidats:
+            expiration = candidat.get("expires_at")
+            suffixe = f", expire le {expiration}" if expiration else ""
+            print(
+                f"  [{candidat['id']}] {candidat['content']} "
+                f"(source: {candidat['source']}, statut: {candidat['status']}, "
+                f"importance: {candidat['importance']}{suffixe})"
+            )
+        print("Confirmer en fait : /confirmer-auto <id> — aucune promotion automatique.")
+
+    def _handle_confirmer_auto_command(self, args: list[str]) -> None:
+        """Promouvoir un candidat automatique en fait (confirmation humaine)."""
+        if self.memory is None or not getattr(self.memory, "is_available", False):
+            print(
+                "Mémoire persistante indisponible ou désactivée : impossible de "
+                "confirmer un souvenir automatique."
+            )
+            return
+        if len(args) != 1:
+            print("Usage : /confirmer-auto <id>")
+            return
+        try:
+            memory_id = int(args[0])
+        except ValueError:
+            print("L'identifiant doit être un nombre.")
+            return
+        try:
+            confirme = confirmer_candidat(
+                self.memory, memory_id, owner_user_id=""
+            )
+        except Exception as exc:  # noqa: BLE001 — jamais de plantage CLI
+            logger.debug("Confirmation impossible (%s).", type(exc).__name__)
+            confirme = False
+        if confirme:
+            print(
+                f"Souvenir automatique {memory_id} confirmé et marqué comme [fait]."
+            )
+        else:
+            print(
+                f"Aucun candidat automatique en attente avec l'id {memory_id} "
+                "(ou mémoire incompatible)."
             )
 
     def _handle_export_command(self, args: list[str]) -> None:
