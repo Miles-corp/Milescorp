@@ -13,16 +13,33 @@ Identifiant                  Risque    Rôle
 ``action_workdir``           LOW       Répertoire de travail courant
 ``action_list_files``        MEDIUM    Liste d'un répertoire autorisé (disque)
 ``action_read_file``         MEDIUM    Lecture bornée d'un fichier autorisé
+``action_http_get``          MEDIUM    Lecture HTTP(S) bornée d'une URL publique
 ===========================  ========  =========================================
 
 ``action_list_files`` et ``action_read_file`` sont classés MEDIUM car ils
 accèdent au système de fichiers : une confirmation humaine explicite est
 donc exigée. La permission requise est ``lecture_systeme`` : aucune
 permission nouvelle n'est introduite.
+
+``action_http_get`` (priorité B — base des outils web) est classé MEDIUM
+(lecture réseau externe) : confirmation humaine explicite et permission
+dédiée ``reseau_lecture`` exigées. Il reste hors de ``READ_ONLY_TOOLS``
+(pas d'usage autonome par une mission) et n'effectue que des GET bornés,
+sans redirection ni accès aux adresses privées/locales hors allowlist de
+test explicite.
 """
 
 from __future__ import annotations
 
+from app.tools.http_get import (
+    DEFAULT_MAX_BYTES as HTTP_GET_DEFAULT_MAX_BYTES,
+    DEFAULT_TIMEOUT as HTTP_GET_DEFAULT_TIMEOUT,
+    HARD_MAX_BYTES as HTTP_GET_HARD_MAX_BYTES,
+    MAX_TIMEOUT as HTTP_GET_MAX_TIMEOUT,
+    MIN_MAX_BYTES as HTTP_GET_MIN_MAX_BYTES,
+    MIN_TIMEOUT as HTTP_GET_MIN_TIMEOUT,
+    action_http_get,
+)
 from app.tools.local_actions import (
     DEFAULT_MAX_READ_BYTES,
     HARD_MAX_READ_BYTES,
@@ -168,6 +185,58 @@ def build_default_registry() -> ToolRegistry:
 
     registry.register(
         ToolDefinition(
+            tool_id="action_http_get",
+            description=(
+                "Lire le contenu texte borné d'une URL publique (GET "
+                "uniquement, HTTPS obligatoire, redirections refusées, "
+                "taille et délai bornés). Confirmation humaine exigée."
+            ),
+            handler=action_http_get,
+            parameters=(
+                ToolParameter(
+                    name="url",
+                    type=str,
+                    required=True,
+                    description=(
+                        "URL http(s) publique à lire (HTTPS obligatoire hors "
+                        "boucle locale explicitement autorisée en test)."
+                    ),
+                ),
+                ToolParameter(
+                    name="max_bytes",
+                    type=int,
+                    required=False,
+                    description=(
+                        "Taille maximale lue en octets "
+                        f"(entre {HTTP_GET_MIN_MAX_BYTES} et "
+                        f"{HTTP_GET_HARD_MAX_BYTES}, défaut "
+                        f"{HTTP_GET_DEFAULT_MAX_BYTES})."
+                    ),
+                    min_value=HTTP_GET_MIN_MAX_BYTES,
+                    max_value=HTTP_GET_HARD_MAX_BYTES,
+                ),
+                ToolParameter(
+                    name="timeout",
+                    type=int,
+                    required=False,
+                    description=(
+                        "Délai maximal en secondes "
+                        f"({HTTP_GET_MIN_TIMEOUT} à {HTTP_GET_MAX_TIMEOUT}, "
+                        f"défaut {HTTP_GET_DEFAULT_TIMEOUT})."
+                    ),
+                    min_value=HTTP_GET_MIN_TIMEOUT,
+                    max_value=HTTP_GET_MAX_TIMEOUT,
+                ),
+            ),
+            risk_level="MEDIUM",
+            required_permissions=("reseau_lecture",),
+            timeout_seconds=HTTP_GET_MAX_TIMEOUT + 5,
+            read_only=True,
+        )
+    )
+
+    registry.register(
+        ToolDefinition(
             tool_id="action_write_note",
             description=(
                 "Écrire une note dans le répertoire autorisé data/notes "
@@ -294,9 +363,14 @@ def build_default_registry() -> ToolRegistry:
 
 
 #: Permissions connues du modèle d'outils.
-KNOWN_PERMISSIONS = ("lecture_systeme", "ecriture_note")
+#: ``reseau_lecture`` (priorité B) est dédiée à ``action_http_get`` :
+#: lecture réseau externe bornée, jamais accordée par défaut.
+KNOWN_PERMISSIONS = ("lecture_systeme", "ecriture_note", "reseau_lecture")
 
 #: Outils d'observation (lecture seule) utilisables par une mission.
+#: ``action_write_note`` et ``action_http_get`` restent volontairement hors
+#: de cette liste : actions interactives avec confirmation et permission
+#: dédiées.
 READ_ONLY_TOOLS = (
     "status_read",
     "action_datetime",

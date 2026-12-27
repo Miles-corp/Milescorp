@@ -536,12 +536,17 @@ class TestAucunDroitNouveau(unittest.TestCase):
         actuator_status, hardware_status, list_sensors, read_button, read_distance,
         read_motion, sensor_history — listés ici pour le tracer, sans écriture ni
         permission supplémentaire.
+        Priorité B (base des outils web) : action_http_get est ajouté pour la
+        lecture HTTP(S) bornée (GET seul, anti-SSRF, redirections refusées,
+        taille/délai bornés, lecture seule), avec confirmation humaine MEDIUM
+        et permission dédiée `reseau_lecture` (jamais accordée par défaut).
         """
         registry = build_default_registry()
         self.assertEqual(
             registry.list_tools(),
             [
                 "action_datetime",
+                "action_http_get",
                 "action_list_files",
                 "action_read_file",
                 "action_workdir",
@@ -562,6 +567,8 @@ class TestAucunDroitNouveau(unittest.TestCase):
         registry = build_default_registry()
         attendu = {
             "action_datetime": (),
+            # Priorité B : permission dédiée à la lecture réseau bornée.
+            "action_http_get": ("reseau_lecture",),
             "action_list_files": ("lecture_systeme",),
             "action_read_file": ("lecture_systeme",),
             "action_workdir": (),
@@ -589,6 +596,7 @@ class TestAucunDroitNouveau(unittest.TestCase):
         self.assertEqual(typer["action_list_files"], ["path"])
         self.assertEqual(typer["action_read_file"], ["path"])
         self.assertEqual(typer["action_write_note"], ["path"])
+        self.assertEqual(typer["action_http_get"], [])
         self.assertEqual(typer["action_datetime"], [])
         self.assertEqual(typer["action_workdir"], [])
         self.assertEqual(typer["status_read"], [])

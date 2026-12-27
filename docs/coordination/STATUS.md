@@ -917,3 +917,11 @@ Aucun blocage à ce jour.
 - **Suite complete** : **1636 passed, 13 skipped** (212,3 s). DEC-100 ajoute.
 - **Arret demande (actions humaines)** : prix/quotas/paiement/hebergement passerelle ; comptes et cles fournisseurs reels ; consentement/CGU ; provisioning jetons box ; UI admin/rebuild frontend dist ; branchement passerelle <-> Companion ; 2e PC Ryzen/Tailscale ; micro/binaires voix reels.
 - **Commit** : a suivre sur `main` (Milescorp).
+
+## Assistant MILES - MILES Cloud HTTP/client + outil action_http_get (2026-12-27, Agent A)
+
+- **MILES Cloud** : serveur HTTP stdlib `http_api.py` (/v1/chat, /health, JSON strict, codes 401/402/403/429/502/503/500/408/413/415, en-tetes securite, erreurs JSON fixes) + client box `MilesCloudProvider` (Bearer, HTTPS/loopback, zero DNS construction, jeton jamais expose) + registre (`build_provider("miles_cloud")`). 4 mineurs corriges apres revue (methodes inconnues JSON, charger_config strict, docstring, tests 503/500/408/concurrence).
+- **Outil `action_http_get`** : lecture HTTP(S) bornee anti-SSRF avec **epinglage DNS** (socket vers IP validee, Host/SNI d'origine), timeout global, 3xx refuses, taille <= max_bytes, from None, audit par empreinte ; permission `reseau_lecture` (confirmation, hors READ_ONLY_TOOLS, deny-by-default). 1 majeur + 4 mineurs corriges apres revue. 44 tests dedies.
+- **Cahier des charges v0.2** : `docs/specs/CAHIER_DES_CHARGES_V0_2.md` (commit 511a372).
+- **Suite complete** : **1718 passed, 13 skipped** (221,3 s). DEC-101 ajoute.
+- **Commit** : a suivre sur `main` (Milescorp).

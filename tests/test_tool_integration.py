@@ -139,12 +139,14 @@ class TestToolDiscovery(unittest.TestCase):
         self.assertIn("action_datetime", outils)
         self.assertIn("action_workdir", outils)
         self.assertIn("action_list_files", outils)
+        self.assertIn("action_http_get", outils)
 
     def test_service_liste_le_catalogue(self) -> None:
         service = ToolService()
         catalogue = service.list_tools()
-        # 13 outils : 6 historiques + 7 outils matériels MILES_API (lecture seule).
-        self.assertEqual(len(catalogue), 13)
+        # 14 outils : 7 outils MILES (dont action_http_get, priorité B)
+        # + 7 outils matériels MILES_API (lecture seule).
+        self.assertEqual(len(catalogue), 14)
         for tool in catalogue:
             self.assertIn("id", tool)
             self.assertIn("description", tool)
@@ -354,8 +356,9 @@ class TestWebToolIntegration(unittest.TestCase):
         with _WebFixture(self.app) as web:
             status, payload = web.request("GET", "/tools")
         self.assertEqual(status, 200)
-        # 13 outils : 6 historiques + 7 outils matériels MILES_API (lecture seule).
-        self.assertEqual(len(payload["tools"]), 13)
+        # 14 outils : 7 outils MILES (dont action_http_get, priorité B)
+        # + 7 outils matériels MILES_API (lecture seule).
+        self.assertEqual(len(payload["tools"]), 14)
 
     def test_route_tool_execute_un_outil_valide(self) -> None:
         with _WebFixture(self.app) as web:

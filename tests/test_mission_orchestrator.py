@@ -1478,14 +1478,19 @@ class TestNoRegression(unittest.TestCase):
 
         S3 (action_write_note) introduit la permission `ecriture_note`,
         sciemment : elle est bornée au répertoire data/notes et couplée à
-        la confirmation humaine. Aucune autre permission n'existe.
+        la confirmation humaine.
+        Priorité B (action_http_get) introduit la permission `reseau_lecture`,
+        dédiée à la lecture HTTP(S) bornée, couplée à la confirmation humaine
+        et jamais accordée par défaut. Aucune autre permission n'existe.
         """
         registry = build_default_registry()
         permissions = set()
         for tool_id in registry.list_tools():
             tool = registry.get_tool(tool_id)
             permissions.update(tool.required_permissions)
-        self.assertEqual(permissions, {"lecture_systeme", "ecriture_note"})
+        self.assertEqual(
+            permissions, {"lecture_systeme", "ecriture_note", "reseau_lecture"}
+        )
 
     def test_orchestrateur_n_ajoute_aucun_outil_d_ecriture(self) -> None:
         """La mission pilote reste en lecture seule.

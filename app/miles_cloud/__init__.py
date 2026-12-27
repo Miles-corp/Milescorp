@@ -12,7 +12,9 @@ Modules :
 - :mod:`app.miles_cloud.tenants` : identités box (jetons hachés SHA-256) ;
 - :mod:`app.miles_cloud.vault` : coffres de clés fournisseur (dict / env) ;
 - :mod:`app.miles_cloud.metering` : abonnements, quotas, usage atomique ;
-- :mod:`app.miles_cloud.gateway` : :class:`MilesCloudGateway`.
+- :mod:`app.miles_cloud.gateway` : :class:`MilesCloudGateway` ;
+- :mod:`app.miles_cloud.http_api` : API HTTP stdlib (``POST /v1/chat``,
+  ``GET /health``, chargement de configuration au démarrage).
 """
 
 from .gateway import (
