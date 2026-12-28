@@ -9,6 +9,7 @@
 | `.env.example` | Variables `MILES_*`, dérivées de la racine du dépôt — à copier puis personnaliser |
 | `box_preflight.sh` | Contrôle matériel **avant** installation (lecture seule, aucun réseau) |
 | `cockpit-launcher.sh` | Lance le cockpit local (127.0.0.1:8787) servi par le dépôt |
+| `miles-routines.service` + `.timer` | Exemples systemd (non installés ni activés) pour déclencher les routines Companion dues |
 
 ## Installation (sur le M75q)
 
@@ -45,6 +46,44 @@ bash cockpit-launcher.sh        # http://127.0.0.1:8787/cockpit/
 Le cockpit est `assets/web` du dépôt, servi par le serveur Companion sous
 `/cockpit/` (DEC-015 : une seule implémentation). Ce n'est pas un dossier
 statique du paquet.
+
+## Routines planifiées (optionnel, non activé par défaut)
+
+Le planificateur de routines du Companion est **passif** : aucun démon. Le
+déclencheur externe est `scripts/run_due_routines.py` (bibliothèque standard) :
+
+- ouvre la base Companion (`COMPANION_DB` ou `data/companion.db`, ou `--db`) ;
+- prend un verrou de fichier (`<base>.routines.lock`) pour éviter deux
+  exécutions simultanées (fichier de verrou inaccessible → code 1, verrou
+  déjà détenu → code 3) ;
+- appelle `routines.run_due(now, launcher)` avec un lanceur HTTP local
+  (`POST /mission` sur `127.0.0.1:8080`, jeton lu dans `.env`, jamais journalisé) ;
+- `--dry-run` liste seulement les routines dues, sans lancement : base ouverte
+  en **lecture seule** (`mode=ro`, aucun fichier de verrou, base absente
+  refusée avec le code 1) ; en mode normal, les contrôles forfait/quota du
+  Companion sont court-circuités (le lanceur appelle `POST /mission` direct) ;
+- `--now` (tests, borné 1970-2100) et `--timeout` (délai HTTP, 0 < t ≤ 3600 s)
+  sont disponibles ; une routine en échec reste due et sera retentée au tick
+  suivant (pas de backoff) ;
+- journalisation limitée aux identifiants, statuts et types d'erreur.
+
+Exemples fournis, **non installés ni activés par `install.sh`** :
+`miles-routines.service` + `miles-routines.timer` (systemd, un tick par minute)
+et `scripts/cron/miles-routines.example` (cron). Adapter `/opt/Milescorp` si
+`MILES_DIR` diffère.
+
+```bash
+# Contrôle sans effet de bord
+python3 scripts/run_due_routines.py --dry-run
+
+# Activation manuelle du timer systemd (facultative)
+sudo cp hardware/packages/pc-miles/miles-routines.service /etc/systemd/system/
+sudo cp hardware/packages/pc-miles/miles-routines.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now miles-routines.timer
+journalctl -u miles-routines.service -n 20
+# Désactivation : sudo systemctl disable --now miles-routines.timer
+```
 
 ## Sécurité
 

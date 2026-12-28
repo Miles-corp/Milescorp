@@ -1,0 +1,23 @@
+[Unit]
+Description=MILES — déclenchement ponctuel des routines Companion dues
+Documentation=file:/opt/Milescorp/docs/installation/BOX_DEBIAN_SETUP.md
+After=miles.service
+
+[Service]
+Type=oneshot
+User=miles
+Group=miles
+WorkingDirectory=/opt/Milescorp
+Environment=PYTHONDONTWRITEBYTECODE=1
+# Exemple fourni, NON installé ni activé par install.sh.
+# Le script prend un verrou sur data/companion.db.routines.lock, lit la base
+# Companion et appelle l'API locale de MILES (POST /mission, 127.0.0.1:8080)
+# avec le jeton du .env — jamais journalisé ni affiché.
+ExecStart=/opt/Milescorp/.venv/bin/python3 scripts/run_due_routines.py
+# Durcissement : seul data/ est inscriptible (base, verrou, journaux locaux).
+ProtectSystem=strict
+ReadWritePaths=/opt/Milescorp/data
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077

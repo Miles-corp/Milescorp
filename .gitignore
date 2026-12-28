@@ -39,6 +39,8 @@ data/*.json
 data/*.jsonl
 data/*.db
 data/*.db-*
+# Verrou local du déclencheur de routines planifiées
+*.routines.lock
 
 # Archives de téléchargement générées (jamais commitées)
 releases/

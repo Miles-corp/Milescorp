@@ -1,0 +1,17 @@
+[Unit]
+Description=MILES — vérification périodique des routines Companion dues
+Documentation=file:/opt/Milescorp/docs/installation/BOX_DEBIAN_SETUP.md
+
+[Timer]
+# Granularité minute du planificateur : un tick par minute, sans activation
+# automatique par install.sh. Plusieurs ticks en retard sont rattrapés au
+# prochain passage (due_routines sélectionne toutes les échéances dépassées).
+OnCalendar=*-*-* *:*:00
+AccuracySec=15s
+RandomizedDelaySec=5s
+# Pas de rattrapage système au démarrage : le prochain tick traite les échéances.
+Persistent=false
+Unit=miles-routines.service
+
+[Install]
+WantedBy=timers.target

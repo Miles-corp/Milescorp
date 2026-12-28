@@ -1,0 +1,19 @@
+# Exemple cron pour les routines planifiées MILES — fichier NON installé
+# automatiquement (aucune crontab n'est modifiée par le dépôt ni par install.sh).
+#
+# Prérequis : MILES tourne sur 127.0.0.1:8080 (miles.service), .env contient
+# MILES_WEB_AUTH_TOKEN (ou COMPANION_MILES_TOKEN), et l'utilisateur cron a le
+# droit de lire .env et d'écrire dans data/ (propriétaire : utilisateur du
+# service, ex. miles).
+#
+# Installation manuelle (crontab -e de l'utilisateur du service) :
+#   * * * * * cd /opt/Milescorp && /opt/Milescorp/.venv/bin/python3 scripts/run_due_routines.py >> /opt/Milescorp/data/routines-cron.log 2>&1
+#
+# Le verrou <base>.routines.lock empêche deux exécutions simultanées (cron et
+# timer systemd peuvent coexister sans double lancement). Le jeton MILES est lu
+# dans .env par MilesClient et n'est jamais journalisé. Pour un test sans effet
+# de bord : ajouter --dry-run.
+#
+# Adapter /opt/Milescorp si MILES_DIR diffère. Ne pas activer cron ET le timer
+# systemd sans raison : le verrou protège, mais un seul déclencheur suffit.
+* * * * * cd /opt/Milescorp && /opt/Milescorp/.venv/bin/python3 scripts/run_due_routines.py >> /opt/Milescorp/data/routines-cron.log 2>&1

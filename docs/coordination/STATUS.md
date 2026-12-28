@@ -925,3 +925,11 @@ Aucun blocage à ce jour.
 - **Cahier des charges v0.2** : `docs/specs/CAHIER_DES_CHARGES_V0_2.md` (commit 511a372).
 - **Suite complete** : **1718 passed, 13 skipped** (221,3 s). DEC-101 ajoute.
 - **Commit** : a suivre sur `main` (Milescorp).
+## Assistant MILES - routines cron + rétention releases + auto-critique/évals FR-EN (2026-12-28, Agent A)
+
+- **3 lots livrés, revus, corrigés** : déclencheur externe des routines (`scripts/run_due_routines.py`, verrou, dry-run lecture seule, unités/cron exemples) ; rétention releases 14 jours (`scripts/release_retention.py`, dry-run par défaut, SHA-256, refus liens/racine) ; auto-critique (`app/core/self_check.py`) + évaluations FR/EN (`evals/golden_fr_en.jsonl`, `scripts/run_evals.py`).
+- **Revues indépendantes** : APPROUVÉ AVEC RÉSERVES → toutes réserves majeures/mineures corrigées (voir DEC-102).
+- **Suite complète** : **1806 passed, 14 skipped** (262,13 s). DEC-102 ajouté.
+- **Hors dépôt / en cours** : site local lancé sur http://127.0.0.1:5173 ; box accessible LAN 192.168.1.142 (slot B 1.2.0, slot A 1.3.1 en attente de `fix-slot-a.sh` + reboot, pas de matériel Wi-Fi) ; kit worker Ryzen servi sur PC1 ; MCP Brevo opérationnel.
+- **Limites** : auto-critique non branchée CLI ; évals lexicales ; rétention sans verrou concurrent ; frontend dist non reconstruit.
+- **Commit** : `main` (Milescorp).

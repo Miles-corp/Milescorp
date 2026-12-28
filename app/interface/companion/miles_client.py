@@ -105,7 +105,7 @@ class MilesClient:
     def available(self) -> bool:
         return bool(self._token)
 
-    def _login(self) -> None:
+    def _login(self, timeout: Optional[float] = None) -> None:
         if not self._token:
             raise MilesError("MILES non configuré : jeton absent sur la box.", 503)
         payload = json.dumps({"token": self._token}).encode("utf-8")
@@ -116,7 +116,7 @@ class MilesClient:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as resp:
+            with urllib.request.urlopen(req, timeout=timeout or TIMEOUT_S) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as exc:  # noqa: BLE001 - jamais le jeton dans le message
             raise MilesError(
@@ -151,11 +151,11 @@ class MilesClient:
 
         with self._lock:
             if not self._session_id:
-                self._login()
+                self._login(timeout)
             status, data = self._once(method, path, payload, timeout)
             if status == 401:
                 self._session_id = ""
-                self._login()
+                self._login(timeout)
                 status, data = self._once(method, path, payload, timeout)
             return status, data
 
