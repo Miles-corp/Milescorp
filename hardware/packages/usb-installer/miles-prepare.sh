@@ -135,16 +135,38 @@ if ! command -v tailscale >/dev/null 2>&1; then
     fi
 fi
 if command -v tailscale >/dev/null 2>&1; then
-    systemctl enable --now tailscaled >>"$LOG" 2>&1 || true
+    # Etat persistant dans MILES_DATA : survit aux redemarrages, bascules A/B
+    # et mises a jour (sinon /var/lib/tailscale est dans le rootfs du slot).
+    TS_PERSIST="/var/lib/miles-data/system/tailscale"
+    install -d -o root -g root -m 0700 "$TS_PERSIST"
+    if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale ]]; then
+        cp -a /var/lib/tailscale/. "$TS_PERSIST/" 2>/dev/null || true
+        rm -rf /var/lib/tailscale
+    fi
+    if [[ ! -L /var/lib/tailscale || "$(readlink /var/lib/tailscale 2>/dev/null || true)" != "$TS_PERSIST" ]]; then
+        rm -rf /var/lib/tailscale 2>/dev/null || true
+        ln -sfn "$TS_PERSIST" /var/lib/tailscale
+    fi
+    systemctl enable tailscaled >>"$LOG" 2>&1 || true
+    systemctl restart tailscaled >>"$LOG" 2>&1 || true
+    sleep 1
     tailscale set --operator=miles >>"$LOG" 2>&1 || log "Note : tailscale set --operator a echoue (tailscaled pas pret ?)"
-    if tailscale status >/dev/null 2>&1; then
+    TS_STATE="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print((json.load(sys.stdin).get("BackendState") or ""))' 2>/dev/null || true)"
+    # Reconnexion automatique optionnelle sur une install neuve : cle d'auth
+    # racine-only laissee dans MILES_DATA (jamais dans le rootfs ni les logs).
+    if [[ "$TS_STATE" != "Running" && -r "$TS_PERSIST/authkey" ]]; then
+        log "Connexion Tailscale automatique (cle persistante)..."
+        tailscale up --auth-key="file:$TS_PERSIST/authkey" --hostname=miles-box >>"$LOG" 2>&1 || log "ATTENTION : tailscale up automatique en echec."
+        TS_STATE="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print((json.load(sys.stdin).get("BackendState") or ""))' 2>/dev/null || true)"
+    fi
+    if [[ "$TS_STATE" == "Running" ]]; then
         if tailscale serve --bg 8787 >>"$LOG" 2>&1; then
-            log "Tailscale serve 8787 actif (HTTPS prive tailnet)."
+            log "Tailscale connecte (etat persistant) ; serve 8787 actif (HTTPS prive tailnet)."
         else
             log "Note : tailscale serve non configure (Serve/HTTPS a activer dans la console Tailscale)."
         fi
     else
-        log "Tailscale installe mais non connecte : lancer 'sudo tailscale up --hostname miles-box' puis autoriser."
+        log "Tailscale installe, etat=$TS_STATE : lancer une fois 'sudo tailscale up --hostname miles-box' puis autoriser (l'etat sera conserve dans MILES_DATA)."
     fi
 fi
 

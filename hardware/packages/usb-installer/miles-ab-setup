@@ -159,6 +159,18 @@ if [[ -d /etc/miles-update && ! -L /etc/miles-update ]]; then
     ln -s "$DATA/system/miles-update" /etc/miles-update
 fi
 
+# Etat Tailscale : conserve dans MILES_DATA pour rester connecte apres
+# redemarrage, bascule A/B et OTA (evite de refaire tailscale up a la main).
+install -d -o root -g root -m 0700 "$DATA/system/tailscale"
+if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale ]]; then
+    cp -a /var/lib/tailscale/. "$DATA/system/tailscale/" 2>/dev/null || true
+    rm -rf /var/lib/tailscale
+fi
+if [[ ! -L /var/lib/tailscale ]]; then
+    rm -rf /var/lib/tailscale 2>/dev/null || true
+    ln -s "$DATA/system/tailscale" /var/lib/tailscale
+fi
+
 # Cles d'hote SSH : conservees dans la partition persistante pour rester
 # identiques entre les slots A/B et apres un OTA (evite le changement
 # d'empreinte a chaque bascule de slot).

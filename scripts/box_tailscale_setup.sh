@@ -70,7 +70,25 @@ if ! command -v tailscale >/dev/null 2>&1; then
     DEBIAN_FRONTEND=noninteractive apt-get install -y tailscale
 fi
 
-systemctl enable --now tailscaled
+# Etat Tailscale persistant dans MILES_DATA : survit aux redemarrages, aux
+# bascules A/B et aux mises a jour (sinon /var/lib/tailscale reste dans le
+# rootfs du slot et une nouvelle version redemande une autorisation a la main).
+TS_PERSIST="/var/lib/miles-data/system/tailscale"
+if [[ -d /var/lib/miles-data ]]; then
+    install -d -o root -g root -m 0700 "$TS_PERSIST"
+    if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale ]]; then
+        cp -a /var/lib/tailscale/. "$TS_PERSIST/" 2>/dev/null || true
+        rm -rf /var/lib/tailscale
+    fi
+    if [[ ! -L /var/lib/tailscale || "$(readlink /var/lib/tailscale 2>/dev/null || true)" != "$TS_PERSIST" ]]; then
+        rm -rf /var/lib/tailscale 2>/dev/null || true
+        ln -sfn "$TS_PERSIST" /var/lib/tailscale
+    fi
+    echo "Etat Tailscale persistant : $TS_PERSIST"
+fi
+systemctl enable tailscaled
+systemctl restart tailscaled
+sleep 1
 
 TMP_KEY=""
 cleanup() {

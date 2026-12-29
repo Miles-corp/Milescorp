@@ -45,6 +45,14 @@ Le propriétaire du compte doit simplement ouvrir le lien d'autorisation affich�
 
 Si la box n'est pas joignable en SSH à distance, la personne sur place peut copier le script (clé USB) et l'exécuter directement sur la box, ou le récupérer avec `git` si le dépôt est accessible.
 
+### Persistance et démarrage automatique (2026-12-29)
+
+- L'état Tailscale (`tailscaled.state`, certificats, `tailscale serve`) vit dans **`/var/lib/miles-data/system/tailscale`** (partition `MILES_DATA`), avec `/var/lib/tailscale` en lien symbolique. Il survit donc aux redémarrages, aux bascules de slot A/B et aux mises à jour OTA.
+- `miles-ab-setup` (installation), `miles-prepare.sh` (préparation automatique à chaque nouvelle version système) et `box_tailscale_setup.sh` (installation manuelle) créent/réparent ce lien et activent `tailscaled` au démarrage.
+- Après la **première autorisation**, aucune commande n'est nécessaire à chaque allumage : `tailscaled` se reconnecte seul, le nœud reste sur le tailnet et `tailscale serve --bg 8787` est réappliqué par `miles-prepare` lors des changements de version. Recommandé dans la console Tailscale : **désactiver l'expiration de clé** pour la machine `miles-box`.
+- Pour une installation neuve sans lien interactif, une clé d'authentification peut être déposée en root-only dans `/var/lib/miles-data/system/tailscale/authkey` (`chmod 600`, jamais dans Git) : `miles-prepare.sh` l'utilise si le nœud n'est pas connecté.
+- Les mises à jour système normales passent par **Miles Updates** ou le contrôleur A/B automatique (`miles-ab-auto.timer`, installation sur le slot inactif + redémarrage planifié) : aucune commande manuelle n'est requise une fois la box en 1.3.1+ avec `auto_update=true`.
+
 ## 4. Vérifier et se connecter
 
 Sur le PC Windows, après installation et connexion :
