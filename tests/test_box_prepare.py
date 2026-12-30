@@ -1,4 +1,4 @@
-"""Tests des scripts de préparation automatique 1.3.1."""
+"""Tests des scripts de préparation automatique 1.4.0."""
 from __future__ import annotations
 import unittest
 from pathlib import Path
@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class BoxPrepareTest(unittest.TestCase):
     def test_version_1_3_0(self) -> None:
-        self.assertEqual((ROOT / "hardware/packages/usb-installer/miles-system-version").read_text(encoding="utf-8").strip(), "1.3.1")
-        self.assertIn('VERSION = "1.3.1"', (ROOT / "app/version.py").read_text(encoding="utf-8"))
+        self.assertEqual((ROOT / "hardware/packages/usb-installer/miles-system-version").read_text(encoding="utf-8").strip(), "1.4.0")
+        self.assertIn('VERSION = "1.4.0"', (ROOT / "app/version.py").read_text(encoding="utf-8"))
 
     def test_prepare_service_et_script(self) -> None:
         script = (ROOT / "hardware/packages/usb-installer/miles-prepare.sh").read_text(encoding="utf-8")

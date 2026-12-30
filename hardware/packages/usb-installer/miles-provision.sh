@@ -425,6 +425,16 @@ systemctl restart miles-update-helper.service >>"$LOG" 2>&1 || log "ATTENTION : 
 systemctl enable miles-update-check.timer >>"$LOG" 2>&1 || log "ATTENTION : enable update-timer a echoue"
 systemctl start miles-update-check.timer >>"$LOG" 2>&1 || true
 
+# Routines planifiees du Companion (MILES 1.4.0) : declencheur externe actif
+# (tick minute, verrou, lancement des routines dues via l'API locale MILES).
+if [[ -f "$DEST/hardware/packages/usb-installer/miles-routines.service" && -f "$DEST/hardware/packages/usb-installer/miles-routines.timer" ]]; then
+    install -m 0644 -o root -g root "$DEST/hardware/packages/usb-installer/miles-routines.service" /etc/systemd/system/miles-routines.service
+    install -m 0644 -o root -g root "$DEST/hardware/packages/usb-installer/miles-routines.timer" /etc/systemd/system/miles-routines.timer
+    systemctl enable miles-routines.timer >>"$LOG" 2>&1 || log "ATTENTION : enable routines-timer a echoue"
+    systemctl start miles-routines.timer >>"$LOG" 2>&1 || true
+    log "Routines planifiees activees (miles-routines.timer)."
+fi
+
 # 6 ter quater. Preparation automatique (voix hors ligne, camera, Tailscale).
 if [[ -f "$DEST/hardware/packages/usb-installer/miles-prepare.sh" ]]; then
     install -m 0755 -o root -g root \
