@@ -304,6 +304,14 @@ else
         --exclude=/var/lib/miles-data/site/* \
         --exclude=/var/lib/miles-data/media/* \
         / "$MOUNT_B/"
+    # Sous-points de montage caches derriere MILES_DATA : -x ne parcourt pas
+    # la partition de donnees, donc creer explicitement ai/site/media dans le
+    # rootfs B (ils seront masques par le montage MILES_DATA au boot, mais
+    # gardent le clone complet et coherent).
+    install -d -m 0755 \
+        "$MOUNT_B/var/lib/miles-data/ai" \
+        "$MOUNT_B/var/lib/miles-data/site" \
+        "$MOUNT_B/var/lib/miles-data/media"
     # Filet de securite : les points de montage doivent exister dans le clone B.
     for d in dev proc sys run tmp mnt media boot/efi var/lib/miles-data var/lib/miles-data/ai var/lib/miles-data/site var/lib/miles-data/media; do
         if [[ ! -d "$MOUNT_B/$d" ]]; then
