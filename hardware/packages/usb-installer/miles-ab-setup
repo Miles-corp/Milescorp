@@ -161,15 +161,25 @@ fi
 
 # Etat Tailscale : conserve dans MILES_DATA pour rester connecte apres
 # redemarrage, bascule A/B et OTA (evite de refaire tailscale up a la main).
+# Pas de lien symbolique /var/lib/tailscale : StateDirectory=tailscale dans
+# l'unite Debian refuse un lien (status=238/STATE_DIRECTORY) ; on redirige
+# --state vers MILES_DATA par un drop-in systemd.
 install -d -o root -g root -m 0700 "$DATA/system/tailscale"
-if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale ]]; then
+if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale && -f /var/lib/tailscale/tailscaled.state && ! -f "$DATA/system/tailscale/tailscaled.state" ]]; then
     cp -a /var/lib/tailscale/. "$DATA/system/tailscale/" 2>/dev/null || true
-    rm -rf /var/lib/tailscale
 fi
-if [[ ! -L /var/lib/tailscale ]]; then
-    rm -rf /var/lib/tailscale 2>/dev/null || true
-    ln -s "$DATA/system/tailscale" /var/lib/tailscale
+if [[ -L /var/lib/tailscale ]]; then
+    rm -f /var/lib/tailscale
 fi
+install -d -o root -g root -m 0700 /var/lib/tailscale
+install -d -o root -g root -m 0755 /etc/systemd/system/tailscaled.service.d
+cat > /etc/systemd/system/tailscaled.service.d/10-miles-persist.conf <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/tailscaled --state=/var/lib/miles-data/system/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=${PORT} $FLAGS
+EOF
+chmod 0644 /etc/systemd/system/tailscaled.service.d/10-miles-persist.conf
+systemctl daemon-reload 2>/dev/null || true
 
 # Cles d'hote SSH : conservees dans la partition persistante pour rester
 # identiques entre les slots A/B et apres un OTA (evite le changement

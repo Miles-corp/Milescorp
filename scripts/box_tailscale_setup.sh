@@ -73,22 +73,49 @@ fi
 # Etat Tailscale persistant dans MILES_DATA : survit aux redemarrages, aux
 # bascules A/B et aux mises a jour (sinon /var/lib/tailscale reste dans le
 # rootfs du slot et une nouvelle version redemande une autorisation a la main).
+# On NE met PAS /var/lib/tailscale en lien symbolique : l'unite Debian utilise
+# StateDirectory=tailscale et tailscaled refuse de demarrer si ce dossier est
+# un lien (status=238/STATE_DIRECTORY). On surcharge plutot --state par un
+# drop-in systemd vers MILES_DATA.
 TS_PERSIST="/var/lib/miles-data/system/tailscale"
+TS_DROPIN_DIR="/etc/systemd/system/tailscaled.service.d"
+TS_DROPIN="$TS_DROPIN_DIR/10-miles-persist.conf"
 if [[ -d /var/lib/miles-data ]]; then
     install -d -o root -g root -m 0700 "$TS_PERSIST"
-    if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale ]]; then
+    # Migration d'un etat rootfs existant (si l'etat persistant n'existe pas encore).
+    if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale && -f /var/lib/tailscale/tailscaled.state && ! -f "$TS_PERSIST/tailscaled.state" ]]; then
         cp -a /var/lib/tailscale/. "$TS_PERSIST/" 2>/dev/null || true
-        rm -rf /var/lib/tailscale
     fi
-    if [[ ! -L /var/lib/tailscale || "$(readlink /var/lib/tailscale 2>/dev/null || true)" != "$TS_PERSIST" ]]; then
-        rm -rf /var/lib/tailscale 2>/dev/null || true
-        ln -sfn "$TS_PERSIST" /var/lib/tailscale
+    # Repare un ancien lien symbolique incompatible avec StateDirectory.
+    if [[ -L /var/lib/tailscale ]]; then
+        rm -f /var/lib/tailscale
     fi
-    echo "Etat Tailscale persistant : $TS_PERSIST"
+    install -d -o root -g root -m 0700 /var/lib/tailscale
+    install -d -o root -g root -m 0755 "$TS_DROPIN_DIR"
+    cat > "$TS_DROPIN" <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/tailscaled --state=/var/lib/miles-data/system/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=${PORT} $FLAGS
+EOF
+    chmod 0644 "$TS_DROPIN"
+    systemctl daemon-reload
+    echo "Etat Tailscale persistant : $TS_PERSIST/tailscaled.state (drop-in systemd)"
 fi
 systemctl enable tailscaled
 systemctl restart tailscaled
-sleep 1
+sleep 2
+if ! systemctl is-active --quiet tailscaled; then
+    echo "ERREUR : tailscaled n'a pas demarre apres la configuration persistante." >&2
+    systemctl status tailscaled --no-pager -l | head -12 >&2 || true
+    exit 1
+fi
+
+# L'unite pose deja --operator=miles : `tailscale up` exige de rappeler ce
+# reglage non par defaut sous peine d'erreur "mentioning all non-default flags".
+OPERATOR_USER="${SUDO_USER:-miles}"
+if [[ "$OPERATOR_USER" == "root" || -z "$OPERATOR_USER" ]]; then
+    OPERATOR_USER="miles"
+fi
 
 TMP_KEY=""
 cleanup() {
@@ -111,14 +138,14 @@ if [[ -n "$KEY_FILE" ]]; then
     unset KEY
     # SSH standard par cle reste servi par sshd sur l'interface tailscale0
     # (pas de Tailscale SSH pour ne pas entrer en conflit avec authorized_keys).
-    tailscale up --auth-key="file:$TMP_KEY" --hostname="$HOSTNAME_TS"
+    tailscale up --auth-key="file:$TMP_KEY" --hostname="$HOSTNAME_TS" --operator="$OPERATOR_USER"
     cleanup
     TMP_KEY=""
     shred -u "$KEY_FILE" 2>/dev/null || rm -f "$KEY_FILE"
 else
     echo "Connexion Tailscale : si un lien https://login.tailscale.com/a/... s'affiche,"
     echo "ouvrez-le dans le navigateur du compte Tailscale proprietaire pour autoriser la box."
-    tailscale up --hostname="$HOSTNAME_TS"
+    tailscale up --hostname="$HOSTNAME_TS" --operator="$OPERATOR_USER"
 fi
 
 # Companion en HTTPS prive sur le tailnet uniquement (jamais Funnel).

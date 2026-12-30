@@ -137,26 +137,38 @@ fi
 if command -v tailscale >/dev/null 2>&1; then
     # Etat persistant dans MILES_DATA : survit aux redemarrages, bascules A/B
     # et mises a jour (sinon /var/lib/tailscale est dans le rootfs du slot).
+    # /!\ pas de lien symbolique pour /var/lib/tailscale : l'unite Debian a
+    # StateDirectory=tailscale et echoue (238/STATE_DIRECTORY) si c'est un lien.
+    # On redirige --state vers MILES_DATA via un drop-in systemd.
     TS_PERSIST="/var/lib/miles-data/system/tailscale"
+    TS_DROPIN_DIR="/etc/systemd/system/tailscaled.service.d"
+    TS_DROPIN="$TS_DROPIN_DIR/10-miles-persist.conf"
     install -d -o root -g root -m 0700 "$TS_PERSIST"
-    if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale ]]; then
+    if [[ -d /var/lib/tailscale && ! -L /var/lib/tailscale && -f /var/lib/tailscale/tailscaled.state && ! -f "$TS_PERSIST/tailscaled.state" ]]; then
         cp -a /var/lib/tailscale/. "$TS_PERSIST/" 2>/dev/null || true
-        rm -rf /var/lib/tailscale
     fi
-    if [[ ! -L /var/lib/tailscale || "$(readlink /var/lib/tailscale 2>/dev/null || true)" != "$TS_PERSIST" ]]; then
-        rm -rf /var/lib/tailscale 2>/dev/null || true
-        ln -sfn "$TS_PERSIST" /var/lib/tailscale
+    if [[ -L /var/lib/tailscale ]]; then
+        rm -f /var/lib/tailscale
     fi
+    install -d -o root -g root -m 0700 /var/lib/tailscale
+    install -d -o root -g root -m 0755 "$TS_DROPIN_DIR"
+    cat > "$TS_DROPIN" <<'EOF'
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/tailscaled --state=/var/lib/miles-data/system/tailscale/tailscaled.state --socket=/run/tailscale/tailscaled.sock --port=${PORT} $FLAGS
+EOF
+    chmod 0644 "$TS_DROPIN"
+    systemctl daemon-reload >>"$LOG" 2>&1 || true
     systemctl enable tailscaled >>"$LOG" 2>&1 || true
     systemctl restart tailscaled >>"$LOG" 2>&1 || true
-    sleep 1
+    sleep 2
     tailscale set --operator=miles >>"$LOG" 2>&1 || log "Note : tailscale set --operator a echoue (tailscaled pas pret ?)"
     TS_STATE="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print((json.load(sys.stdin).get("BackendState") or ""))' 2>/dev/null || true)"
     # Reconnexion automatique optionnelle sur une install neuve : cle d'auth
     # racine-only laissee dans MILES_DATA (jamais dans le rootfs ni les logs).
     if [[ "$TS_STATE" != "Running" && -r "$TS_PERSIST/authkey" ]]; then
         log "Connexion Tailscale automatique (cle persistante)..."
-        tailscale up --auth-key="file:$TS_PERSIST/authkey" --hostname=miles-box >>"$LOG" 2>&1 || log "ATTENTION : tailscale up automatique en echec."
+        tailscale up --auth-key="file:$TS_PERSIST/authkey" --hostname=miles-box --operator=miles >>"$LOG" 2>&1 || log "ATTENTION : tailscale up automatique en echec."
         TS_STATE="$(tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print((json.load(sys.stdin).get("BackendState") or ""))' 2>/dev/null || true)"
     fi
     if [[ "$TS_STATE" == "Running" ]]; then
