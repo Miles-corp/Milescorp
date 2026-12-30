@@ -48,6 +48,38 @@ tar -xzf "$SRC" -C "$DEST" 2>>"$LOG" \
 # data/ n'est jamais embarque (etat local, identites) : le creer vide pour
 # le service (ReadWritePaths) et le --setup a venir.
 mkdir -p "$DEST/data"
+
+# Version systeme installee tot : miles-prepare et les unites la lisent des le
+# premier boot (sinon marqueur miles-prepare-inconnue.done et conditions
+# systemd evaluees sur une version absente).
+if [[ -f "$DEST/hardware/packages/usb-installer/miles-system-version" ]]; then
+    install -m 0644 -o root -g root \
+        "$DEST/hardware/packages/usb-installer/miles-system-version" \
+        /etc/miles-system-version
+fi
+
+# Etiquettes GPT stables des le debut du provisionnement : miles-api-m048-prepare
+# exige /dev/disk/by-partlabel/MILES_DATA et fstab les utilise apres ab-setup.
+# miles-ab-setup les repose ensuite (idempotent).
+ROOT_DEV="$(findmnt -nro SOURCE / 2>/dev/null || true)"
+if [[ -b "$ROOT_DEV" ]] && command -v sgdisk >/dev/null 2>&1; then
+    ROOT_PARTN="$(lsblk -nro PARTN "$ROOT_DEV" 2>/dev/null | head -n1 || true)"
+    DISK_NAME="$(lsblk -nro PKNAME "$ROOT_DEV" 2>/dev/null | head -n1 || true)"
+    if [[ "$ROOT_PARTN" == "4" && -n "$DISK_NAME" ]]; then
+        sgdisk \
+            --change-name=1:MILES_EFI \
+            --change-name=4:MILES_ROOT_A \
+            --change-name=5:MILES_ROOT_B \
+            --change-name=6:MILES_DATA \
+            --change-name=7:MILES_AI \
+            --change-name=8:MILES_SITE \
+            --change-name=9:MILES_MEDIA \
+            "/dev/$DISK_NAME" >>"$LOG" 2>&1 \
+            || log "ATTENTION : etiquettes GPT non posees au provisionnement"
+        partprobe "/dev/$DISK_NAME" >>"$LOG" 2>&1 || true
+        udevadm settle >>"$LOG" 2>&1 || true
+    fi
+fi
 # Identité de la box : QR et code fournis avec l'ISO, la box les utilise.
 if [ -f /opt/miles-install/box-identity.json ]; then
     install -m 600 -o "$SERVICE_USER" -g "$SERVICE_USER" \
@@ -457,8 +489,12 @@ if [[ -f "$DEST/hardware/packages/usb-installer/miles-prepare.sh" ]]; then
         "$DEST/hardware/packages/usb-installer/miles-prepare.timer" \
         /etc/systemd/system/miles-prepare.timer
     systemctl daemon-reload >>"$LOG" 2>&1 || true
-    systemctl enable --now miles-prepare.timer >>"$LOG" 2>&1 || log "ATTENTION : enable miles-prepare.timer a echoue"
-    log "Preparation automatique activee (miles-prepare.timer)."
+    # Ne PAS demarrer le timer maintenant : OnBootSec=2min est deja echu et
+    # miles-prepare lancerait apt/Tailscale pendant le clone rsync A->B
+    # (fichiers volatils -> code 24 -> provisionnement avorte). Le timer est
+    # seulement active ici ; il sera demarre apres miles-ab-setup.
+    systemctl enable miles-prepare.timer >>"$LOG" 2>&1 || log "ATTENTION : enable miles-prepare.timer a echoue"
+    log "Preparation automatique activee (miles-prepare.timer, demarrage apres A/B)."
 fi
 
 systemctl restart miles-companion.service >>"$LOG" 2>&1 || true
@@ -529,8 +565,14 @@ if ! /usr/local/sbin/miles-ab-setup >>"$LOG" 2>&1; then
     log "ERREUR : l'initialisation A/B a echoue ; mise en service refusee"
     exit 1
 fi
+# Preparation automatique : demarree seulement APRES le clone A/B et les
+# etiquettes GPT (miles-prepare installe Tailscale par apt, redemarre
+# MILES_API et lit /etc/miles-system-version).
 if [[ -f /etc/systemd/system/miles-prepare.service ]]; then
     systemctl start --no-block miles-prepare.service >>"$LOG" 2>&1 || true
+fi
+if [[ -f /etc/systemd/system/miles-prepare.timer ]]; then
+    systemctl start miles-prepare.timer >>"$LOG" 2>&1 || log "ATTENTION : demarrage miles-prepare.timer a echoue"
 fi
 
 # 7. Marqueur de fin (une seule execution)

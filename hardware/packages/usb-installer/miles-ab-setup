@@ -13,6 +13,16 @@ GRUBENV="$GRUB_DIR/grubenv"
 log() { logger -t miles-ab-setup -- "$*"; }
 fail() { log "ERREUR: $*"; exit 1; }
 
+# Ne jamais laisser le slot B monte apres un echec : une relance doit pouvoir
+# repartir proprement (mkfs/mount du slot B).
+cleanup_mount_b() {
+    if mountpoint -q "$MOUNT_B" 2>/dev/null; then
+        sync 2>/dev/null || true
+        umount "$MOUNT_B" 2>/dev/null || umount -l "$MOUNT_B" 2>/dev/null || true
+    fi
+}
+trap cleanup_mount_b EXIT
+
 if [[ -f "$MARK" ]]; then
     log "A/B déjà initialisé"
     exit 0
@@ -284,26 +294,42 @@ fi
 # its marker exists; unknown non-empty contents are refused.
 umount /mnt/miles-slot-b 2>/dev/null || true
 install -d -m 0755 "$MOUNT_B"
+if mountpoint -q "$MOUNT_B"; then
+    umount "$MOUNT_B" || fail "impossible de démonter $MOUNT_B déjà monté"
+fi
 mount "$ROOT_B" "$MOUNT_B"
 if [[ -f "$MOUNT_B/.miles-ab-seeded" ]]; then
     log "slot B déjà cloné"
 else
     if find "$MOUNT_B" -mindepth 1 -maxdepth 1 ! -name lost+found -print -quit | grep -q .; then
         log "contenu partiel détecté sur le slot B inactif : reformatage"
-        umount "$MOUNT_B"
+        umount "$MOUNT_B" || fail "impossible de démonter le slot B avant reformatage"
         mkfs.ext4 -F -q "$ROOT_B"
         mount "$ROOT_B" "$MOUNT_B"
     fi
     # Exclure le CONTENU des points de montage, jamais les repertoires eux-memes
     # (/**`***` excluait aussi /dev, /proc, /sys... -> panique au boot du slot B).
+    # Exclure aussi les fichiers volatils (cache apt, journaux, /var/tmp) qui
+    # peuvent disparaitre pendant le clone et faire sortir rsync en code 24.
+    set +e
     rsync -aHAXx --numeric-ids --delete \
         --exclude=/proc/* --exclude=/sys/* --exclude=/dev/* \
         --exclude=/run/* --exclude=/tmp/* --exclude=/mnt/* \
         --exclude=/media/* --exclude=/boot/efi/* \
+        --exclude=/var/cache/apt/archives/* \
+        --exclude=/var/log/* --exclude=/var/tmp/* \
         --exclude=/var/lib/miles-data/ai/* \
         --exclude=/var/lib/miles-data/site/* \
         --exclude=/var/lib/miles-data/media/* \
         / "$MOUNT_B/"
+    RSYNC_RC=$?
+    set -e
+    if [[ "$RSYNC_RC" -ne 0 && "$RSYNC_RC" -ne 24 ]]; then
+        fail "clone rsync du slot B échoué (code $RSYNC_RC)"
+    fi
+    if [[ "$RSYNC_RC" -eq 24 ]]; then
+        log "ATTENTION : rsync code 24 (fichiers volatils disparus pendant le clone) toléré"
+    fi
     # Sous-points de montage caches derriere MILES_DATA : -x ne parcourt pas
     # la partition de donnees, donc creer explicitement ai/site/media dans le
     # rootfs B (ils seront masques par le montage MILES_DATA au boot, mais

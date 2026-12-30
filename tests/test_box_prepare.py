@@ -45,6 +45,29 @@ class BoxPrepareTest(unittest.TestCase):
         self.assertLess(clone_pos, provision.index("# 7. Marqueur de fin"))
         self.assertIn("private.env par defaut cree", provision)
 
+    def test_provision_arme_prepare_apres_ab_et_pose_version_et_labels_tot(self) -> None:
+        provision = (ROOT / "hardware/packages/usb-installer/miles-provision.sh").read_text(encoding="utf-8")
+        # Regression ab16 : enable --now declenchait miles-prepare pendant le clone rsync.
+        self.assertNotIn("enable --now miles-prepare.timer", provision)
+        clone_pos = provision.index("Initialisation des slots A/B")
+        # Version systeme et etiquettes GPT posees avant tout demarrage de service.
+        self.assertLess(provision.index("miles-system-version"), provision.index("miles-prepare.service"))
+        self.assertLess(provision.index("--change-name=6:MILES_DATA"), clone_pos)
+        # Le service et le timer de preparation ne demarrent qu'apres le clone A/B.
+        self.assertGreater(provision.index("systemctl start --no-block miles-prepare.service"), clone_pos)
+        self.assertGreater(provision.index("systemctl start miles-prepare.timer"), clone_pos)
+
+    def test_ab_setup_exclut_fichiers_volatils_et_nettoie_le_montage(self) -> None:
+        setup = (ROOT / "hardware/packages/usb-installer/miles-ab-setup").read_text(encoding="utf-8")
+        # Regression ab16 : apt/Tailscale pendant le clone -> rsync code 24.
+        self.assertIn("--exclude=/var/cache/apt/archives/*", setup)
+        self.assertIn("--exclude=/var/log/*", setup)
+        self.assertIn("--exclude=/var/tmp/*", setup)
+        self.assertIn("RSYNC_RC", setup)
+        self.assertIn("-ne 24", setup)
+        self.assertIn("trap cleanup_mount_b EXIT", setup)
+        self.assertIn('mountpoint -q "$MOUNT_B"', setup)
+
     def test_prepare_migre_private_env_miles_api(self) -> None:
         script = (ROOT / "hardware/packages/usb-installer/miles-prepare.sh").read_text(encoding="utf-8")
         self.assertIn("MILES_API : private.env par defaut cree", script)
