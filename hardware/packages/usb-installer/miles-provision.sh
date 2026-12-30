@@ -398,17 +398,27 @@ systemctl enable miles-api-m048.service >>"$LOG" 2>&1 \
     || { log "ERREUR : enable miles-api-m048"; exit 1; }
 log "MILES_API installee (compte 950:950, venv hors ligne, unites activees)"
 
-# Bootstrap A/B, RAUC et le GRUB partagé. Le script contrôle le partitionnement
-# de l'installateur, clone uniquement le slot B encore inactif et refuse un
-# schéma inattendu.
-log "Initialisation des slots A/B"
-install -m 0755 -o root -g root \
-    "$DEST/hardware/packages/usb-installer/miles-ab-setup" \
-    /usr/local/sbin/miles-ab-setup
-if ! /usr/local/sbin/miles-ab-setup >>"$LOG" 2>&1; then
-    log "ERREUR : l'initialisation A/B a échoué ; mise en service refusée"
-    exit 1
+# Configuration privee par defaut de MILES_API (0600 root) : sans elle,
+# miles-api-m048-prepare echoue au boot (constate en QEMU 1.4.0). A adapter
+# avec l'IP/MAC reels de l'ESP32 ; ne jamais ecraser un fichier existant.
+install -d -m 0700 -o root -g root /var/lib/miles-data/system/miles-api-m048
+if [[ ! -f /var/lib/miles-data/system/miles-api-m048/private.env ]]; then
+    ( umask 077; cat > /var/lib/miles-data/system/miles-api-m048/private.env <<'EOF'
+# MILES_API - configuration privee (valeurs par defaut, a adapter a l'ESP32 reel)
+ESP32_HOST=192.168.1.50
+ESP32_PORT=8080
+MILES_ESP32_DEVICE_ID=02:00:00:00:00:01
+MILES_ESP32_SENSORS_ENABLED=true
+MILES_SENSOR_INTERVAL=5
+MILES_SENSOR_TIMEOUT=2
+MILES_SENSOR_BACKOFF_MAX=60
+EOF
+    )
+    chown root:root /var/lib/miles-data/system/miles-api-m048/private.env
+    chmod 0600 /var/lib/miles-data/system/miles-api-m048/private.env
+    log "MILES_API : private.env par defaut cree (a adapter)."
 fi
+
 
 systemctl daemon-reload
 systemctl enable miles.service >>"$LOG" 2>&1 || log "ATTENTION : enable a echoue"
@@ -448,7 +458,6 @@ if [[ -f "$DEST/hardware/packages/usb-installer/miles-prepare.sh" ]]; then
         /etc/systemd/system/miles-prepare.timer
     systemctl daemon-reload >>"$LOG" 2>&1 || true
     systemctl enable --now miles-prepare.timer >>"$LOG" 2>&1 || log "ATTENTION : enable miles-prepare.timer a echoue"
-    systemctl start --no-block miles-prepare.service >>"$LOG" 2>&1 || true
     log "Preparation automatique activee (miles-prepare.timer)."
 fi
 
@@ -508,6 +517,21 @@ systemctl restart getty@tty1.service >>"$LOG" 2>&1 || true
 
 IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{print $7; exit}')"
 log "Site de controle : http://${IP:-<ip-de-la-box>}:8787 (compte admin)"
+
+# Bootstrap A/B, RAUC et le GRUB partage. Place APRES tout le provisionnement
+# pour que le clone du slot B herite de tous les services, unites et fichiers
+# (auparavant B etait clone avant la fin et demarrait sans services).
+log "Initialisation des slots A/B"
+install -m 0755 -o root -g root \
+    "$DEST/hardware/packages/usb-installer/miles-ab-setup" \
+    /usr/local/sbin/miles-ab-setup
+if ! /usr/local/sbin/miles-ab-setup >>"$LOG" 2>&1; then
+    log "ERREUR : l'initialisation A/B a echoue ; mise en service refusee"
+    exit 1
+fi
+if [[ -f /etc/systemd/system/miles-prepare.service ]]; then
+    systemctl start --no-block miles-prepare.service >>"$LOG" 2>&1 || true
+fi
 
 # 7. Marqueur de fin (une seule execution)
 date '+%Y-%m-%d %H:%M:%S' > "$MARK"

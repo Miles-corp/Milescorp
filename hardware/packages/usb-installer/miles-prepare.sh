@@ -26,6 +26,34 @@ log "=== MILES prepare $MILES_VERSION — debut ==="
 install -d -o miles -g miles -m 0750 "$DATA" "$VOICE" "$CAMERA" "$DATA/data"
 FAILED=0
 
+# 0 bis. MILES_API : si la configuration privee manque (mise a jour depuis une
+# version qui ne la creait pas), en creer une valide (0600 root) pour que
+# miles-api-m048-prepare ne echoue plus au boot. Ne jamais ecraser l'existant.
+API_CFG=/var/lib/miles-data/system/miles-api-m048
+if [[ -d /var/lib/miles-data/system ]]; then
+    install -d -m 0700 -o root -g root "$API_CFG"
+    if [[ ! -f "$API_CFG/private.env" ]]; then
+        ( umask 077; cat > "$API_CFG/private.env" <<'EOF'
+# MILES_API - configuration privee (valeurs par defaut, a adapter a l'ESP32 reel)
+ESP32_HOST=192.168.1.50
+ESP32_PORT=8080
+MILES_ESP32_DEVICE_ID=02:00:00:00:00:01
+MILES_ESP32_SENSORS_ENABLED=true
+MILES_SENSOR_INTERVAL=5
+MILES_SENSOR_TIMEOUT=2
+MILES_SENSOR_BACKOFF_MAX=60
+EOF
+        )
+        chown root:root "$API_CFG/private.env"
+        chmod 0600 "$API_CFG/private.env"
+        log "MILES_API : private.env par defaut cree (a adapter a l'ESP32 reel)."
+    fi
+    if [[ -f /etc/systemd/system/miles-api-m048-prepare.service ]]; then
+        systemctl restart miles-api-m048-prepare.service >>"$LOG" 2>&1 || log "Note : redemarrage miles-api-m048-prepare en echec."
+        systemctl restart miles-api-m048.service >>"$LOG" 2>&1 || log "Note : redemarrage miles-api-m048 en echec."
+    fi
+fi
+
 # 0. Volumes persistants IA / site / médias (créés par le preseed ; on garantit
 #    les sous-dossiers et les liens de service). Le site public est resynchronisé
 #    depuis le build du slot vers MILES_SITE ; les modèles Ollama sont déplacés

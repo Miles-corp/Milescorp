@@ -294,14 +294,22 @@ else
         mkfs.ext4 -F -q "$ROOT_B"
         mount "$ROOT_B" "$MOUNT_B"
     fi
+    # Exclure le CONTENU des points de montage, jamais les repertoires eux-memes
+    # (/**`***` excluait aussi /dev, /proc, /sys... -> panique au boot du slot B).
     rsync -aHAXx --numeric-ids --delete \
-        --exclude=/proc/*** --exclude=/sys/*** --exclude=/dev/*** \
-        --exclude=/run/*** --exclude=/tmp/*** --exclude=/mnt/*** \
-        --exclude=/media/*** --exclude=/boot/efi/*** \
-        --exclude=/var/lib/miles-data/ai/*** \
-        --exclude=/var/lib/miles-data/site/*** \
-        --exclude=/var/lib/miles-data/media/*** \
+        --exclude=/proc/* --exclude=/sys/* --exclude=/dev/* \
+        --exclude=/run/* --exclude=/tmp/* --exclude=/mnt/* \
+        --exclude=/media/* --exclude=/boot/efi/* \
+        --exclude=/var/lib/miles-data/ai/* \
+        --exclude=/var/lib/miles-data/site/* \
+        --exclude=/var/lib/miles-data/media/* \
         / "$MOUNT_B/"
+    # Filet de securite : les points de montage doivent exister dans le clone B.
+    for d in dev proc sys run tmp mnt media boot/efi var/lib/miles-data var/lib/miles-data/ai var/lib/miles-data/site var/lib/miles-data/media; do
+        if [[ ! -d "$MOUNT_B/$d" ]]; then
+            fail "clone B incomplet : $d manquant"
+        fi
+    done
     touch "$MOUNT_B/.miles-ab-seeded"
 fi
 sync
