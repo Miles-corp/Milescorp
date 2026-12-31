@@ -1251,3 +1251,19 @@ tion et les règles de collaboration.
 - **Preuves** : suite complète `python -m pytest -q` → **1806 passed, 14 skipped** (262,13 s) le 2026-12-28 ; `python scripts/run_evals.py --dry-run` OK (17 cas).
 - **Limites** : routines externes nécessitent `miles.service` actif et jeton `.env` ; évaluation purement lexicale (pas de juge sémantique) ; frontend Companion `dist/` non reconstruit ; verrou concurrent absent sur `release_retention`.
 - **Git** : commit sur `main` (Milescorp).
+
+## DEC-103 - IA locale prioritaire (1.4.1) : Ollama installe par miles-prepare, forfait gratuit local, bascule A/B multi-noyaux
+
+- **Date** : 2026-12-31
+- **Decide par** : Agent A, a la demande utilisateur (hello -> erreur « aucun fournisseur » sur la box apres OTA 1.4.0).
+- **Constat** : le rootfs 1.3.1/1.4.0 ne contient plus Ollama ni le modele qwen2.5:3b (port 11434 ferme) ; Companion excluait `local` des fournisseurs des forfaits (gratuit = groq uniquement) ; le slot B 1.4.0 ne demarrait pas depuis le slot A 1.3.1 car `miles-ab-grub-refresh` ecrivait le noyau du slot courant (6.12.122) dans l'entree B qui contient 6.12.123.
+- **Decisions** :
+  1. **Forfaits** : `local` entre dans `PLAN_PROVIDERS` ; gratuit = `local` prioritaire puis `groq` ; payants = cloud puis `local` en repli ; migration unique `plans_local_v1` (table `schema_migrations`) ajoute `local` aux forfaits par defaut existants sans ecraser les choix ulterieurs de l'admin.
+  2. **Compte** : un compte sans aucun forfait recoit automatiquement le forfait gratuit a la connexion / au chargement de `/me` (jamais sur un forfait pending/expire/payant) ; `POST /api/companion/message` et les routines incluent `local` dans les fournisseurs disponibles.
+  3. **Runtime local** : `miles-prepare.sh` installe Ollama si absent (script officiel), pointe `OLLAMA_MODELS` vers `/var/lib/miles-data/ai/ollama/models` (limites 1 modele / 1 parallele / keep-alive 2m) et telecharge `MILES_LOCAL_MODEL` (defaut `qwen2.5:3b`) ; `TimeoutStartSec=3600`. Le marqueur passe a `miles-prepare-1.4.1.done`.
+  4. **A/B multi-noyaux** : `miles-ab-grub.cfg` separe `@@KERNEL_A@@`/`@@KERNEL_B@@` et `@@INITRD_A@@`/`@@INITRD_B@@` ; `miles-ab-grub-refresh` detecte le noyau de chaque slot (montage ro temporaire du slot inactif). Pour la premiere bascule depuis l'ancien A 1.3.1, le rootfs 1.4.1 embarque des alias `vmlinuz-6.12.122`/`initrd.img-6.12.122` copies du 6.12.123 reel.
+  5. **fstab** : les entrees MILES_AI/MILES_SITE/MILES_MEDIA et swap recoivent `nofail,x-systemd.device-timeout=5s` (absentes sur les box installees avant le schema 9 partitions ; sans cela systemd entre en mode urgence et la box devient injoignable au premier boot du slot B). `miles-ab-setup` ecrit aussi ces options pour les installations futures.
+  6. **Version** : 1.4.1 ; build rootfs ab18 + bundle RAUC signe verifie (SHA-256 `f18a8454...7d50`), manifeste prive `Miles-corp/miles-iso-private` / tag `bundles` signe ECDSA.
+- **Preuves** : 127 tests cibles OK (`test_companion_local_provider`, plans, routines, providers, ab_controller, box_prepare, miles_api_integration) ; `tsc` OK, tests front 95/95, build Companion controle OK ; `bash -n`/`sh -n` OK ; `rauc info --keyring` : signature inline verifiee, version 1.4.1 ; manifeste `Verified OK`.
+- **Limites** : Ollama et le modele (~3,4 Go) sont telecharges au premier boot 1.4.1 (reseau requis, service oneshot jusqu'a 1 h) ; pas de test QEMU complet du nouveau bundle avant publication ; le modele cible `bonsai-2:9b` (DEC-080) n'est pas encore utilise.
+- **Git** : commit sur `main` (Milescorp).

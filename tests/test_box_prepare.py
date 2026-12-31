@@ -68,6 +68,9 @@ class BoxPrepareTest(unittest.TestCase):
         self.assertIn("-ne 24", setup)
         self.assertIn("trap cleanup_mount_b EXIT", setup)
         self.assertIn('mountpoint -q "$MOUNT_B"', setup)
+        # Partitions optionnelles absentes sur les box 6 partitions : nofail.
+        self.assertIn("nofail,x-systemd.device-timeout=5s", setup)
+        self.assertNotIn("defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2", setup)
 
     def test_prepare_migre_private_env_miles_api(self) -> None:
         script = (ROOT / "hardware/packages/usb-installer/miles-prepare.sh").read_text(encoding="utf-8")

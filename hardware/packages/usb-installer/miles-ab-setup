@@ -93,17 +93,17 @@ awk '
     $2 == "/" { next }
     $2 == "/boot/efi" { print "PARTLABEL=MILES_EFI /boot/efi vfat defaults 0 1"; next }
     $2 == "/var/lib/miles-data" { print "PARTLABEL=MILES_DATA /var/lib/miles-data ext4 defaults,noatime 0 2"; next }
-    $2 == "/var/lib/miles-data/ai" { print "PARTLABEL=MILES_AI /var/lib/miles-data/ai ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
-    $2 == "/var/lib/miles-data/site" { print "PARTLABEL=MILES_SITE /var/lib/miles-data/site ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
-    $2 == "/var/lib/miles-data/media" { print "PARTLABEL=MILES_MEDIA /var/lib/miles-data/media ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
+    $2 == "/var/lib/miles-data/ai" { print "PARTLABEL=MILES_AI /var/lib/miles-data/ai ext4 defaults,noatime,nofail,x-systemd.device-timeout=5s,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
+    $2 == "/var/lib/miles-data/site" { print "PARTLABEL=MILES_SITE /var/lib/miles-data/site ext4 defaults,noatime,nofail,x-systemd.device-timeout=5s,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
+    $2 == "/var/lib/miles-data/media" { print "PARTLABEL=MILES_MEDIA /var/lib/miles-data/media ext4 defaults,noatime,nofail,x-systemd.device-timeout=5s,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
     $2 == "/mnt/miles-slot-b" { next }
     { print }
 ' /etc/fstab > "$FSTAB_TMP"
 grep -q ' /boot/efi ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_EFI /boot/efi vfat defaults 0 1' >> "$FSTAB_TMP"
 grep -q ' /var/lib/miles-data ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_DATA /var/lib/miles-data ext4 defaults,noatime 0 2' >> "$FSTAB_TMP"
-grep -q ' /var/lib/miles-data/ai ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_AI /var/lib/miles-data/ai ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
-grep -q ' /var/lib/miles-data/site ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_SITE /var/lib/miles-data/site ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
-grep -q ' /var/lib/miles-data/media ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_MEDIA /var/lib/miles-data/media ext4 defaults,noatime,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
+grep -q ' /var/lib/miles-data/ai ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_AI /var/lib/miles-data/ai ext4 defaults,noatime,nofail,x-systemd.device-timeout=5s,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
+grep -q ' /var/lib/miles-data/site ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_SITE /var/lib/miles-data/site ext4 defaults,noatime,nofail,x-systemd.device-timeout=5s,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
+grep -q ' /var/lib/miles-data/media ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_MEDIA /var/lib/miles-data/media ext4 defaults,noatime,nofail,x-systemd.device-timeout=5s,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2' >> "$FSTAB_TMP"
 install -o root -g root -m 0644 "$FSTAB_TMP" /etc/fstab
 rm -f "$FSTAB_TMP"
 
