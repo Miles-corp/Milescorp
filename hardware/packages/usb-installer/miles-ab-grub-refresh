@@ -1,5 +1,6 @@
 #!/bin/sh
-# Regenere le grub.cfg A/B MILES (UUID des slots, UUID ESP, noyaux explicites).
+# Regenere le grub.cfg A/B MILES (UUID des slots, UUID ESP, noyaux explicites
+# par slot : A et B peuvent avoir des versions de noyau differentes apres OTA).
 # Utilisable par miles-ab-setup ou a chaud apres mise a jour du modele.
 set -eu
 
@@ -19,10 +20,66 @@ EFI_DEV="$(findmnt -nro SOURCE /boot/efi 2>/dev/null || true)"
 ROOT_A_UUID="$(blkid -s UUID -o value "$ROOT_A_DEV")"
 ROOT_B_UUID="$(blkid -s UUID -o value "$ROOT_B_DEV")"
 EFI_UUID="$(blkid -s UUID -o value "$EFI_DEV")"
-KERNEL_NAME="$(basename "$(ls -1 /boot/vmlinuz-* 2>/dev/null | sort -V | tail -n1)")"
-INITRD_NAME="$(basename "$(ls -1 /boot/initrd.img-* 2>/dev/null | sort -V | tail -n1)")"
+
+current_slot() {
+    case "$(cat /proc/cmdline 2>/dev/null || true)" in
+        *rauc.slot=A*) echo A ;;
+        *rauc.slot=B*) echo B ;;
+        *MILES_ROOT_A*) echo A ;;
+        *MILES_ROOT_B*) echo B ;;
+        *) echo "" ;;
+    esac
+}
+
+boot_names_from_dir() {
+    dir="$1"
+    k="$(ls -1 "$dir"/vmlinuz-* 2>/dev/null | sort -V | tail -n1 || true)"
+    i="$(ls -1 "$dir"/initrd.img-* 2>/dev/null | sort -V | tail -n1 || true)"
+    [ -n "$k" ] && [ -n "$i" ] || return 1
+    echo "$(basename "$k")|$(basename "$i")"
+}
+
+# Retourne "vmlinuz|initrd" du slot : lecture directe de /boot pour le slot
+# courant, montage ro temporaire pour l'autre slot (sinon on ecrirait le nom
+# du noyau du slot courant dans l'entree de l'autre slot, introuvable apres
+# une OTA qui change de version de noyau).
+slot_boot_names() {
+    slot="$1"
+    dev="$2"
+    if [ "$slot" = "$(current_slot)" ]; then
+        boot_names_from_dir /boot
+        return $?
+    fi
+    existing="$(findmnt -nro TARGET --source "$dev" 2>/dev/null | head -n1 || true)"
+    if [ -n "$existing" ] && [ -d "$existing/boot" ]; then
+        boot_names_from_dir "$existing/boot"
+        return $?
+    fi
+    mp="$(mktemp -d)" || return 1
+    if mount -o ro "$dev" "$mp" 2>/dev/null; then
+        if boot_names_from_dir "$mp/boot"; then
+            umount "$mp" 2>/dev/null || true
+            rmdir "$mp" 2>/dev/null || true
+            return 0
+        fi
+        umount "$mp" 2>/dev/null || true
+    fi
+    rmdir "$mp" 2>/dev/null || true
+    return 1
+}
+
+NAMES_A="$(slot_boot_names A "$ROOT_A_DEV" || true)"
+NAMES_B="$(slot_boot_names B "$ROOT_B_DEV" || true)"
+FALLBACK="$(boot_names_from_dir /boot || true)"
+[ -n "$NAMES_A" ] || NAMES_A="$FALLBACK"
+[ -n "$NAMES_B" ] || NAMES_B="$FALLBACK"
+KERNEL_A="${NAMES_A%%|*}"
+INITRD_A="${NAMES_A#*|}"
+KERNEL_B="${NAMES_B%%|*}"
+INITRD_B="${NAMES_B#*|}"
 [ -n "$ROOT_A_UUID" ] && [ -n "$ROOT_B_UUID" ] && [ -n "$EFI_UUID" ] \
-    && [ -n "$KERNEL_NAME" ] && [ -n "$INITRD_NAME" ] || {
+    && [ -n "$KERNEL_A" ] && [ -n "$INITRD_A" ] \
+    && [ -n "$KERNEL_B" ] && [ -n "$INITRD_B" ] || {
     echo "UUID ou noyau introuvable pour grub.cfg" >&2
     exit 1
 }
@@ -32,12 +89,14 @@ TMP="$(mktemp "$GRUB_DIR/grub.cfg.XXXXXX")"
 sed -e "s|@@ROOT_A_UUID@@|$ROOT_A_UUID|g" \
     -e "s|@@ROOT_B_UUID@@|$ROOT_B_UUID|g" \
     -e "s|@@EFI_UUID@@|$EFI_UUID|g" \
-    -e "s|@@KERNEL@@|$KERNEL_NAME|g" \
-    -e "s|@@INITRD@@|$INITRD_NAME|g" \
+    -e "s|@@KERNEL_A@@|$KERNEL_A|g" \
+    -e "s|@@INITRD_A@@|$INITRD_A|g" \
+    -e "s|@@KERNEL_B@@|$KERNEL_B|g" \
+    -e "s|@@INITRD_B@@|$INITRD_B|g" \
     "$TEMPLATE" > "$TMP"
 if command -v grub-script-check >/dev/null 2>&1; then
     grub-script-check "$TMP" || { rm -f "$TMP"; exit 1; }
 fi
 chmod 0644 "$TMP"
 mv -f "$TMP" "$GRUB_DIR/grub.cfg"
-echo "grub.cfg A/B regenere dans $GRUB_DIR"
+echo "grub.cfg A/B regenere dans $GRUB_DIR (A=$KERNEL_A B=$KERNEL_B)"

@@ -196,8 +196,10 @@ class GrubTemplateTest(unittest.TestCase):
         template = (ROOT / "hardware" / "packages" / "usb-installer" / "miles-ab-grub.cfg").read_text(
             encoding="utf-8"
         )
-        for marker in ("@@EFI_UUID@@", "@@ROOT_A_UUID@@", "@@ROOT_B_UUID@@", "@@KERNEL@@", "@@INITRD@@"):
+        for marker in ("@@EFI_UUID@@", "@@ROOT_A_UUID@@", "@@ROOT_B_UUID@@", "@@KERNEL_A@@", "@@INITRD_A@@", "@@KERNEL_B@@", "@@INITRD_B@@"):
             self.assertIn(marker, template)
+        self.assertNotIn("@@KERNEL@@", template)
+        self.assertNotIn("@@INITRD@@", template)
         self.assertIn("load_env", template)
         self.assertIn("save_env", template)
         self.assertIn("set default=\"MILES slot B\"", template)
@@ -227,6 +229,14 @@ class GrubTemplateTest(unittest.TestCase):
         )
         self.assertIn("@@EFI_UUID@@", refresh)
         self.assertIn("grub-script-check", refresh)
+        # Noyaux detectes par slot (A et B peuvent differer apres OTA).
+        self.assertIn("slot_boot_names", refresh)
+        self.assertIn("@@KERNEL_A@@", refresh)
+        self.assertIn("@@KERNEL_B@@", refresh)
+        self.assertIn("mount -o ro", refresh)
+        self.assertNotIn("@@KERNEL@@", refresh)
+        self.assertIn("@@KERNEL_A@@", setup)
+        self.assertIn("@@KERNEL_B@@", setup)
 
 
 class DummyLock:

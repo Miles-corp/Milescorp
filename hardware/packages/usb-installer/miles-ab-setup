@@ -402,8 +402,10 @@ INITRD_NAME="$(basename "$(ls -1 /boot/initrd.img-* 2>/dev/null | sort -V | tail
 sed -e "s|@@ROOT_A_UUID@@|$ROOT_A_UUID|g" \
     -e "s|@@ROOT_B_UUID@@|$ROOT_B_UUID|g" \
     -e "s|@@EFI_UUID@@|$EFI_UUID|g" \
-    -e "s|@@KERNEL@@|$KERNEL_NAME|g" \
-    -e "s|@@INITRD@@|$INITRD_NAME|g" \
+    -e "s|@@KERNEL_A@@|$KERNEL_NAME|g" \
+    -e "s|@@INITRD_A@@|$INITRD_NAME|g" \
+    -e "s|@@KERNEL_B@@|$KERNEL_NAME|g" \
+    -e "s|@@INITRD_B@@|$INITRD_NAME|g" \
     /opt/Milescorp/hardware/packages/usb-installer/miles-ab-grub.cfg > "$GRUB_DIR/grub.cfg"
 chmod 0644 "$GRUB_DIR/grub.cfg"
 grub-script-check "$GRUB_DIR/grub.cfg"

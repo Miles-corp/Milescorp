@@ -29,33 +29,43 @@ DEFAULT_PLANS: list[dict[str, Any]] = [
         "price_cents": 0,
         "duration_days": 0,
         "daily_token_limit": 10_000,
-        "providers": ["groq"],
+        # L'IA locale (Ollama, sans cle) repond aux taches simples ; un
+        # fournisseur cloud configure reste possible en secours.
+        "providers": ["local", "groq"],
         "is_free": 1,
         "active": 1,
     },
     {
         "id": "essentiel_30j",
-        "name": "Essentiel — 30 jours",
+        "name": "Essentiel - 30 jours",
         "price_cents": 499,
         "duration_days": 30,
         "daily_token_limit": 100_000,
-        "providers": ["groq", "gemini"],
+        "providers": ["groq", "gemini", "local"],
         "is_free": 0,
         "active": 1,
     },
     {
         "id": "pro_30j",
-        "name": "Pro — 30 jours",
+        "name": "Pro - 30 jours",
         "price_cents": 999,
         "duration_days": 30,
         "daily_token_limit": 500_000,
-        "providers": ["groq", "gemini", "openai", "anthropic"],
+        "providers": ["groq", "gemini", "openai", "anthropic", "local"],
         "is_free": 0,
         "active": 1,
     },
 ]
 
-PLAN_PROVIDERS = ("groq", "gemini", "openai", "anthropic", "mistral", "openai_compat")
+PLAN_PROVIDERS = (
+    "local",
+    "groq",
+    "gemini",
+    "openai",
+    "anthropic",
+    "mistral",
+    "openai_compat",
+)
 
 #: Borne supérieure raisonnable des quotas et valeurs numériques de forfait.
 MAX_QUOTA = 10_000_000
@@ -91,9 +101,14 @@ def estimate_tokens(text: str) -> int:
 
 def ensure_default_plans() -> None:
     store = _store()
+    migrated = store.query_one(
+        "SELECT name FROM schema_migrations WHERE name = ?", ("plans_local_v1",)
+    )
     for plan in DEFAULT_PLANS:
-        exists = store.query_one("SELECT id FROM plans WHERE id = ?", (plan["id"],))
-        if exists is None:
+        row = store.query_one(
+            "SELECT providers FROM plans WHERE id = ?", (plan["id"],)
+        )
+        if row is None:
             store.execute(
                 "INSERT INTO plans (id, name, price_cents, duration_days, daily_token_limit, "
                 "providers, is_free, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -109,6 +124,34 @@ def ensure_default_plans() -> None:
                     _now(),
                 ),
             )
+            continue
+        if migrated is not None:
+            # Migration deja appliquee : respecter les choix de l'admin.
+            continue
+        # Migration unique des forfaits par defaut existants : l'IA locale
+        # (sans cle) doit etre disponible. Gratuit : locale prioritaire ;
+        # payants : locale en repli si aucune cle cloud n'est configuree.
+        try:
+            current = json.loads(row["providers"] or "[]")
+        except (TypeError, ValueError):
+            current = []
+        if not isinstance(current, list):
+            current = []
+        current = [str(item).strip().lower() for item in current if str(item).strip()]
+        if "local" not in current:
+            if plan["id"] == "gratuit":
+                current = ["local"] + current
+            else:
+                current = current + ["local"]
+            store.execute(
+                "UPDATE plans SET providers = ? WHERE id = ?",
+                (json.dumps(current), plan["id"]),
+            )
+    if migrated is None:
+        store.execute(
+            "INSERT OR IGNORE INTO schema_migrations (name, applied_at) VALUES (?, ?)",
+            ("plans_local_v1", _now()),
+        )
 
 
 def _parser_limites_fournisseurs(raw: Any) -> dict[str, int]:
@@ -293,6 +336,22 @@ def get_subscription(account_id: str) -> Optional[dict[str, Any]]:
         "expires_at": expires_at,
         "requested_at": row["requested_at"],
     }
+
+
+def ensure_free_subscription(account_id: str) -> Optional[dict[str, Any]]:
+    """Attribuer le forfait gratuit a un compte qui n'a encore aucun forfait.
+
+    Ne touche jamais a un forfait existant (pending, expire ou payant) : seul
+    l'absence totale de ligne ``subscriptions`` declenche l'attribution.
+    Retourne l'abonnement cree, ou None si rien n'a ete fait.
+    """
+    if _subscription_row(account_id) is not None:
+        return None
+    plan = get_plan("gratuit")
+    if plan is None or not plan["active"]:
+        return None
+    select_plan(account_id, "gratuit")
+    return get_subscription(account_id)
 
 
 def select_plan(account_id: str, plan_id: str) -> dict[str, Any]:

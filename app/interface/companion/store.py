@@ -155,6 +155,11 @@ CREATE TABLE IF NOT EXISTS usage_provider_daily (
     PRIMARY KEY (account_id, day, provider)
 );
 
+CREATE TABLE IF NOT EXISTS schema_migrations (
+    name TEXT PRIMARY KEY,
+    applied_at REAL NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_audit_at ON audit(at DESC);
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 CREATE INDEX IF NOT EXISTS idx_tokens_account ON confirmation_tokens(account_id);

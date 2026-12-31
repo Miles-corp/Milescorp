@@ -73,30 +73,96 @@ install -d -o miles -g miles -m 0750 "$ROOT_DATA/media" "$ROOT_DATA/media/video"
 if id ollama >/dev/null 2>&1; then
     chown -R ollama:ollama "$ROOT_DATA/ai/ollama"
 fi
-if command -v systemctl >/dev/null 2>&1 \
-   && [[ "$(systemctl show -p LoadState --value ollama.service 2>/dev/null || true)" == "loaded" ]]; then
+
+has_network() {
+    curl -fsS --max-time 10 -o /dev/null https://pypi.org/simple/ 2>/dev/null || \
+    curl -fsS --max-time 10 -o /dev/null https://github.com 2>/dev/null
+}
+
+# 0 ter. IA locale (Ollama + modele) : sans elle, le fournisseur local par
+# defaut repond "indisponible" et Companion n'a aucun fournisseur sans cle API.
+# Le binaire et le modele sont installes une fois ; le modele vit dans le
+# volume persistant MILES_AI (survit aux mises a jour A/B).
+if ! command -v ollama >/dev/null 2>&1; then
+    if has_network; then
+        log "Installation d'Ollama (IA locale)..."
+        if curl -fsSL https://ollama.com/install.sh | sh >>"$LOG" 2>&1; then
+            log "Ollama installe."
+        else
+            log "ATTENTION : installation d'Ollama en echec (nouvel essai au prochain timer)."
+            FAILED=1
+        fi
+    else
+        log "ATTENTION : reseau indisponible pour installer Ollama."
+        FAILED=1
+    fi
+else
+    log "Ollama deja present."
+fi
+if command -v ollama >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1; then
+    OLLAMA_BIN="$(command -v ollama)"
     OLLAMA_DEFAULT_MODELS=/usr/share/ollama/.ollama/models
     if [[ -d "$OLLAMA_DEFAULT_MODELS" ]] \
        && find "$OLLAMA_DEFAULT_MODELS" -mindepth 1 -print -quit 2>/dev/null | grep -q . \
        && ! find "$ROOT_DATA/ai/ollama/models" -mindepth 1 -print -quit 2>/dev/null | grep -q .; then
         log "Migration des modeles Ollama vers MILES_AI..."
         rsync -aHAX --numeric-ids "$OLLAMA_DEFAULT_MODELS/" "$ROOT_DATA/ai/ollama/models/" >>"$LOG" 2>&1 || true
-        id ollama >/dev/null 2>&1 && chown -R ollama:ollama "$ROOT_DATA/ai/ollama"
     fi
+    id ollama >/dev/null 2>&1 && chown -R ollama:ollama "$ROOT_DATA/ai/ollama"
     install -d -m 0755 /etc/systemd/system/ollama.service.d
     cat > /etc/systemd/system/ollama.service.d/10-miles-persistence.conf <<'OLLAMA_PERSIST'
 [Service]
 Environment="OLLAMA_MODELS=/var/lib/miles-data/ai/ollama/models"
+Environment="OLLAMA_HOST=127.0.0.1:11434"
+Environment="OLLAMA_MAX_LOADED_MODELS=1"
+Environment="OLLAMA_NUM_PARALLEL=1"
+Environment="OLLAMA_KEEP_ALIVE=2m"
 OLLAMA_PERSIST
     chmod 0644 /etc/systemd/system/ollama.service.d/10-miles-persistence.conf
     systemctl daemon-reload >>"$LOG" 2>&1 || true
+    systemctl enable ollama.service >>"$LOG" 2>&1 || true
     systemctl restart ollama.service >>"$LOG" 2>&1 || log "ATTENTION : redemarrage ollama.service en echec."
+    OLLAMA_READY=0
+    for _ in $(seq 1 30); do
+        if curl -fsS --max-time 2 http://127.0.0.1:11434/api/tags >/dev/null 2>&1; then
+            OLLAMA_READY=1
+            break
+        fi
+        sleep 1
+    done
+    if [[ "$OLLAMA_READY" -eq 1 ]]; then
+        LOCAL_MODEL="$(python3 -c 'import pathlib,sys
+p=pathlib.Path(sys.argv[1])
+try:
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.strip().startswith("MILES_LOCAL_MODEL="):
+            print(line.split("=",1)[1].strip().strip("\"\x27"))
+except OSError:
+    pass' "$DATA/.env" 2>/dev/null | tail -n1)"
+        LOCAL_MODEL="${LOCAL_MODEL:-qwen2.5:3b}"
+        if curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags 2>/dev/null \
+           | python3 -c 'import json,sys
+want=sys.argv[1]
+names=[str(m.get("name") or "") for m in (json.load(sys.stdin).get("models") or [])]
+sys.exit(0 if want in names or (want+":latest") in names else 1)' "$LOCAL_MODEL"; then
+            log "Modele local deja present : $LOCAL_MODEL."
+        elif has_network; then
+            log "Telechargement du modele local $LOCAL_MODEL (patience)..."
+            if runuser -u ollama -- "$OLLAMA_BIN" pull "$LOCAL_MODEL" >>"$LOG" 2>&1; then
+                log "Modele local pret : $LOCAL_MODEL."
+            else
+                log "ATTENTION : telechargement du modele local en echec (nouvel essai au prochain timer)."
+                FAILED=1
+            fi
+        else
+            log "ATTENTION : reseau indisponible pour telecharger le modele local."
+            FAILED=1
+        fi
+    else
+        log "ATTENTION : API Ollama locale injoignable apres demarrage."
+        FAILED=1
+    fi
 fi
-
-has_network() {
-    curl -fsS --max-time 10 -o /dev/null https://pypi.org/simple/ 2>/dev/null || \
-    curl -fsS --max-time 10 -o /dev/null https://github.com 2>/dev/null
-}
 
 # 1. Moteur camera (OpenCV + ffmpeg embarque) dans le venv persistant miles.
 if [[ ! -x "$CAMERA/venv/bin/python" ]]; then

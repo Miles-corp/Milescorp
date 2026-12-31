@@ -7,15 +7,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class BoxPrepareTest(unittest.TestCase):
     def test_version_1_3_0(self) -> None:
-        self.assertEqual((ROOT / "hardware/packages/usb-installer/miles-system-version").read_text(encoding="utf-8").strip(), "1.4.0")
-        self.assertIn('VERSION = "1.4.0"', (ROOT / "app/version.py").read_text(encoding="utf-8"))
+        self.assertEqual((ROOT / "hardware/packages/usb-installer/miles-system-version").read_text(encoding="utf-8").strip(), "1.4.1")
+        self.assertIn('VERSION = "1.4.1"', (ROOT / "app/version.py").read_text(encoding="utf-8"))
 
     def test_prepare_service_et_script(self) -> None:
         script = (ROOT / "hardware/packages/usb-installer/miles-prepare.sh").read_text(encoding="utf-8")
-        for marker in ("box_voice_offline_setup.sh", "opencv-python-headless", "imageio-ffmpeg", "tailscale set --operator=miles", "tailscale serve --bg 8787", "MILES_VERSION"):
+        for marker in ("box_voice_offline_setup.sh", "opencv-python-headless", "imageio-ffmpeg", "tailscale set --operator=miles", "tailscale serve --bg 8787", "MILES_VERSION", "https://ollama.com/install.sh", "ollama", "OLLAMA_MODELS=/var/lib/miles-data/ai/ollama/models", "OLLAMA_MAX_LOADED_MODELS=1"):
             self.assertIn(marker, script)
         service = (ROOT / "hardware/packages/usb-installer/miles-prepare.service").read_text(encoding="utf-8")
         self.assertIn("ExecStart=/usr/local/libexec/miles-prepare", service)
+        self.assertIn("TimeoutStartSec=3600", service)
         timer = (ROOT / "hardware/packages/usb-installer/miles-prepare.timer").read_text(encoding="utf-8")
         self.assertIn("Unit=miles-prepare.service", timer)
         provision = (ROOT / "hardware/packages/usb-installer/miles-provision.sh").read_text(encoding="utf-8")

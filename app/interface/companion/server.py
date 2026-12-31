@@ -1259,6 +1259,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             session = self._require_session()
             if session is None:
                 return
+            plans.ensure_free_subscription(session["account_id"])
             account = auth.get_account(session["account_id"]) or {}
             prefs = auth.get_preferences(session["account_id"])
             self._send_json(
@@ -1361,7 +1362,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             env_providers = [
                 str(item.get("id"))
                 for item in providers.catalog()
-                if item.get("configured") and item.get("id") != "local"
+                if item.get("configured")
             ]
             payload: dict[str, Any] = {
                 "plans": plans.list_plans(),
@@ -2170,7 +2171,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             env_providers = [
                 str(item.get("id"))
                 for item in providers.catalog()
-                if item.get("configured") and item.get("id") != "local"
+                if item.get("configured")
             ]
             available = plans.configured_providers(env_providers)
             chosen = plans.pick_provider(plan, available)
@@ -2179,8 +2180,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     503,
                     {
                         "error": (
-                            "Aucun fournisseur configuré pour le forfait %s. "
-                            "Un administrateur doit ajouter une clé API." % plan["name"]
+                            "Aucun fournisseur disponible pour le forfait %s. "
+                            "Activez l'IA locale (Ollama) ou ajoutez une clé API."
+                            % plan["name"]
                         ),
                         "code": "no_provider",
                     },
@@ -2541,15 +2543,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
         env_providers = [
             str(item.get("id"))
             for item in providers.catalog()
-            if item.get("configured") and item.get("id") != "local"
+            if item.get("configured")
         ]
         available = plans.configured_providers(env_providers)
         chosen = plans.pick_provider(plan, available)
         if not chosen:
             return {
                 "error": (
-                    "Aucun fournisseur configuré pour le forfait %s. "
-                    "Un administrateur doit ajouter une clé API." % plan["name"]
+                    "Aucun fournisseur disponible pour le forfait %s. "
+                    "Activez l'IA locale (Ollama) ou ajoutez une clé API."
+                    % plan["name"]
                 ),
                 "code": "no_provider",
             }
@@ -2851,6 +2854,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self._start_session(account)
 
     def _start_session(self, account: dict[str, Any]) -> None:
+        plans.ensure_free_subscription(account["id"])
         ip = self.client_address[0] if self.client_address else ""
         token, csrf, expires = auth.create_session(
             account["id"],
