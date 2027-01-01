@@ -198,6 +198,19 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 ## Mise à jour passage 43 (19:39)
 - Telegram : aucun message ; film `shot08` ~308/360 PNG (19:31) ; box hors ligne.
 
+## Mise à jour passage 44 (19:42 — fin de fenêtre)
+- Telegram : aucun message ; film `shot08` ~313/360 PNG (19:33) ; box hors ligne.
+
+## Synthèse de l'autonomie (17:07 → 19:42)
+- **Site** : `/systeme` en thème bleu MILES (0 média/canvas, axe 0, e2e `systeme.spec.ts`), thème nature conservé sur `/carte`, modèle 3D BoxFilm et musique auto restaurés, preview 4181 OK. Commits site : `bb19d84`, `4c08ab4`.
+- **Roomba** : découverte/modèle/MQTT local, mise en service automatisée (scan, AP setup, mot de passe local, Wi-Fi, retour maison), helper Wi-Fi `setup_ap_enter/leave`, API admin Companion + panneau `/reseau` testé Playwright, outils MILES lecture seule `roomba_list`/`roomba_state`. Tests Companion/Roomba/helper/tools/UI OK.
+- **IDENTITÉ / CONFIANCE** : prompt MILES v2, frontière cloud (message courant seulement en mode identité), spec + DEC-105/106 ; 61 tests de non-régression OK.
+- **ISO/OTA 1.4.1** : ISO finale `8d3d1b35…`, bundle final `a35a0f94…` (Companion `ddf392b5…` + Roomba + thème bleu), publiés (privé `bundles` + manifeste public `updates` vérifié). Correctif `.env` local/modèles/fstab/attente Companion inclus. `hello` réel restant à valider sur CPU natif/box ; ISO non uploadée dans `isos`.
+- **Télégram** : veilles auto supprimées ; flux entrant `telegram_inbox.py` + 2 tests hors-ligne ; réponse envoyée au commentaire « lemonade/NPU » ; automation d'autonomie expirée ce soir.
+- **Film** : 8 plans finaux vérifiés `ffprobe` (3840×2160, 120 i/s) ; `shot08` en cours (~313/360, reprise auto après timeout 3 h) ; `shot04` 134 images locales ; PC Adam non utilisé (fenêtre 01h30–07h30, arrêt max 06h30 dès le 5 janvier).
+- **Box** : toujours hors ligne ; procédure `docs/installation/VALIDATION_BOX_1.4.1.md` prête pour le retour en ligne.
+- **Limites** : ISO/bundle publiés antérieurs au durcissement frontière cloud (DEC-106) → prochain build/1.4.2 ; `MILES_API` attend un firmware ESP32 serveur absent ; aucun flash matériel testé ; Netlify non déployé (bloqué jusqu'au 12 janvier 09:00 + validation).
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
