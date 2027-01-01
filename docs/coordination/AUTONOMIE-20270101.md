@@ -1,0 +1,23 @@
+# Autonomie MILES — 2027-01-01 (2 h 30)
+
+Automation active : `aut_2d20148a4001V6d9wWWTNgBlFv` — « MILES autonomie 2h30 + réponses Telegram » (toutes les 3 min, expire ~19:42 Paris).
+Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demander aucune réponse ; décider par défaut et documenter.
+
+## Fait (dernier passage)
+- **Site** : rétabli le thème bleu/violet MILES sur `/systeme` (le thème nature reste uniquement `/carte` et `/soutenir`), **modèle 3D BoxFilm restauré** (plus de différé) et **musique automatique restaurée** ; page `/systeme` et panneau Roomba Companion conservés. Commit site `bb19d84`, public `dist` et `companion/dist` reconstruits et synchronisés (empreinte `ddf392b53ece349f`).
+- **Telegram** : veilles automatiques Reddit supprimées (`Veille Reddit MILES 09:00/12:30/18:30/21:30` supprimées). Nouveau flux entrant : l'utilisateur envoie un commentaire dans Telegram → `tools/telegram_inbox.py --fetch` → réponse proposée envoyée avec `--reply`. Un message en attente (« lemonade quoi. y'a un NPU ? ») a reçu une réponse proposée (sans NPU, CPU AMD, qwen2.5:3b local, cloud optionnel).
+- **Posts Reddit J2/J3** : automations de publication conservées actives (ne jamais publier de commentaire Reddit à la place de l'utilisateur).
+- **Roomba** : découverte, mise en service automatisée (AP de setup + Wi-Fi + retour maison + contrôle local), helper Wi-Fi étendu, API Companion admin et panneau admin Réseau livrés et testés (91 tests Companion/Roomba/helper OK ; test dist 3/3 OK). Validation réelle box + Roomba restant à faire (Roomba non détectée sur le réseau le 2027-01-01).
+
+## Tâches autonomes suivantes (par ordre)
+1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
+2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
+3. **Sous-agents film / ISO** : récupérer les comptes rendus ; vérifier les preuves (`ffprobe`, tests) ; mettre à jour `releases/` et `docs/coordination/`. Film PC1 : ne jamais lancer deux rendus lourds ; PC Adam : arrêt aujourd'hui, fenêtre 01h30–07h30 (max 06h30 à partir du mardi 5 janvier). ISO : ne pas committer les fichiers matériels modifiés par le sous-agent ISO sans leur accord/revue ; ISO ab18 déjà construite et vérifiée.
+4. **Box réelle** : watcher `C:\Users\StanC\AppData\Local\Temp\opencode\box_push_141.py` + `box_push_141.log` ; box hors ligne (Tailscale `100.91.145.90`), ne pas bloquer ; dès retour : pousser 1.4.1, vérifier `miles-prepare-1.4.1.done`, test « hello » local via Companion + Ollama qwen2.5:3b, Roomba.
+5. **Tests / hygiène** : `python -m unittest tests.test_companion_dist`, tests Companion/Roomba ; garder `C:` propre (artefacts QA uniquement) ; ne jamais exposer de secret ni déployer Netlify avant 2027-01-12 09:00 Paris + validation explicite.
+
+## Blocages connus
+- Box MILES hors ligne (power cycle physique nécessaire).
+- Roomba non détectée sur le Wi-Fi actuel (probablement en veille / hors réseau) ; validation réelle de la bascule AP à faire sur la box avec le robot allumé.
+- Netlify interdit jusqu'au 2027-01-12 09:00 + validation utilisateur.
+- PC Adam indisponible hors fenêtre 01h30–07h30 (max 06h30 dès le 5 janvier).
