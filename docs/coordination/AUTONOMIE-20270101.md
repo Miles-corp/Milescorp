@@ -107,6 +107,11 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Documentation : spécification `MILES_IDENTITY_AND_TRUST_V1.md` mise à jour (frontière cloud message courant implémentée, Roomba décrit) + DEC-106 ajoutée ; commit `fd12d48`.
 - Film : en cours ; box hors ligne ; aucune nouvelle alerte.
 
+## Mise à jour passage 17 (18:21)
+- Telegram : aucun message en attente.
+- Nouvelle procédure `docs/installation/VALIDATION_BOX_1.4.1.md` (artefacts/hashs finaux, précautions slot/marqueur 1.4.1, application bundle, vérifications version/services/Ollama/Companion/hello/A-B/Roomba, limites connues) prête pour le retour en ligne de la box.
+- Film : en cours ; box hors ligne.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
