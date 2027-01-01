@@ -34,8 +34,12 @@ Un seul registre de capacités, exposé à toutes les IA via MILES Core :
 - **Mêmes droits pour toutes les IA** : local et cloud passent par les mêmes outils et les mêmes tests de maîtrise ; les credentials ne sont jamais visibles du modèle.
 - **Tests** : d'abord sur PC (simulateur/MQTT ou Roomba réseau local) avant envoi sur la box ; scénarios de lecture, action, refus de rôle, absence de fuite.
 
-## 4. Questions restantes
-- Roomba : modèle(s) exact(s), protocole/localisation (MQTT local ou cloud iRobot), et modalité de saisie des identifiants (uniquement via l'admin local de la box, jamais dans le chat).
-- Pont PC de test : OS du PC cible (Windows ?), méthode de connexion (SSH/Tailscale/agent local).
-- Identité : traits de personnalité MILES à figer dans le prompt v2 (au-delà du ton actuel calme/précis/bienveillant) ?
-- Ordre des adaptateurs maison après MQTT/ESPHome : Matter, BLE, Home Assistant, Roomba ?
+## 4. Réponses utilisateur du 2027-01-01
+- **Roomba** : la box doit trouver seule le modèle (découverte réseau) et l'utiliser via le réseau local. Implémenté en première tranche dans `app/devices/roomba.py` (découverte UDP `irobotmcs`, SKU → modèle, contrôle MQTT/TLS v1/v2/v3). Scan réel PC : 0 robot détecté pour l'instant (veille/hors réseau probable).
+- **Pont PC de test** : tests de la mise à jour MILES sur le PC principal Windows. Parcours 1.4.1 validé le 2027-01-01 (voir `releases/TEST-LOCAL-1.4.1-PC-20270101.md`).
+- **Identité** : garder le ton actuel (calme, précis, bienveillant) et implémenter la suite de conformité multi-fournisseurs, puis la passerelle anti-fuite cloud.
+
+## 5. Questions restantes
+- Roomba : pour le contrôle local, obtenir le mot de passe local (bouton HOME+SPOT en mode configuration, à saisir uniquement sur la box, jamais dans le chat), et confirmer que la Roomba est éveillée/connectée au Wi-Fi 2,4 GHz lors du scan.
+- Pont PC de test : méthode de connexion au PC (agent local/MQTT ou SSH/Tailscale) pour les tests de protocoles maison avant la box.
+- Ordre des adaptateurs maison après Roomba : MQTT/ESPHome, Matter, BLE, Home Assistant ?

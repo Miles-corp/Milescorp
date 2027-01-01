@@ -30,7 +30,16 @@ class _FakeOllamaHandler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         if self.path == "/api/tags":
-            self._json(200, {"models": [{"name": "qwen2.5:3b"}]})
+            self._json(
+                200,
+                {
+                    "models": [
+                        {"name": "nomic-embed-text:latest"},
+                        {"name": "qwen2.5:7b"},
+                        {"name": "qwen2.5:3b"},
+                    ]
+                },
+            )
         else:
             self._json(404, {"error": "not found"})
 
@@ -43,6 +52,9 @@ class _FakeOllamaHandler(BaseHTTPRequestHandler):
             payload = json.loads(self.rfile.read(length).decode("utf-8"))
         except Exception:
             self._json(400, {"error": "bad json"})
+            return
+        if payload.get("model") not in ("qwen2.5:3b", "qwen2.5:7b"):
+            self._json(404, {"error": f"model '{payload.get('model')}' not found"})
             return
         self.server.requests.append(payload)  # type: ignore[attr-defined]
         self._json(
@@ -83,6 +95,30 @@ class LocalProviderHttpTest(unittest.TestCase):
         self.assertEqual(len(requests), 1)
         self.assertEqual(requests[0]["model"], "qwen2.5:3b")
         self.assertEqual(requests[0]["messages"][-1]["content"], "hello")
+
+    def test_decouverte_automatique_du_modele_local(self) -> None:
+        provider = LocalProvider(
+            base_url="http://127.0.0.1:%d" % self.port,
+            model="miles-local",
+            timeout=5,
+        )
+        reply = provider.chat([{"role": "user", "content": "hello"}])
+        self.assertIn("MILES", reply)
+        self.assertEqual(provider.model, "qwen2.5:3b")
+        requests = self.server.requests  # type: ignore[attr-defined]
+        self.assertEqual(requests[-1]["model"], "qwen2.5:3b")
+
+    def test_modele_absent_redecouvert_et_retente(self) -> None:
+        provider = LocalProvider(
+            base_url="http://127.0.0.1:%d" % self.port,
+            model="ancien-modele:1b",
+            timeout=5,
+        )
+        reply = provider.chat([{"role": "user", "content": "hello"}])
+        self.assertIn("MILES", reply)
+        self.assertEqual(provider.model, "qwen2.5:3b")
+        requests = self.server.requests  # type: ignore[attr-defined]
+        self.assertEqual(requests[-1]["model"], "qwen2.5:3b")
 
     def test_miles_repond_via_local_avec_identite(self) -> None:
         provider = LocalProvider(
