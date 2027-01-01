@@ -1288,3 +1288,13 @@ eleases/miles-debian13-autoinstall-20270101-ab18.iso (901 054 464 o, SHA-256 212
 - **Identite/confiance** : prompt systeme MILES v2 (acces indirect uniquement via outils autorises, pas de demande/divulgation de secrets) ; specification docs/specs/MILES_IDENTITY_AND_TRUST_V1.md (contrat d'identite, frontiere cloud, registre appareils) ; suite d'outils Roomba/ESP32 derriere le meme registre.
 - **Telegram** : veilles automatiques des commentaires Reddit supprimees ; l'utilisateur envoie un commentaire au bot, tools/telegram_inbox.py le met en file, l'agent repond avec une proposition (jamais de publication Reddit automatique) ; guide qualite GUIDE-REPONSES-QUALITE.md. Posts J2/J3 conserves.
 - **Tests/preuves** : 91 tests Companion/Roomba/helper initiaux puis 68 tests outils Roomba/hardware + 73 orchestrateur + 3 dist Companion OK ; QEMU ab18 FAILED_COUNT=0, miles-prepare-1.4.1.done, Ollama qwen2.5:3b seul, hello non termine en TCG 2 Go (a valider sur CPU natif/box) ; UI Roomba testee en Playwright (API simulee).
+
+## DEC-106 - Frontiere de confiance cloud (premiere barriere) : message courant seulement en mode identite MILES
+
+- **Date** : 2027-01-01
+- **Decide par** : Agent A, autonomie 2h30 (demande utilisateur : les IA cloud ne doivent pas collecter ni recevoir les donnees de l'agent/box).
+- **Decision** : dans `WebApp.send_message(identity=True)` (chemin Companion), si le fournisseur n'est pas `LocalProvider`, le contexte transmis est construit uniquement avec `MILES_SYSTEM_PROMPT` + le message utilisateur courant ; l'historique de conversation et les reponses precedentes restent stockes localement et ne sont jamais envoyes au fournisseur distant. Le fournisseur local Ollama conserve l'historique local complet. Les mentions de fournisseurs/modeles restent masquees par `enforce_identity`.
+- **Tests** : `tests/test_cloud_context_boundary.py` (2 tests : cloud ne recoit pas le message precedent ; local conserve l'historique) + non-regression 61 tests (`plans_keyvault`, `local_provider_http`, `companion_local_provider`, `companion_server`, `miles_routing_production`).
+- **Limites / suite** : pas encore d'extraits explicites consentis, ni d'intentions d'outils structurees, ni d'audit par appel, ni de suite de conformite multi-fournisseurs ; les ISO/bundle 1.4.1 publies sont anterieurs a ce durcissement (a embarquer dans le prochain build/1.4.2).
+- **Git** : commit `a986313` sur `main` (Milescorp).
+

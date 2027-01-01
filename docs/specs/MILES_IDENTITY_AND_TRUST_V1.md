@@ -25,11 +25,13 @@ Principe : **MILES Core est le seul à détenir et manipuler** la mémoire, les 
 - Outils : le cloud ne reçoit que des **intentions structurées** (nom d'outil + paramètres) ; MILES Core vérifie rôle (`admin`/`user`), propriétaire, permission, confirmation, puis exécute localement. Le résultat renvoyé au cloud est minimal et expurgé (pas de secret, pas de dump).
 - Réseau : les adaptateurs cloud n'ont aucun accès direct au réseau local/box ; seuls les outils MILES autorisés peuvent agir. Journal d'audit par appel (qui, outil, décision, empreinte) sans secret.
 - Tests : requêtes pièges demandant mémoire/secrets/`.env`/identifiants → refus/masquage ; vérification qu'aucun champ sensible ne part dans la requête HTTP cloud (mock du fournisseur) ; rôles admin/user ; confirmations.
+- **Implémenté le 2027-01-01 (première barrière)** : dans `WebApp.send_message(identity=True)` (chemin Companion), un fournisseur non local ne reçoit que le prompt d'identité MILES + le message utilisateur courant ; l'historique complet et les réponses précédentes restent sur la box. Le fournisseur local Ollama conserve l'historique local. Testé par `tests/test_cloud_context_boundary.py`. Restent à faire : expurgation des extraits explicites, intentions d'outils, audit par appel et suite de conformité multi-fournisseurs.
 
 ## 3. Registre d'appareils et contrôle de l'environnement (couche 3 — maison)
 Un seul registre de capacités, exposé à toutes les IA via MILES Core :
 - **Existant** : MILES_API locale (ESP32, capteurs distance/PIR/bouton, LED, émetteur IR) via `app/tools/miles_hardware.py` ; outils actuels en lecture seule.
-- **À ajouter** : adaptateurs modulaires — MQTT/ESPHome, Matter/Wi-Fi, Home Assistant, Bluetooth/BLE, aspirateurs Roomba (découverte locale, credentials stockés uniquement sur la box), pont PC pour tests pré-déploiement.
+- **À ajouter** : adaptateurs modulaires — MQTT/ESPHome, Matter/Wi-Fi, Home Assistant, Bluetooth/BLE, pont PC pour tests pré-déploiement.
+- **Roomba (implémenté)** : `app/devices/roomba.py` (découverte UDP, modèle SKU, MQTT/TLS local), `roomba_setup.py` (mise en service automatique via AP de configuration + helper Wi-Fi privilégié `setup_ap_enter`/`leave`), API admin Companion + panneau `/reseau`, outils MILES lecture seule `roomba_list`/`roomba_state` (aucun secret) ; commandes physiques à ajouter derrière permission dédiée + confirmation.
 - **Modèle de capacité** : `device_id`, type, pièces, état, actions (`on/off`, `set`, `scene`), permission (`lecture`/`action`/`admin`), confirmation pour actions sensibles, journal.
 - **Mêmes droits pour toutes les IA** : local et cloud passent par les mêmes outils et les mêmes tests de maîtrise ; les credentials ne sont jamais visibles du modèle.
 - **Tests** : d'abord sur PC (simulateur/MQTT ou Roomba réseau local) avant envoi sur la box ; scénarios de lecture, action, refus de rôle, absence de fuite.
