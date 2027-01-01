@@ -700,8 +700,15 @@ class WebApp:
         self.conversation.add_user_message(text)
         context = self.conversation.get_context()
         if identity:
+            from app.ai_providers.local import LocalProvider
             from app.core.identity import build_identity_messages
 
+            if not isinstance(provider, LocalProvider):
+                # Frontiere de confiance : un fournisseur distant ne recoit
+                # jamais l'historique de conversation brut. Seul le message
+                # courant (avec l'identite MILES) lui est transmis ; la
+                # conversation reste stockee localement.
+                context = [{"role": "user", "content": text}]
             context = build_identity_messages(context)
 
         try:
