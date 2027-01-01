@@ -17,6 +17,13 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Film** : `shot07.mp4` encodé/vérifié (9,3 Mo, PNG nettoyés) ; `shot08` en cours (~90/360 PNG à 17:22) ; `shot04` 134 images locales.
 - **Box** : toujours hors ligne (`100.91.145.90:8787` muet), watcher en attente.
 
+## Mise à jour passage 3 (17:27)
+- Telegram : aucun message en attente (`new: []`).
+- Site : `/carte` vérifié en navigateur — thème nature intact (`mp--card-immersive`, `circuit-vine.svg`, gradients forêt) ; `/soutenir` OK ; `/systeme` bleu MILES, axe 0 desktop/mobile.
+- ISO : le sous-agent ISO a reconstruit `releases/miles-debian13-autoinstall-20270101-ab18.iso` et `SHA256-ISO-SUMS` à 17:25 (taille ~859,3 Mo) — attendre son compte rendu final pour vérifier le nouveau SHA-256 et la cause du rebuild avant toute publication.
+- Film : `shot08` ~95/360 PNG (17:26), rendu PC1 en cours ; PC Adam non utilisé (hors fenêtre).
+- Box : toujours hors ligne (`100.91.145.90:8787` muet).
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
