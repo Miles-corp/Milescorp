@@ -1278,3 +1278,19 @@ eleases/miles-debian13-autoinstall-20270101-ab18.iso (901 054 464 o, SHA-256 212
 - **Site** : verification 	sc OK, tests front 95/95, API 40/40, build copie publique VITE_PUBLIC_COPY=1 OK (186 fichiers, source_hash 7314cfad05765b8).
 - **Limites** : installation QEMU complete de l'ISO ab18 non relancee (validation ab17 de reference) ; Ollama + modele (~3,4 Go) telecharges au premier boot.
 - **Git** : documentation/rapport a suivre sur main (Milescorp).
+
+## DEC-105 - Correctif 1.4.1 ab18 (.env local, nettoyage modeles, configuration materielle), Roomba automatisee et outils lecture seule
+
+- **Date** : 2027-01-01
+- **Decide par** : Agent A / sous-agents (ISO, Roomba) + verification agent principal.
+- **Correctif 1.4.1** : miles-provision.sh ecrit un .env local complet (MILES_PROVIDER, MILES_LOCAL_MODEL=qwen2.5:3b, MILES_LOCAL_BASE_URL, MILES_LOCAL_TIMEOUT) ; miles-prepare.sh migre un .env existant sans ecraser un choix personnalise, redemarre miles.service si modifie, supprime les modeles Ollama autres que le modele configure, attend Companion jusqu'a 30 s ; miles-ab-setup ajoute 
+ofail au swap ; miles-backend-box.service lit ackend.env (cle generee non journalisee). ISO ab18 corrigee SHA-256 1b6a427f...f517b90, bundle c5d87204...ed45f70 signe RAUC verifie ; bundle prive et manifeste public b-latest.json/.sig remplaces et verifies. Limite : companion/dist/backend embarques dans l'ISO/bundle a reverifier avec le Companion courant (panneau Roomba, theme bleu) avant flash.
+- **Roomba** : decouverte UDP irobotmcs, modele via SKU, controle MQTT/TLS local (pp/devices/roomba.py) ; mise en service automatisee (
+oomba_setup.py) : scan LAN renforce, bascule AP de setup Roomba-<BLID>/iRobot-<BLID> via helper Wi-Fi privilegie (setup_ap_enter/setup_ap_leave, profil ouvert temporaire 0600, nettoyage, retour miles-wifi sans toucher utoconnect), echange mot de passe local TLS 8883, provisioning Wi-Fi MQTT/TLS, retour maison et verification ; action physique unique HOME+SPOT/DOCK+SPOT ; modeles Matter v4 non pris en charge. API Companion admin (
+oomba_api.py + routes, job unique en memoire, PSK ephemere, audit expurge) et panneau admin dans /reseau (RoombaCard.tsx). Outils MILES lecture seule 
+oomba_list/
+oomba_state (LOW, lecture_systeme, aucun secret) ; commandes physiques non exposees tant que permission dediee/confirmation non arbitrees.
+- **Identite/confiance** : prompt systeme MILES v2 (acces indirect uniquement via outils autorises, pas de demande/divulgation de secrets) ; specification docs/specs/MILES_IDENTITY_AND_TRUST_V1.md (contrat d'identite, frontiere cloud, registre appareils) ; suite d'outils Roomba/ESP32 derriere le meme registre.
+- **Telegram** : veilles automatiques des commentaires Reddit supprimees ; l'utilisateur envoie un commentaire au bot, 	ools/telegram_inbox.py le met en file, l'agent repond avec une proposition (jamais de publication Reddit automatique) ; guide qualite GUIDE-REPONSES-QUALITE.md. Posts J2/J3 conserves.
+- **Tests/preuves** : 91 tests Companion/Roomba/helper initiaux puis 68 tests outils Roomba/hardware + 73 orchestrateur + 3 dist Companion OK ; QEMU ab18 FAILED_COUNT=0, miles-prepare-1.4.1.done, Ollama qwen2.5:3b seul, hello non termine en TCG 2 Go (a valider sur CPU natif/box) ; UI Roomba testee en Playwright (API simulee).
+
