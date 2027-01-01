@@ -122,6 +122,11 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Film — preuve ffprobe** : les 8 plans finaux présents (`shot01,02,03,05,06,07,09,10`) sont tous **3840×2160, 120 i/s**, avec le bon nombre d'images (300/360/540) et durées cohérentes ; tailles 6,3–10 Mo. Restent `shot08` (~181/360 PNG à 18:19, rendu PC1 en cours) et `shot04` (134 images locales, PC Adam hors fenêtre).
 - Box : hors ligne.
 
+## Mise à jour passage 20 (18:30)
+- Telegram : aucun message en attente ; preview site `http://127.0.0.1:4181/systeme` répond 200.
+- Film : `shot08` ~186/360 PNG (18:21) ; box hors ligne (`100.91.145.90:8787` fermé).
+- Aucune nouvelle action requise ; tâches non bloquantes restantes : attente fin `shot08`/`shot04`/film, retour box.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
