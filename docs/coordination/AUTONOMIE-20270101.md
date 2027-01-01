@@ -42,6 +42,13 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Film** : `shot08` ~110/360 PNG à 17:38 ; PC1 continue (PC Adam non utilisé hors fenêtre).
 - Aucune action Netlify.
 
+## Mise à jour passage 6 (17:44)
+- Telegram : aucun message en attente.
+- **Sous-agent ISO relancé** : vérifier si l'ISO/bundle 1.4.1 embarquent le Companion courant (`companion/dist` `ddf392b5…`, routes/panneau Roomba, thème bleu `/systeme`) ; si absent, reconstruire ISO/bundle avec le dépôt courant (sans publier), mettre à jour rapports/hash, nettoyer les intermédiaires et rendre compte. Ne pas publier tant que le nouveau hash n'est pas vérifié.
+- **DEC-105 ajoutée** (DECISIONS.md) : correctif 1.4.1/OTA, Roomba automatisée + outils lecture seule, identité/confiance, Telegram entrant. Commit `a488e6c`.
+- **Publication OTA** : bundle privé + manifeste public corrigés confirmés (sha256 `c5d87204…`) ; reste à remplacer si le sous-agent reconstruit avec le Companion courant.
+- Film : `shot08` ~110/360 (17:38) ; PC Adam non utilisé.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
