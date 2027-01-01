@@ -233,3 +233,8 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Roomba non détectée sur le Wi-Fi actuel (probablement en veille / hors réseau) ; validation réelle de la bascule AP à faire sur la box avec le robot allumé.
 - Netlify interdit jusqu'au 2027-01-12 09:00 + validation utilisateur.
 - PC Adam indisponible hors fenêtre 01h30–07h30 (max 06h30 dès le 5 janvier).
+
+## ARRÊT PC (demande utilisateur 2027-01-01 20:02)
+- Travail arrêté sur ce PC ; processus film (resume/puller/Blender), preview 4181, MCP brevo et WSL/Docker arrêtés ; automations Telegram + Reddit J2/J3 mises en pause.
+- Film : shot08.mp4 encodé/vérifié (360 images, 9 975 306 o) ; shot04 interrompu (139-599). Ne pas relancer sans demande utilisateur.
+- Arrêt propre de Windows programmé.
