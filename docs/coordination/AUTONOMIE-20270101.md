@@ -64,6 +64,12 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 ## Mise à jour passage 9 (17:55)
 - Telegram : aucun message ; sous-agent ISO toujours en cours (WSL actif, pas de nouveau rapport) ; film `shot08` en cours ; box hors ligne. Aucune nouvelle action nécessaire côté site/Companion (déjà vérifiés).
 
+## Mise à jour passage 10 (17:57)
+- Telegram : aucun message en attente.
+- Sous-agent ISO : ISO ab18 reconstruite à 17:47 (nouveau SHA-256 `8d3d1b35c0536e76083dc99395fd89efdb546545dc8c55884402508b5792117a`) ; bundle `miles-ab-1.4.1.raucb` en cours de reconstruction (fichier partiel ~230 Mo à 17:52) ; vérifications `verify_rootfs.py` en cours. Attendre son compte rendu avant toute publication ou test.
+- Film : `shot08` ~133/360 PNG (17:52), PC1 continue.
+- Box : hors ligne.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
