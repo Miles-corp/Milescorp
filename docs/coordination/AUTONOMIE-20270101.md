@@ -70,6 +70,12 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Film : `shot08` ~133/360 PNG (17:52), PC1 continue.
 - Box : hors ligne.
 
+## Mise à jour passage 11 (18:00)
+- Telegram : aucun message en attente.
+- Sous-agent ISO : bundle reconstruit à 17:53 (~1053 Mo), manifeste/signature/.sha256 régénérés à 17:53, `verify_final_artifacts.py` en cours ; attendre son compte rendu pour vérifier les nouveaux SHA-256 et mettre à jour la publication privée/publique (actuellement le canal publié pointe encore la version `c5d87204…`).
+- Film : `shot08` ~138/360 PNG (17:55).
+- Box : hors ligne.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
