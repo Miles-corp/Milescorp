@@ -148,6 +148,9 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 ## Mise à jour passage 27 (18:51)
 - Telegram : aucun message ; film `shot08` ~224/360 PNG (18:42) ; box hors ligne.
 
+## Mise à jour passage 28 (18:54)
+- Telegram : aucun message ; film `shot08` ~230/360 PNG (18:45) ; box hors ligne.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
