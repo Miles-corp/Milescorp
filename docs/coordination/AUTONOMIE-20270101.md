@@ -49,6 +49,13 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Publication OTA** : bundle privé + manifeste public corrigés confirmés (sha256 `c5d87204…`) ; reste à remplacer si le sous-agent reconstruit avec le Companion courant.
 - Film : `shot08` ~110/360 (17:38) ; PC Adam non utilisé.
 
+## Mise à jour passage 7 (17:46)
+- Telegram : aucun message en attente.
+- Sous-agent ISO en cours (WSL actif) pour vérifier/reconstruire ISO+bundle avec le Companion courant (Roomba + thème bleu) ; ne pas lancer d'autre build lourd en parallèle. C: ~10,5 Go libres.
+- Film : `shot08` ~118/360 PNG (17:43) ; PC Adam non utilisé (hors fenêtre).
+- Box : Tailscale `miles-box` vu hors ligne depuis ~20 h ; port 8787 fermé. Manifeste OTA corrigé publié : la box devrait pouvoir prendre 1.4.1 au prochain tick `miles-ab-auto.timer` quand elle sera rallumée (ou application manuelle du bundle corrigé).
+- DEC-105 et journal poussés (`a488e6c`, `ea429d3`).
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
