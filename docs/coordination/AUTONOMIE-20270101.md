@@ -24,6 +24,16 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Film : `shot08` ~95/360 PNG (17:26), rendu PC1 en cours ; PC Adam non utilisé (hors fenêtre).
 - Box : toujours hors ligne (`100.91.145.90:8787` muet).
 
+## Mise à jour passage 4 (17:36)
+- **ISO/bundle 1.4.1 ab18 corrigés et publiés** :
+  - compte rendu sous-agent ISO reçu : défaut `.env` incomplet corrigé, `miles-provision.sh`/`miles-prepare.sh` migrent `.env` et nettoient les anciens modèles, attente Companion 30 s, `backend.env` + doc matériel ; commit `08fd2c7` poussé sur `origin/main`.
+  - SHA-256 ISO vérifié sur disque : `1b6a427f73da1bdad0914ea5464c440906f90be66e2c695e0b64a8acaf517b90` (901 054 464 o) ; SHA-256 bundle vérifié : `c5d87204d9269bebb779deeb71e0083a47432dfb831e59ed52fb4938ced45f70` (1 102 706 087 o).
+  - **Bundle corrigé renvoyé** dans la release privée `Miles-corp/miles-iso-private` tag `bundles` (asset `miles-ab-1.4.1.raucb`, état `uploaded`, digest GitHub = `sha256:c5d87204…`).
+  - **Manifeste public mis à jour** sur `Miles-corp/Milescorp` tag `updates` (`ab-latest.json` + `.sig`) ; vérifié par téléchargement public : `version=1.4.1`, `sha256=c5d87204…`, `size=1102706087`. L'ancien manifeste pointait le bundle défectueux `d338946c…` : c'est réparé.
+  - ISO corrigée gardée localement dans `releases/` (pas d'upload `isos` effectué) ; validation « hello » réel restant à faire sur la box physique (hors ligne) ou CPU natif.
+- Telegram : aucun message en attente.
+- Film : `shot08` ~106/360 PNG à 17:34 ; PC1 continue, PC Adam non utilisé.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
