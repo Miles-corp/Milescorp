@@ -9,6 +9,14 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Posts Reddit J2/J3** : automations de publication conservées actives (ne jamais publier de commentaire Reddit à la place de l'utilisateur).
 - **Roomba** : découverte, mise en service automatisée (AP de setup + Wi-Fi + retour maison + contrôle local), helper Wi-Fi étendu, API Companion admin et panneau admin Réseau livrés et testés (91 tests Companion/Roomba/helper OK ; test dist 3/3 OK). Validation réelle box + Roomba restant à faire (Roomba non détectée sur le réseau le 2027-01-01).
 
+## Mise à jour passage 2 (17:25)
+- **Roomba outils MILES** : ajout de `app/tools/roomba_tools.py` (outils lecture seule `roomba_list` et `roomba_state`, permission `lecture_systeme`, LOW, aucun secret) + `roomba.list_credential_metadata()` factorisé ; `tests/test_roomba_tools.py` + `test_miles_hardware_tools` + `test_companion_roomba` + `test_roomba*` = **68 tests OK**, `test_mission_orchestrator` = **73 tests OK**. Commit Milescorp `ce9c509` poussé.
+- **QA panneau Roomba Companion** (build `companion/dist`, API mockée Playwright) : recherche → Roomba 675 affichée, plan → action HOME+SPOT affichée, formulaire → job (confirmation + PSK) → progression → « Roomba prête », PSK vidé, 0 erreur console.
+- **QA site restauré** : `/systeme` thème bleu MILES (`--sys-mint #5aa7ff`), 0 son, 0 média, 0 canvas, axe 0 desktop/mobile, capture vue ; `/carte` conserve le thème nature (forêt + `circuit-vine.svg` + `card-immersive`) ; accueil : BoxFilm qualité 3 prêt (canvas 1 dans `.mp-boxfilm`), musique auto `aria-pressed=true`. `tests.test_companion_dist` = 3/3 OK.
+- **ISO ab18 (QEMU)** : `releases/QEMU-1.4.1-AB18-CHECK.txt` — version 1.4.1, 0 unité en échec, `miles-prepare-1.4.1.done`, provider local `qwen2.5:3b`, ancien `qwen3:1.7b` supprimé, Ollama actif, fstab `nofail`, Companion HTTP 200. Attente compte rendu final sous-agent ISO/film.
+- **Film** : `shot07.mp4` encodé/vérifié (9,3 Mo, PNG nettoyés) ; `shot08` en cours (~90/360 PNG à 17:22) ; `shot04` 134 images locales.
+- **Box** : toujours hors ligne (`100.91.145.90:8787` muet), watcher en attente.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
