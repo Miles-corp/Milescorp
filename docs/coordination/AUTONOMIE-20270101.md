@@ -112,6 +112,11 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Nouvelle procédure `docs/installation/VALIDATION_BOX_1.4.1.md` (artefacts/hashs finaux, précautions slot/marqueur 1.4.1, application bundle, vérifications version/services/Ollama/Companion/hello/A-B/Roomba, limites connues) prête pour le retour en ligne de la box.
 - Film : en cours ; box hors ligne.
 
+## Mise à jour passage 18 (18:24)
+- Telegram : aucun message en attente.
+- **Test e2e ajouté** côté site : `e2e/systeme.spec.ts` (titre, thème bleu `#5aa7ff`, 0 média hors polices, 0 canvas, pas de bouton Son, 0 débordement, révélation complète, axe 0) → **1 passed** (4,2 s, desktop-chrome) ; commit site à pousser.
+- Film : en cours ; box hors ligne.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
