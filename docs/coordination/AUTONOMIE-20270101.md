@@ -211,6 +211,9 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Box** : toujours hors ligne ; procédure `docs/installation/VALIDATION_BOX_1.4.1.md` prête pour le retour en ligne.
 - **Limites** : ISO/bundle publiés antérieurs au durcissement frontière cloud (DEC-106) → prochain build/1.4.2 ; `MILES_API` attend un firmware ESP32 serveur absent ; aucun flash matériel testé ; Netlify non déployé (bloqué jusqu'au 12 janvier 09:00 + validation).
 
+## Après l'autonomie
+- Automation permanente ajoutée : `aut_2d2885210001QG9wKUoVwJAp7E` — « MILES Telegram entrant (réponses proposées) », toutes les 3 min, sans expiration : vérifie la file Telegram et répond aux commentaires envoyés par l'utilisateur (proposition uniquement, jamais de publication Reddit). Les veilles automatiques de commentaires restent supprimées.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
