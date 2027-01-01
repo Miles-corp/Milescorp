@@ -34,6 +34,14 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Telegram : aucun message en attente.
 - Film : `shot08` ~106/360 PNG à 17:34 ; PC1 continue, PC Adam non utilisé.
 
+## Mise à jour passage 5 (17:40)
+- Telegram : aucun message en attente.
+- **Publication OTA confirmée** : téléchargement public de `ab-latest.json` = `version 1.4.1`, `sha256 c5d87204…`, `size 1102706087` ; asset privé `miles-ab-1.4.1.raucb` `uploaded` avec digest identique.
+- **Point à vérifier avant flash box** : le rapport ISO ab18 mentionne un `dist/build-info.json` embarqué `source_hash = e7314cf…` alors que le `companion/dist` courant (Roomba UI/API + thème bleu) a `source_hash = ddf392b5…`. Vérifier sur la box ou dans l'ISO que le Companion embarqué contient bien le panneau Roomba et l'API `roomba/*` ; sinon reconstruire ISO/bundle avec le dépôt courant avant flash (le bundle publié corrige déjà le défaut IA locale `.env`).
+- **Watcher box** : le script temporaire `%TEMP%\opencode\box_push_141.py` n'existe plus (nettoyage `%TEMP%`) ; la box reste hors ligne (`100.91.145.90:8787` muet). Au retour : appliquer le bundle 1.4.1 corrigé, vérifier `.env`/Ollama/`hello` local et le panneau Roomba.
+- **Film** : `shot08` ~110/360 PNG à 17:38 ; PC1 continue (PC Adam non utilisé hors fenêtre).
+- Aucune action Netlify.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
