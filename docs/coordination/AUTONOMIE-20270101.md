@@ -214,6 +214,9 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 ## Après l'autonomie
 - Automation permanente ajoutée : `aut_2d2885210001QG9wKUoVwJAp7E` — « MILES Telegram entrant (réponses proposées) », toutes les 3 min, sans expiration : vérifie la file Telegram et répond aux commentaires envoyés par l'utilisateur (proposition uniquement, jamais de publication Reddit). Les veilles automatiques de commentaires restent supprimées.
 
+## Mise à jour passage 45 (19:45)
+- Telegram : aucun message ; film `shot08` ~319/360 PNG (19:36) ; box hors ligne. L'automation d'autonomie arrive à expiration (19:42) ; l'automation Telegram permanente reste active.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
