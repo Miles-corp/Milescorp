@@ -97,6 +97,11 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Frontière de confiance cloud** : `WebApp.send_message(identity=True)` transmet désormais uniquement le message courant + prompt d'identité MILES à un fournisseur distant (jamais l'historique brut ni les réponses précédentes) ; le fournisseur local (Ollama) conserve l'historique local. Tests `tests/test_cloud_context_boundary.py` + identité/local = **15 tests OK**. Commit à suivre.
 - Film : `shot08` en cours (~150/360) ; box hors ligne.
 
+## Mise à jour passage 15 (18:15)
+- Telegram : aucun message en attente.
+- **Non-régression sécurité/Companion** : 61 tests OK (`test_cloud_context_boundary`, `test_plans_keyvault`, `test_local_provider_http`, `test_companion_local_provider`, `test_companion_server`, `test_miles_routing_production`) après le durcissement frontière cloud.
+- Film : `shot08` en cours ; box hors ligne ; aucun nouveau message/événement.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
