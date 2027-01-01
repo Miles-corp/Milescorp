@@ -86,6 +86,12 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
   - Limite : une box déjà en 1.4.1 avec l'ancien bundle ne verra pas automatiquement un bundle 1.4.1 corrigé (RAUC exige version >) ; elle a déjà le bon Companion si ISO `1b6a…`/`8d3d…` ou rsync ; sinon mise à jour manuelle/1.4.2. Box hors ligne.
 - Film : `shot08` ~146/360 PNG (17:59).
 
+## Mise à jour passage 13 (18:07)
+- Telegram : aucun message en attente.
+- DEC-105 réécrite proprement (sans caractères de contrôle) avec les hashes finaux ISO `8d3d1b35…` et bundle `a35a0f94…` publiés ; commit `1e017b4`.
+- Film : `shot08` ~148/360 PNG (18:01) ; PC Adam non utilisé ; box hors ligne.
+- Aucune nouvelle action site/Companion nécessaire ; l'ISO/bundle finaux et le manifeste public sont cohérents.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
