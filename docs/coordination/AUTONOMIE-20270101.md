@@ -130,6 +130,9 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 ## Mise à jour passage 21 (18:33)
 - Telegram : aucun message ; aucune nouvelle alerte ; en attente de la fin `shot08` (PC1), `shot04` (fenêtre Adam) et du retour box. Aucune tâche non bloquante restante côté site/Companion/ISO (publiés et vérifiés).
 
+## Mise à jour passage 22 (18:36)
+- Telegram : aucun message ; film `shot08` ~197/360 PNG (18:28) ; box hors ligne. Aucune autre action possible sans ressource externe (fin film, fenêtre Adam, rallumage box).
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
