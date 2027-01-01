@@ -12,7 +12,14 @@ from typing import Any, Optional
 
 SOCKET_PATH = "/run/miles-wifi/control.sock"
 MAX_REPLY = 64 * 1024
-TIMEOUTS = {"status": 15.0, "scan": 30.0, "connect": 75.0, "disconnect": 60.0}
+TIMEOUTS = {
+    "status": 15.0,
+    "scan": 30.0,
+    "connect": 75.0,
+    "disconnect": 60.0,
+    "setup_ap_enter": 75.0,
+    "setup_ap_leave": 75.0,
+}
 
 
 class WifiError(RuntimeError):

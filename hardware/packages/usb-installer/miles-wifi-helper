@@ -4,9 +4,13 @@
 Contrat de sécurité
 -------------------
 * socket Unix /run/miles-wifi/control.sock, root:miles-wifi, 0660 ;
-* quatre verbes seulement : status, scan, connect, disconnect ;
+* six verbes seulement : status, scan, connect, disconnect, setup_ap_enter,
+  setup_ap_leave ;
 * aucune donnée utilisateur ne devient un argument de commande : le SSID et
   le PSK servent uniquement à écrire un profil keyfile 0600, jamais un argv ;
+  setup_ap_enter n'accepte qu'un SSID validé par motif strict et écrit un
+  profil ouvert temporaire sans PSK ; setup_ap_leave supprime ce profil et
+  réactive miles-wifi sans modifier autoconnect ;
 * le PSK n'est jamais journalisé, ni renvoyé au client, ni placé dans un
   environnement de processus ;
 * pas de shell, pas de sudo, pas de polkit : ce processus est le seul
@@ -39,6 +43,11 @@ PROFILE_PATH = os.path.join(NM_DIR, "miles-wifi.nmconnection")
 PROFILE_TMP = os.path.join(NM_DIR, ".miles-wifi.tmp")
 PROFILE_NAME = "miles-wifi"
 PROFILE_UUID = str(uuid.uuid5(uuid.NAMESPACE_URL, "https://miles.invalid/nm/wifi"))
+ROOMBA_SSID_RE = re.compile(r"^(Roomba|iRobot)-[A-Za-z0-9]{4,32}$")
+ROOMBA_PROFILE_ID = "miles-roomba-setup"
+ROOMBA_PROFILE_PATH = os.path.join(NM_DIR, "miles-roomba-setup.nmconnection")
+ROOMBA_PROFILE_TMP = os.path.join(NM_DIR, ".miles-roomba-setup.tmp")
+ROOMBA_PROFILE_UUID = str(uuid.uuid5(uuid.NAMESPACE_URL, "https://miles.invalid/nm/roomba-setup"))
 NMCLI = "/usr/bin/nmcli"
 MAX_MESSAGE = 4096
 SCAN_MIN_INTERVAL = 5.0
@@ -336,6 +345,119 @@ def scan() -> list[dict[str, Any]]:
     return sorted(networks.values(), key=lambda item: item["signal"], reverse=True)[:64]
 
 
+def clean_setup_ap_ssid(value: Any) -> str:
+    if not isinstance(value, str) or not ROOMBA_SSID_RE.fullmatch(value):
+        raise BadRequest("SSID de configuration Roomba invalide")
+    return value
+
+
+def ensure_roomba_nm_dir_safe() -> None:
+    try:
+        info = os.stat(NM_DIR)
+    except OSError as exc:
+        raise CommandFailed("dossier NetworkManager inaccessible") from exc
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != 0 or info.st_mode & 0o022:
+        raise CommandFailed("dossier NetworkManager non sûr")
+
+
+def write_roomba_profile(ssid: str) -> None:
+    ensure_roomba_nm_dir_safe()
+    lines = [
+        "[connection]",
+        "id=" + ROOMBA_PROFILE_ID,
+        "uuid=" + ROOMBA_PROFILE_UUID,
+        "type=wifi",
+        "autoconnect=false",
+        "",
+        "[wifi]",
+        "mode=infrastructure",
+        "ssid=" + keyfile_escape(ssid),
+        "",
+        "[ipv4]",
+        "method=auto",
+        "",
+        "[ipv6]",
+        "method=auto",
+        "",
+    ]
+    content = "\n".join(lines).encode("utf-8")
+    descriptor = os.open(
+        ROOMBA_PROFILE_TMP,
+        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0),
+        0o600,
+    )
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(content)
+        handle.flush()
+        os.fsync(handle.fileno())
+        if hasattr(os, "fchmod"):
+            os.fchmod(handle.fileno(), 0o600)
+    os.replace(ROOMBA_PROFILE_TMP, ROOMBA_PROFILE_PATH)
+
+
+def remove_roomba_profile() -> None:
+    ignore("connection", "down", "uuid", ROOMBA_PROFILE_UUID, timeout=20)
+    ignore("connection", "delete", "uuid", ROOMBA_PROFILE_UUID, timeout=20)
+    for path in (ROOMBA_PROFILE_PATH, ROOMBA_PROFILE_TMP):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+def setup_ap_enter(ssid_value: Any) -> dict[str, Any]:
+    ssid = clean_setup_ap_ssid(ssid_value)
+    written = False
+    try:
+        remove_roomba_profile()
+        write_roomba_profile(ssid)
+        written = True
+        must("connection", "reload", timeout=20)
+        must("--wait", "45", "connection", "up", "uuid", ROOMBA_PROFILE_UUID, timeout=60)
+        current = status()
+        wifi = current.get("wifi")
+        if (
+            not isinstance(wifi, dict)
+            or wifi.get("state") != "connected"
+            or wifi.get("ssid") != ssid
+            or wifi.get("connection") != ROOMBA_PROFILE_ID
+        ):
+            raise CommandFailed("bascule vers le réseau de configuration Roomba non confirmée")
+        return current
+    except (CommandFailed, OSError) as exc:
+        if written:
+            remove_roomba_profile()
+            ignore("connection", "reload", timeout=20)
+        else:
+            try:
+                os.unlink(ROOMBA_PROFILE_TMP)
+            except OSError:
+                pass
+        raise CommandFailed(redact(str(exc))) from None
+
+
+def _wifi_returned_home(current: dict[str, Any]) -> bool:
+    wifi = current.get("wifi")
+    if not isinstance(wifi, dict) or wifi.get("state") != "connected":
+        return False
+    ssid = str(wifi.get("ssid") or "")
+    if not ssid or ROOMBA_SSID_RE.fullmatch(ssid):
+        return False
+    return wifi.get("connection") == PROFILE_NAME
+
+
+def setup_ap_leave() -> dict[str, Any]:
+    remove_roomba_profile()
+    ignore("connection", "reload", timeout=20)
+    current = status()
+    if not _wifi_returned_home(current):
+        must("--wait", "45", "connection", "up", "uuid", PROFILE_UUID, timeout=60)
+        current = status()
+        if not _wifi_returned_home(current):
+            raise CommandFailed("retour au réseau Wi-Fi maison non confirmé")
+    return current
+
+
 def connect(ssid_value: Any, psk_value: Any, key_mgmt: Any, hidden: Any) -> dict[str, Any]:
     ssid = clean_ssid(ssid_value)
     psk = clean_psk(psk_value)
@@ -400,6 +522,14 @@ def dispatch(request: Any) -> dict[str, Any]:
         if set(request) != {"cmd"}:
             raise BadRequest("champ inconnu")
         return {"status": disconnect()}
+    if command == "setup_ap_enter":
+        if set(request) - {"cmd", "ssid"}:
+            raise BadRequest("champ inconnu")
+        return {"status": setup_ap_enter(request.get("ssid"))}
+    if command == "setup_ap_leave":
+        if set(request) != {"cmd"}:
+            raise BadRequest("champ inconnu")
+        return {"status": setup_ap_leave()}
     raise BadRequest("commande inconnue")
 
 
