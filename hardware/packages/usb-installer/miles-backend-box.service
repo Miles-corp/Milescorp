@@ -1,12 +1,16 @@
 [Unit]
 Description=MILES backend boitier (telemetrie locale)
 After=network.target
+RequiresMountsFor=/var/lib/miles-data
 
 [Service]
 Type=simple
 User=miles
 Group=miles
 WorkingDirectory=/opt/Milescorp/hardware/packages/backend-box
+# Configuration persistante (MILES_BOX_HOST, MILES_BOX_PORT, MILES_BOX_KEY) ;
+# optionnelle : sans fichier, ecoute boucle locale 127.0.0.1:8095 sans cle.
+EnvironmentFile=-/var/lib/miles-data/system/miles-backend-box/backend.env
 ExecStart=/usr/bin/python3 /opt/Milescorp/hardware/packages/backend-box/boxtelemetry.py
 Restart=on-failure
 RestartSec=3

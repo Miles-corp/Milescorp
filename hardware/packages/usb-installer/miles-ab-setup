@@ -97,6 +97,11 @@ awk '
     $2 == "/var/lib/miles-data/site" { print "PARTLABEL=MILES_SITE /var/lib/miles-data/site ext4 defaults,noatime,nofail,x-systemd.device-timeout=5s,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
     $2 == "/var/lib/miles-data/media" { print "PARTLABEL=MILES_MEDIA /var/lib/miles-data/media ext4 defaults,noatime,nofail,x-systemd.device-timeout=5s,x-systemd.requires-mounts-for=/var/lib/miles-data 0 2"; next }
     $2 == "/mnt/miles-slot-b" { next }
+    $3 == "swap" {
+        if ($4 !~ /(^|,)nofail(,|$)/) { $4 = $4 ",nofail" }
+        print
+        next
+    }
     { print }
 ' /etc/fstab > "$FSTAB_TMP"
 grep -q ' /boot/efi ' "$FSTAB_TMP" || echo 'PARTLABEL=MILES_EFI /boot/efi vfat defaults 0 1' >> "$FSTAB_TMP"

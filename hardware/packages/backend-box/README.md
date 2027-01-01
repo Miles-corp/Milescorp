@@ -41,6 +41,15 @@ Ce qui n'existe pas n'est **jamais inventé** : un capteur absent répond
 | `MILES_BOX_PORT` | Port d'écoute (défaut `8095`) |
 | `MILES_BOX_KEY` | Clé partagée avec le firmware ; obligatoire hors local |
 
+Sur la box MILES, l'unité `miles-backend-box.service` lit la configuration
+persistante `/var/lib/miles-data/system/miles-backend-box/backend.env`
+(`root:miles 0640`), créée par `miles-provision.sh` / `miles-prepare.sh` avec
+une clé `MILES_BOX_KEY` aléatoire (jamais journalisée) et
+`MILES_BOX_HOST=127.0.0.1` par défaut. Pour recevoir un ESP32-S3 sur le LAN,
+remplacer `MILES_BOX_HOST` par l'adresse LAN de la box (ou `0.0.0.0`) puis
+`sudo systemctl restart miles-backend-box.service` ; reporter la clé dans
+`platformio.local.ini` du firmware (sans la divulguer).
+
 Générer la clé, puis la reporter dans le `.env` du paquet PC et dans
 `platformio.local.ini` du firmware :
 

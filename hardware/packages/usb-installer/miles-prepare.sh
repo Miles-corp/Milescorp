@@ -11,24 +11,180 @@ VOICE="$DATA/voice"
 CAMERA="$DATA/camera"
 MILES_VERSION="$(tr -d '\r\n' < /etc/miles-system-version 2>/dev/null || echo inconnue)"
 MARK="/var/lib/miles-data/system/miles-prepare-$MILES_VERSION.done"
+ENV_FILE="$DATA/.env"
+if [[ ! -e "$ENV_FILE" && -f /opt/Milescorp/.env && ! -L /opt/Milescorp/.env ]]; then
+    ENV_FILE=/opt/Milescorp/.env
+fi
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" | tee -a "$LOG"; }
 
-if [[ -f "$MARK" ]]; then
-    exit 0
-fi
 if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
     log "ERREUR : miles-prepare doit etre execute en root"
     exit 1
 fi
 
+# 0. Filet de securite IA locale : les installations 1.3/1.4 creaient un
+# .env sans MILES_LOCAL_MODEL ni MILES_LOCAL_BASE_URL. MILES retombait alors
+# sur le modele factice "miles-local" (HTTP 404 d'Ollama) et le Companion
+# affichait « modele inconnu ». On complete uniquement les cles absentes,
+# vides ou factices, sans jamais ecraser un modele/une URL choisis.
+ensure_local_env() {
+    local result=""
+    result="$(python3 - "$ENV_FILE" <<'PY' 2>>"$LOG"
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+defaults = [
+    ("MILES_PROVIDER", "local"),
+    ("MILES_LOCAL_MODEL", "qwen2.5:3b"),
+    ("MILES_LOCAL_BASE_URL", "http://127.0.0.1:11434"),
+    ("MILES_LOCAL_TIMEOUT", "120"),
+]
+try:
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+except OSError:
+    text = ""
+lines = text.splitlines()
+out = []
+seen = set()
+changed = False
+
+
+def clean(raw: str) -> str:
+    return raw.strip().strip('"').strip("'")
+
+
+for line in lines:
+    stripped = line.strip()
+    if stripped and not stripped.startswith("#") and "=" in stripped:
+        key, raw = stripped.split("=", 1)
+        key = key.strip()
+        for name, default in defaults:
+            if key == name:
+                seen.add(name)
+                value = clean(raw)
+                new_value = value
+                if name == "MILES_PROVIDER" and (not value or value.lower() == "off"):
+                    new_value = default
+                elif name == "MILES_LOCAL_MODEL" and (not value or value.lower() == "miles-local"):
+                    new_value = default
+                elif not value:
+                    new_value = default
+                if new_value != value:
+                    line = "%s=%s" % (name, new_value)
+                    changed = True
+                break
+    out.append(line)
+for name, default in defaults:
+    if name not in seen:
+        out.append("%s=%s" % (name, default))
+        changed = True
+if changed:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print("migration .env impossible : %s" % exc, file=sys.stderr)
+        raise SystemExit(2)
+print("1" if changed else "0")
+PY
+)" || result=""
+    if [[ "$result" == "1" ]]; then
+        if id miles >/dev/null 2>&1; then
+            chown miles:miles "$ENV_FILE" 2>/dev/null || true
+        fi
+        chmod 0600 "$ENV_FILE" 2>/dev/null || true
+        log "Configuration IA locale completee dans $ENV_FILE (MILES_LOCAL_BASE_URL/MILES_LOCAL_MODEL)."
+        # MILES lit Settings au demarrage : sans redemarrage il garderait
+        # l'ancien modele (miles-local) malgre le .env corrige.
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl restart miles.service >>"$LOG" 2>&1 \
+                || log "Note : redemarrage miles.service en echec (relance manuelle requise)."
+        fi
+    fi
+}
+
+# ensure_env_keys <fichier> <owner:groupe> <mode> <CLE=valeur>...
+# Complete les cles absentes ou vides sans ecraser une valeur existante ;
+# la valeur @TOKEN@ genere un jeton aleatoire (jamais journalise).
+ensure_env_keys() {
+    local file="$1" owner="$2" mode="$3"
+    shift 3
+    local result=""
+    result="$(python3 - "$file" "$@" <<'PY' 2>>"$LOG"
+import secrets
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+items = []
+for arg in sys.argv[2:]:
+    key, value = arg.split("=", 1)
+    items.append((key, value))
+defaults = dict(items)
+try:
+    text = path.read_text(encoding="utf-8") if path.exists() else ""
+except OSError:
+    text = ""
+lines = text.splitlines()
+out = []
+seen = set()
+changed = not path.exists()
+
+
+def clean(raw: str) -> str:
+    return raw.strip().strip('"').strip("'")
+
+
+for line in lines:
+    stripped = line.strip()
+    if stripped and not stripped.startswith("#") and "=" in stripped:
+        key, raw = stripped.split("=", 1)
+        key = key.strip()
+        if key in defaults and key not in seen:
+            value = clean(raw)
+            if not value:
+                replacement = defaults[key]
+                value = secrets.token_urlsafe(32) if replacement == "@TOKEN@" else replacement
+                line = "%s=%s" % (key, value)
+                changed = True
+            seen.add(key)
+    out.append(line)
+for key, default in items:
+    if key not in seen:
+        value = secrets.token_urlsafe(32) if default == "@TOKEN@" else default
+        out.append("%s=%s" % (key, value))
+        changed = True
+if changed:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    except OSError as exc:
+        print("ecriture %s impossible : %s" % (path, exc), file=sys.stderr)
+        raise SystemExit(2)
+print("1" if changed else "0")
+PY
+)" || result=""
+    if [[ "$result" == "1" ]]; then
+        chown "$owner" "$file" 2>/dev/null || true
+        chmod "$mode" "$file" 2>/dev/null || true
+    fi
+    printf '%s' "$result"
+}
+
 log "=== MILES prepare $MILES_VERSION — debut ==="
+ensure_local_env
+if [[ -f "$MARK" ]]; then
+    exit 0
+fi
 install -d -o miles -g miles -m 0750 "$DATA" "$VOICE" "$CAMERA" "$DATA/data"
 FAILED=0
 
 # 0 bis. MILES_API : si la configuration privee manque (mise a jour depuis une
 # version qui ne la creait pas), en creer une valide (0600 root) pour que
-# miles-api-m048-prepare ne echoue plus au boot. Ne jamais ecraser l'existant.
+# miles-api-m048-prepare ne echoue plus au boot. Si elle existe, completer
+# uniquement les cles absentes/vides (jamais ecraser une valeur de l'admin).
 API_CFG=/var/lib/miles-data/system/miles-api-m048
 if [[ -d /var/lib/miles-data/system ]]; then
     install -d -m 0700 -o root -g root "$API_CFG"
@@ -47,10 +203,42 @@ EOF
         chown root:root "$API_CFG/private.env"
         chmod 0600 "$API_CFG/private.env"
         log "MILES_API : private.env par defaut cree (a adapter a l'ESP32 reel)."
+    else
+        API_RES="$(ensure_env_keys "$API_CFG/private.env" root:root 0600 \
+            "ESP32_HOST=192.168.1.50" \
+            "ESP32_PORT=8080" \
+            "MILES_ESP32_DEVICE_ID=02:00:00:00:00:01" \
+            "MILES_ESP32_SENSORS_ENABLED=true" \
+            "MILES_SENSOR_INTERVAL=5" \
+            "MILES_SENSOR_TIMEOUT=2" \
+            "MILES_SENSOR_BACKOFF_MAX=60")"
+        if [[ "$API_RES" == "1" ]]; then
+            log "MILES_API : private.env complete (cles manquantes ajoutees, valeurs existantes conservees)."
+        fi
     fi
     if [[ -f /etc/systemd/system/miles-api-m048-prepare.service ]]; then
         systemctl restart miles-api-m048-prepare.service >>"$LOG" 2>&1 || log "Note : redemarrage miles-api-m048-prepare en echec."
         systemctl restart miles-api-m048.service >>"$LOG" 2>&1 || log "Note : redemarrage miles-api-m048 en echec."
+    fi
+fi
+
+# 0 bis ter. Backend boitier : configuration persistante (survit aux OTA A/B)
+# utilisee par miles-backend-box.service. La cle partagee est generee ici et
+# n'est jamais affichee ; MILES_BOX_HOST reste en boucle locale par defaut
+# (passer a l'adresse LAN ou 0.0.0.0 pour recevoir les releves ESP32-S3).
+BACKEND_CFG=/var/lib/miles-data/system/miles-backend-box
+if [[ -d /var/lib/miles-data/system ]]; then
+    install -d -m 0750 -o root -g miles "$BACKEND_CFG"
+    BACKEND_RES="$(ensure_env_keys "$BACKEND_CFG/backend.env" root:miles 0640 \
+        "MILES_BOX_HOST=127.0.0.1" \
+        "MILES_BOX_PORT=8095" \
+        "MILES_BOX_KEY=@TOKEN@")"
+    if [[ "$BACKEND_RES" == "1" ]]; then
+        log "backend-box : configuration persistante prete dans $BACKEND_CFG/backend.env (cle locale non affichee)."
+        if command -v systemctl >/dev/null 2>&1; then
+            systemctl restart miles-backend-box.service >>"$LOG" 2>&1 \
+                || log "Note : redemarrage miles-backend-box en echec."
+        fi
     fi
 fi
 
@@ -130,6 +318,8 @@ OLLAMA_PERSIST
         fi
         sleep 1
     done
+    OLLAMA_USER_HOME="$(getent passwd ollama 2>/dev/null | cut -d: -f6 || true)"
+    [[ -n "$OLLAMA_USER_HOME" ]] || OLLAMA_USER_HOME=/usr/share/ollama
     if [[ "$OLLAMA_READY" -eq 1 ]]; then
         LOCAL_MODEL="$(python3 -c 'import pathlib,sys
 p=pathlib.Path(sys.argv[1])
@@ -138,18 +328,22 @@ try:
         if line.strip().startswith("MILES_LOCAL_MODEL="):
             print(line.split("=",1)[1].strip().strip("\"\x27"))
 except OSError:
-    pass' "$DATA/.env" 2>/dev/null | tail -n1)"
+    pass' "$ENV_FILE" 2>/dev/null | tail -n1)"
         LOCAL_MODEL="${LOCAL_MODEL:-qwen2.5:3b}"
+        MODEL_READY=0
         if curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags 2>/dev/null \
            | python3 -c 'import json,sys
 want=sys.argv[1]
 names=[str(m.get("name") or "") for m in (json.load(sys.stdin).get("models") or [])]
 sys.exit(0 if want in names or (want+":latest") in names else 1)' "$LOCAL_MODEL"; then
             log "Modele local deja present : $LOCAL_MODEL."
+            MODEL_READY=1
         elif has_network; then
             log "Telechargement du modele local $LOCAL_MODEL (patience)..."
-            if runuser -u ollama -- "$OLLAMA_BIN" pull "$LOCAL_MODEL" >>"$LOG" 2>&1; then
+            if runuser -u ollama -- env HOME="$OLLAMA_USER_HOME" OLLAMA_HOST=http://127.0.0.1:11434 \
+                "$OLLAMA_BIN" pull "$LOCAL_MODEL" >>"$LOG" 2>&1; then
                 log "Modele local pret : $LOCAL_MODEL."
+                MODEL_READY=1
             else
                 log "ATTENTION : telechargement du modele local en echec (nouvel essai au prochain timer)."
                 FAILED=1
@@ -157,6 +351,42 @@ sys.exit(0 if want in names or (want+":latest") in names else 1)' "$LOCAL_MODEL"
         else
             log "ATTENTION : reseau indisponible pour telecharger le modele local."
             FAILED=1
+        fi
+        # Nettoyage des anciens modeles : seul le modele local configure est
+        # conserve (qwen3:1.7b, anciens essais et residus sont retires).
+        if [[ "$MODEL_READY" -eq 1 ]]; then
+            OTHER_MODELS="$(curl -fsS --max-time 5 http://127.0.0.1:11434/api/tags 2>/dev/null \
+                | python3 -c 'import json,sys
+target=sys.argv[1]
+names=[str(m.get("name") or "") for m in (json.load(sys.stdin).get("models") or [])]
+for n in names:
+    if n and n != target and n != target+":latest" and n+":latest" != target:
+        print(n)' "$LOCAL_MODEL" 2>/dev/null || true)"
+            if [[ -n "$OTHER_MODELS" ]]; then
+                while IFS= read -r OLD_MODEL; do
+                    [[ -n "$OLD_MODEL" ]] || continue
+                    log "Suppression de l'ancien modele local : $OLD_MODEL"
+                    if runuser -u ollama -- env HOME="$OLLAMA_USER_HOME" OLLAMA_HOST=http://127.0.0.1:11434 \
+                        "$OLLAMA_BIN" rm "$OLD_MODEL" >>"$LOG" 2>&1; then
+                        log "Ancien modele supprime : $OLD_MODEL"
+                    else
+                        log "ATTENTION : suppression de l'ancien modele $OLD_MODEL en echec."
+                        FAILED=1
+                    fi
+                done <<< "$OTHER_MODELS"
+            else
+                log "Aucun ancien modele Ollama a supprimer."
+            fi
+            # Ancien dossier par defaut d'Ollama (rootfs) : une fois les
+            # modeles migres/verifies dans MILES_AI, ses residus sont retires.
+            if [[ -d "$OLLAMA_DEFAULT_MODELS" ]] \
+               && [[ "$(readlink -f "$OLLAMA_DEFAULT_MODELS")" != "$(readlink -f "$ROOT_DATA/ai/ollama/models")" ]] \
+               && find "$ROOT_DATA/ai/ollama/models" -mindepth 1 -print -quit 2>/dev/null | grep -q .; then
+                log "Nettoyage des anciens modeles Ollama du rootfs ($OLLAMA_DEFAULT_MODELS)..."
+                find "$OLLAMA_DEFAULT_MODELS" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null \
+                    && log "Residus Ollama du rootfs supprimes." \
+                    || log "ATTENTION : nettoyage partiel de $OLLAMA_DEFAULT_MODELS."
+            fi
         fi
     else
         log "ATTENTION : API Ollama locale injoignable apres demarrage."
@@ -279,11 +509,21 @@ fi
 # 4. Redemarrage Companion si les moteurs viennent d'etre installes.
 if [[ "$FAILED" -eq 0 ]]; then
     systemctl restart miles-companion.service >>"$LOG" 2>&1 || log "ATTENTION : redemarrage companion en echec"
-    sleep 2
-    if curl -fsS --max-time 8 http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+    # Attendre le demarrage effectif de Companion (Python/systemd peut prendre
+    # plusieurs secondes, surtout au premier boot ou en machine lente) au lieu
+    # d'un unique essai a 2 s qui faisait echouer miles-prepare a tort.
+    COMPANION_OK=0
+    for _ in $(seq 1 30); do
+        if curl -fsS --max-time 3 http://127.0.0.1:8787/healthz >/dev/null 2>&1; then
+            COMPANION_OK=1
+            break
+        fi
+        sleep 1
+    done
+    if [[ "$COMPANION_OK" -eq 1 ]]; then
         log "Companion /healthz OK"
     else
-        log "ATTENTION : Companion /healthz indisponible"
+        log "ATTENTION : Companion /healthz indisponible apres 30 s"
         FAILED=1
     fi
 fi

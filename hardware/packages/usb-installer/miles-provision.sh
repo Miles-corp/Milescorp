@@ -93,12 +93,29 @@ fi
 if [ ! -s "$DEST/.env" ]; then
     cat > "$DEST/.env" <<'EOF'
 # MILES — configuration locale (aucun secret embarque).
-# Fournisseur par defaut : local (http://localhost:11434, Ollama).
+# Fournisseur par defaut : local (http://127.0.0.1:11434, Ollama, qwen2.5:3b).
 # La cle API se saisit ensuite depuis le Companion ou `miles --setup`.
 MILES_PROVIDER=local
+MILES_LOCAL_MODEL=qwen2.5:3b
+MILES_LOCAL_BASE_URL=http://127.0.0.1:11434
+MILES_LOCAL_TIMEOUT=120
 MILES_WEB_AUTH_TOKEN=
 EOF
 fi
+# Completer un .env preexistant sans ecraser les valeurs de l'admin : le
+# modele local et son URL doivent etre presents pour que MILES et le
+# Companion n'utilisent pas le modele factice "miles-local".
+for KV in \
+    "MILES_PROVIDER=local" \
+    "MILES_LOCAL_MODEL=qwen2.5:3b" \
+    "MILES_LOCAL_BASE_URL=http://127.0.0.1:11434" \
+    "MILES_LOCAL_TIMEOUT=120"
+do
+    K="${KV%%=*}"
+    if ! grep -q "^${K}=." "$DEST/.env" 2>/dev/null; then
+        printf '%s\n' "$KV" >> "$DEST/.env"
+    fi
+done
 # Generer automatiquement le jeton web MILES s'il est absent : le Companion
 # peut ainsi se connecter a MILES sans configuration manuelle.
 if ! grep -q '^MILES_WEB_AUTH_TOKEN=.\+' "$DEST/.env"; then
@@ -449,6 +466,28 @@ EOF
     chown root:root /var/lib/miles-data/system/miles-api-m048/private.env
     chmod 0600 /var/lib/miles-data/system/miles-api-m048/private.env
     log "MILES_API : private.env par defaut cree (a adapter)."
+fi
+
+# Configuration persistante du backend boitier (ESP32-S3 -> POST /box/ingest).
+# La cle partagee est generee une fois et n'est jamais affichee dans les logs.
+BACKEND_CFG=/var/lib/miles-data/system/miles-backend-box
+install -d -m 0750 -o root -g miles "$BACKEND_CFG"
+if [[ ! -f "$BACKEND_CFG/backend.env" ]]; then
+    BOX_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))' 2>/dev/null || true)"
+    [[ -n "$BOX_KEY" ]] || BOX_KEY="$(openssl rand -hex 32)"
+    ( umask 027; cat > "$BACKEND_CFG/backend.env" <<EOF
+# MILES backend boitier - configuration persistante (survit aux OTA A/B)
+# MILES_BOX_HOST=127.0.0.1 : boucle locale uniquement ; mettre l'adresse LAN
+# (ou 0.0.0.0) pour recevoir les releves ESP32-S3 (MILES_BOX_KEY requise).
+MILES_BOX_HOST=127.0.0.1
+MILES_BOX_PORT=8095
+MILES_BOX_KEY=$BOX_KEY
+EOF
+    )
+    chown root:miles "$BACKEND_CFG/backend.env"
+    chmod 0640 "$BACKEND_CFG/backend.env"
+    unset BOX_KEY
+    log "backend-box : configuration persistante creee (cle locale generee, non affichee)."
 fi
 
 
