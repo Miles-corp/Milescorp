@@ -65,6 +65,7 @@ from app.interface.companion import (
     pairing,
     plans,
     providers,
+    roomba_api,
     routines,
     sensors,
     store as store_module,
@@ -1538,6 +1539,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json(503, {"error": str(exc)})
             return
 
+        if suffix == "roomba/status":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            self._send_json(200, roomba_api.get_status())
+            return
+
+        if suffix == "roomba/onboarding":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            self._send_json(200, {"job": roomba_api.get_onboarding_job()})
+            return
+
         if suffix == "tunnel/status":
             if session["role"] != "admin":
                 self._error(403, "Action réservée aux administrateurs.")
@@ -1689,6 +1704,52 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if not self._csrf_ok(session):
             self._error(403, "Jeton CSRF absent ou invalide.")
+            return
+
+        if suffix == "roomba/scan":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            try:
+                payload = roomba_api.run_scan(account=session)
+            except roomba_api.RoombaApiError as exc:
+                self._error(exc.status, exc.message)
+                return
+            self._send_json(200, payload)
+            return
+
+        if suffix == "roomba/plan":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > 0:
+                data = self._read_json()
+                if data is None:
+                    return
+            else:
+                data = {}
+            try:
+                payload = roomba_api.run_plan(data, account=session)
+            except roomba_api.RoombaApiError as exc:
+                self._error(exc.status, exc.message)
+                return
+            self._send_json(200, payload)
+            return
+
+        if suffix == "roomba/onboarding":
+            if session["role"] != "admin":
+                self._error(403, "Action réservée aux administrateurs.")
+                return
+            data = self._read_json()
+            if data is None:
+                return
+            try:
+                result = roomba_api.start_onboarding(data, account=session)
+            except roomba_api.RoombaApiError as exc:
+                self._error(exc.status, exc.message)
+                return
+            self._send_json(202, result)
             return
 
         if suffix == "voice/transcribe":

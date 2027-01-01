@@ -1,7 +1,7 @@
 # MILES — Mise en service automatique d'une Roomba (V1)
 
 Date : 2027-01-01
-Statut : V1 implémentée côté module Python et helper Wi-Fi privilégié (verbes `setup_ap_enter`/`setup_ap_leave`), testée en simulation et mocks ; reste l'intégration des endpoints admin Companion et la validation réelle sur la box.
+Statut : V1 implémentée côté module Python, helper Wi-Fi privilégié et API backend Companion (`roomba_api.py` + routes `server.py`), testée en simulation et mocks ; restent l'interface frontend (non modifiée dans ce lot) et la validation réelle sur la box.
 
 Ce document décrit le protocole sourcé, le parcours utilisateur minimal, l'architecture de la box et les limites honnêtes de la V1. Code associé :
 
@@ -10,6 +10,9 @@ Ce document décrit le protocole sourcé, le parcours utilisateur minimal, l'arc
 - `tests/test_miles_wifi_helper.py` — tests unitaires du helper Wi-Fi (nmcli/subprocess simulés) ;
 - `app/devices/roomba.py` — découverte UDP, client MQTT/TLS, stockage 0600 (inchangé, importé) ;
 - `app/interface/companion/wifi.py` — client du helper Wi-Fi (timeouts des six verbes, dont `setup_ap_enter`/`setup_ap_leave`) ;
+- `app/interface/companion/roomba_api.py` — registre en mémoire, validation, job unique en arrière-plan, audit, fabrique d'adaptateurs injectable ;
+- `app/interface/companion/server.py` — routes admin `/api/companion/roomba/*` (session, CSRF et origine déjà gérés par le Handler) ;
+- `tests/test_companion_roomba.py` — tests HTTP avec adaptateurs simulés, aucun réseau réel ;
 - `hardware/packages/usb-installer/miles-wifi-helper` — helper root (six verbes fixes : `status`, `scan`, `connect`, `disconnect`, `setup_ap_enter`, `setup_ap_leave`).
 
 ---
@@ -111,7 +114,8 @@ En cas d'échec, l'utilisateur ne voit qu'un message clair et une action concrè
 
 ```
 Companion (utilisateur miles, sans privilège)
-  ├─ UI / endpoints admin (à ajouter dans server.py) : rôle admin + confirmation explicite
+  ├─ UI frontend (à brancher, non modifiée) → routes backend server.py + roomba_api.py
+  │    └─ admin obligatoire + CSRF + confirmation explicite ; job unique en mémoire
   ├─ MILES Core : RoombaOnboarding (app/devices/roomba_setup.py)
   │    ├─ SocketLanScanner      (lecture seule : UDP 5678, unicast, ports, ARP/OUI)
   │    ├─ CompanionWifiControl  (status/scan/setup_ap_enter/setup_ap_leave via wifi.call)
@@ -152,16 +156,33 @@ Conformité au contrat `MILES_IDENTITY_AND_TRUST_V1.md` : aucun fournisseur clou
 
 ### 4.4 Intégration faite et restante
 
-Fait dans ce lot :
+Fait dans les lots successifs :
 - helper `miles-wifi-helper` : verbes `setup_ap_enter` et `setup_ap_leave` implémentés (profil ouvert temporaire 0600, UUID fixe sans SSID en argv, nettoyage en cas d'échec, retour maison idempotent sans toucher `autoconnect`) ;
 - client `app/interface/companion/wifi.py` : timeouts des nouveaux verbes ;
 - `CompanionWifiControl` : appels directs `wifi.call` vers `setup_ap_enter` / `setup_ap_leave`, injection `call` conservée pour les tests ;
-- tests unitaires du helper avec `subprocess.run` simulé (aucun nmcli réel) et tests adaptés du module.
+- **API backend Companion** : `app/interface/companion/roomba_api.py` (registre en mémoire, job unique, jeton/verrou, validation stricte, expurgation PSK/mot de passe, audit) et routes dans `server.py` (voir § 4.5) ;
+- tests unitaires du helper avec `subprocess.run` simulé (aucun nmcli réel), tests adaptés du module et tests HTTP `tests/test_companion_roomba.py` avec adaptateurs simulés.
 
 Reste à faire :
-1. **Companion (`server.py` non modifié dans ce lot)** : endpoints admin `GET /api/roomba/status` (ou équivalent), `POST /api/roomba/onboarding/plan` (dry-run, lecture seule), `POST /api/roomba/onboarding` (provision réel) protégés par le rôle `admin` et une confirmation explicite ; saisie du PSK maison dans un champ masqué (jamais journalisé, jamais renvoyé) ; diffusion de la progression via le mécanisme temps réel existant ; événements d'audit expurgés (`roomba.onboarding`, admin, résultat, sans secret) ; affichage de l'action physique unique (HOME+SPOT / DOCK+SPOT) et des messages `action_required` ; aucune valeur de secret dans les réponses/JS.
+1. **Frontend (non modifié)** : brancher l'écran admin sur les routes § 4.5 : statut, scan, plan (action physique éventuelle HOME+SPOT / DOCK+SPOT), formulaire de confirmation avec champ PSK masqué (jamais journalisé, jamais renvoyé), suivi de progression par interrogation de `GET /api/companion/roomba/onboarding` (le job est en mémoire, sans flux SSE dédié dans ce lot) ; aucune valeur de secret dans le JS/HTML.
 2. **Réutilisation du PSK maison** : soit saisie masquée unique côté Companion (retenue en mémoire seulement), soit canal privilégié permettant au helper de fournir la clé du profil maison sans la journaliser ni l'exposer au cloud. Décision d'architecture à prendre (le helper n'expose pas le PSK aujourd'hui).
-3. **Validation réelle sur la box** avec les Roomba de l'utilisateur (2,4 GHz WPA2) : bascule AP réelle via nmcli/NetworkManager (`setup_ap_enter`/`setup_ap_leave`), scan LAN, mode configuration, encodage `auto` puis `plain` si échec, retour maison, vérification MQTT. Non exécutée sur le PC de développement (interdiction de modifier le réseau réel) ; les tests du helper simulent `subprocess.run` et ne touchent pas NetworkManager. Aucun autre fichier hardware, `server.py`, `miles-prepare.sh`, `roomba.py` ni le service n'ont été modifiés.
+3. **Validation réelle sur la box** avec les Roomba de l'utilisateur (2,4 GHz WPA2) : bascule AP réelle via nmcli/NetworkManager (`setup_ap_enter`/`setup_ap_leave`), scan LAN, mode configuration, encodage `auto` puis `plain` si échec, retour maison, vérification MQTT. Non exécutée sur le PC de développement (interdiction de modifier le réseau réel) ; les tests du helper simulent `subprocess.run` et ne touchent pas NetworkManager. Aucun fichier frontend, aucun autre fichier hardware, `miles-prepare.sh`, `roomba.py` ni le service n'ont été modifiés dans ce lot.
+
+### 4.5 API backend Companion (`roomba_api.py` + routes `server.py`)
+
+Toutes les routes sont sous `/api/companion/roomba/...`, exigent une session **admin** (403 sinon, 401 sans session) ; les POST exigent en plus le jeton CSRF et la même origine (gérés par le Handler). Erreurs renvoyées : `{"error": "<message court>"}` générique, jamais de valeur secrète (400 validation, 403 rôle/CSRF, 409 job en cours, 503 adaptateur indisponible).
+
+| Méthode et route | Corps | Réponse |
+|---|---|---|
+| `GET /api/companion/roomba/status` | — | `200 {"devices": [appareils publics du dernier scan en mémoire], "credentials": [{"blid","name","model","ip"}], "job": null | {"id","state","progress","message"}, "last_scan_at": null | nombre}`. Aucun réseau, aucune bascule, jamais le mot de passe ; nom/modèle viennent du scan ou du fichier d'identifiants, l'IP seulement si stockée. |
+| `POST /api/companion/roomba/scan` | aucun | `200 {"ok": true, "devices": [...public_device...], "count": N, "probed": {...}, "arp_candidates": [...], "notes": [...], "targets_udp": N}`. Scan LAN renforcé lecture seule via `SocketLanScanner` (ou le scanner injecté), timeout borné à `SCAN_TIMEOUT_MAX = 15 s` (8 s par défaut), mémorisé pour `status`. |
+| `POST /api/companion/roomba/plan` | optionnel `{"ssid"?, "target_blid"?}` (corps absent accepté) | `200` rapport public `OnboardingReport.to_public_dict()` (`state`, `ok`, `dry_run`, `device`, `message`, `action_required`, `next_step`, `planned_steps`, `warnings`, `events`). Dry-run `RoombaOnboarding` : aucune bascule Wi-Fi, aucune écriture. |
+| `POST /api/companion/roomba/onboarding` | `{"confirm": true, "ssid": "...", "psk": "...", "target_blid"?, "password_encoding"?: "auto"|"plain"|"hex"}` ; champs inconnus refusés | `202 {"job_id": "...", "state": "running"}` ; `409` si un job tourne déjà ; `400` si `confirm` n'est pas exactement `true` ou validation invalide. Un seul job en arrière-plan, adaptateurs de production (ou fabrique injectée), PSK en mémoire éphémère effacé à la fin, jamais dans les réponses/audit/job. |
+| `GET /api/companion/roomba/onboarding` | — | `200 {"job": null | {"id","state","progress","message","steps","report","ok","reason_code","action_required","device","started_at","finished_at"}}`. Pendant le job : `state = "running"`, `report = null`, `steps` = états traversés. À la fin : `state` = état final (`done`, `failed`, `needs_setup_mode`, `needs_credentials`, `unsupported`), `progress = 100`, `report` = `to_public_dict()` expurgé du PSK et du mot de passe local. |
+
+Journal d'audit (`audit.log_event`) : `roomba.scan` (cible BLID ou nombre d'appareils), `roomba.plan` (cible BLID/`auto`, résultat = état), `roomba.onboarding.start` (cible `target_blid` ou `auto`, détail `job_id`), `roomba.onboarding.done` (cible BLID/`auto`, résultat = état final, détail `job_id`, `state`, `ok`, `provisioned`, `reason_code`), `roomba.onboarding.refused` en cas de conflit. Jamais de SSID, PSK ni mot de passe Roomba dans la cible, le détail ou le journal JSONL.
+
+Tests : `roomba_api.set_adapters_factory(fabrique)` injecte des adaptateurs simulés (`build_simulated_setup`) et `roomba_api.reset_state()` remet le registre à zéro ; `tests/test_companion_roomba.py` utilise cette fabrique pour tous les scénarios, sans aucun accès réseau réel ni nmcli. Le stockage des identifiants est lu via `MILES_ROOMBA_CREDENTIALS` pour les tests de métadonnées.
 
 ---
 
@@ -194,8 +215,14 @@ python -m unittest tests.test_miles_wifi_helper -v
 # Compilation syntaxique du helper (sans extension .py)
 python -m py_compile hardware/packages/usb-installer/miles-wifi-helper
 
+# Tests HTTP des routes Companion Roomba (adaptateurs simulés, aucun réseau)
+python -m unittest tests.test_companion_roomba -v
+
 # Non-régression avec les tests Roomba et client Wi-Fi existants
 python -m unittest tests.test_companion_wifi tests.test_miles_wifi_helper tests.test_roomba_setup tests.test_roomba -v
+
+# Non-régression Companion demandée (routes, serveur, fournisseur local)
+python -m unittest tests.test_companion_roomba tests.test_companion_server tests.test_companion_local_provider -q
 
 # Simulations CLI (aucun accès réseau)
 python -m app.devices.roomba_setup simulate --scenario fresh
@@ -232,4 +259,6 @@ Notes CLI :
 - `python -m unittest tests.test_roomba_setup -v` : **39 tests OK** — trames et séquences protocolaires, validation SSID/PSK, encodages `plain`/`hex`, helpers de scan (sous-réseaux, ARP/OUI, ports TCP), scan UDP en boucle locale, 19 scénarios de machine à états simulée, adaptateurs production avec fakes (dont appels `wifi.call` `setup_ap_enter`/`setup_ap_leave`), stockage fichier via `roomba.py`, CLI simulate et absence de secrets dans les sorties.
 - `python -m unittest tests.test_miles_wifi_helper tests.test_roomba_setup tests.test_roomba -q` : **62 tests OK** (14 + 39 + 9 existants).
 - `python -m unittest tests.test_companion_wifi tests.test_miles_wifi_helper tests.test_roomba_setup tests.test_roomba -q` : **66 tests OK**.
+- `python -m unittest tests.test_companion_roomba -v` : **10 tests OK** — accès non-admin 403 sur toutes les routes, CSRF requis, validation stricte 400, scan/plan/status via adaptateurs simulés sans secret, job onboarding réussi et échoué, échec de fabrique générique, 409 si job en cours + status non bloquant, audit expurgé (aucun PSK/mot de passe/SSID), timeout de scan borné ≤ 15 s.
+- `python -m unittest tests.test_companion_roomba tests.test_companion_server tests.test_companion_local_provider -q` : **38 tests OK** (10 nouveaux + tests Companion existants).
 - `python -m app.devices.roomba_setup simulate --scenario fresh` et `unsupported_v4` : sorties JSON vérifiées sans secret.
