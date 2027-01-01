@@ -246,3 +246,12 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Correctif découverte** : `roomba.discover_roombas` ne s'arrête plus sur `WSAECONNRESET` (Windows, `SIO_UDP_CONNRESET`) ; test de non-régression ajouté (`test_decouverte_survit_a_un_reset_udp_windows`, 64 tests Roomba OK).
 - Box `miles-box` : Tailscale toujours `NoState`/hors ligne ; film non relancé (hors fenêtre 01h30-07h30).
 - **Constat réseau (21:15)** : après scans forcés (`WlanScan`), la Bbox-647F0C98 n'émet plus que sur 5 GHz (BSSID `ec:be:dd:ed:a2:34`, 3 stations) ; le BSSID 2,4 GHz `ec:be:dd:ed:a2:30` n'apparaît plus. La Roomba (2,4 GHz) n'est donc pas joignable. L'utilisateur indique « on fait avec un autre appareil » pour la suite ; relancer la détection (AP `iRobot-5EBA` ou scan LAN) dès que le 2,4 GHz Bbox est rétabli ou que la Roomba redevient visible.
+
+## PC1 ÉTEIGNABLE PENDANT LE RENDU PC ADAM (2027-01-01 21:45)
+- Tailscale PC1 rétabli en lançant `tailscale-ipn.exe` (daemon bloqué en `NoState` après reboot/changement de réseau) ; PC Adam (`LAPTOP-J6OQNQ1T`, 100.64.241.25) en ligne.
+- **PC1** : chaîne film arrêtée proprement à 21:44 ; `shot04` = 400 PNG valides (0-399). Puller actif + auto-start au logon via `%APPDATA%\...\Startup\MILES-puller-autostart.vbs` (attend `E:` et instance unique). Aucun processus film requis sur PC1 : le PC peut être éteint.
+- **PC Adam** : tâche planifiée `MILES-Film-Window-Guard` (iopjk, S4U, Highest ; toutes les 2 min + quotidien 01:30 + logon) -> `C:\Users\iopjk\miles-worker-kit\miles-window-agent.ps1` ; config `window-job.json` = shot04 400-599 asc ; log `C:\Users\iopjk\miles-worker-out\window-agent.log`.
+  - Hors fenêtre : tue tout rendu/worker film ; dans la fenêtre : lance le superviseur qui rend 1 frame à la fois (worker-render.ps1), valide les PNG (IEND) et s'arrête ~150 s avant la fin.
+  - Fenêtre 01:30-07:30, puis 01:30-06:30 à partir du 2027-01-05 (bornes testées en dryrun). Veille AC 0 + capot AC « ne rien faire » + `SetThreadExecutionState`.
+  - Vérifs : syntaxe OK, dryrun `nextMissing=400`, superviseur hors fenêtre sans rendu, guard hors fenêtre tue un faux processus `render_film.py`, tâche `LastTaskResult=0`.
+- Suite : au rallumage de PC1, le puller rapatrie les frames 400..N rendues par Adam ; finir les dernières frames restantes, encoder `shot04`, assembler et vérifier `ffprobe`.
