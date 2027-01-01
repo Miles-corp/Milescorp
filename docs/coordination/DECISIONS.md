@@ -1267,3 +1267,14 @@ tion et les règles de collaboration.
 - **Preuves** : 127 tests cibles OK (`test_companion_local_provider`, plans, routines, providers, ab_controller, box_prepare, miles_api_integration) ; `tsc` OK, tests front 95/95, build Companion controle OK ; `bash -n`/`sh -n` OK ; `rauc info --keyring` : signature inline verifiee, version 1.4.1 ; manifeste `Verified OK`.
 - **Limites** : Ollama et le modele (~3,4 Go) sont telecharges au premier boot 1.4.1 (reseau requis, service oneshot jusqu'a 1 h) ; pas de test QEMU complet du nouveau bundle avant publication ; le modele cible `bonsai-2:9b` (DEC-080) n'est pas encore utilise.
 - **Git** : commit sur `main` (Milescorp).
+
+## DEC-104 - ISO 1.4.1 ab18 : correctifs IA locale, A/B multi-noyaux et fstab nofail integres
+
+- **Date** : 2027-01-01
+- **Decide par** : Agent A, a la demande utilisateur (continuer ISO + site apres correctif 1.4.1).
+- **ISO** : 
+eleases/miles-debian13-autoinstall-20270101-ab18.iso (901 054 464 o, SHA-256 2121530344a62031bcd4e9999662272786217ff6aaa2f7904106169cef5369ae) construite sous WSL avec uild-iso.sh (BUILD_RC=0), payload 825 fichiers / 29 281 Ko. Contient version 1.4.1, miles-prepare Ollama + modele local, plans_local_v1 / forfait gratuit local, miles-ab-grub.cfg noyaux A/B separes, alias 6.12.122 et stab nofail. md5sum -c md5sum.txt OK apres extraction complete ; empreintes SHA256-ISO-SUMS et SHA256-miles-debian13-autoinstall-20270101-ab18.txt ecrites.
+- **Nettoyage** : ISO ab17 supprimee (858,3 Mo liberes) ; bundle 1.4.1 et ISO ab18 conserves.
+- **Site** : verification 	sc OK, tests front 95/95, API 40/40, build copie publique VITE_PUBLIC_COPY=1 OK (186 fichiers, source_hash 7314cfad05765b8).
+- **Limites** : installation QEMU complete de l'ISO ab18 non relancee (validation ab17 de reference) ; Ollama + modele (~3,4 Go) telecharges au premier boot.
+- **Git** : documentation/rapport a suivre sur main (Milescorp).
