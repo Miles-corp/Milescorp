@@ -76,6 +76,16 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Film : `shot08` ~138/360 PNG (17:55).
 - Box : hors ligne.
 
+## Mise à jour passage 12 (18:05)
+- Telegram : aucun message en attente.
+- **ISO/bundle 1.4.1 définitifs avec Companion courant + Roomba** (compte rendu sous-agent ISO) :
+  - ISO : 901 054 464 o, SHA-256 `8d3d1b35c0536e76083dc99395fd89efdb546545dc8c55884402508b5792117a` ; payload 849 fichiers, `companion/dist` `ddf392b5…` (195 fichiers), `roomba_api.py`, `roomba_tools.py`, `miles-wifi-helper` (`setup_ap_enter/leave`), `md5sum -c` 0 divergent ; l'ISO précédente `1b6a427f…` était déjà conforme côté Companion mais le rapport citait l'ancien hash par erreur ; reconstruite pour cohérence.
+  - Bundle : 1 104 471 412 o, SHA-256 `a35a0f941979bb917cd2b5cfe47fdea20008a4eec783dc8d86a344199c300553` ; signature RAUC vérifiée ; rootfs `798fa470…`, Companion `ddf392b5…` + Roomba + thème bleu ; remplace l'ancien bundle obsolète `c5d87204…` (sans Roomba UI/API).
+  - **Publication mise à jour** : bundle privé `miles-ab-1.4.1.raucb` uploadé (digest GitHub `sha256:a35a0f94…`, taille 1 104 471 412) et manifeste public `ab-latest.json`/`.sig` remplacé ; téléchargement public vérifié : `sha256=a35a0f94…`, `size=1104471412`. `ab-latest.json` re-signé et vérifié par le sous-agent.
+  - ISO non uploadée dans `isos` (reste locale dans `releases/`).
+  - Limite : une box déjà en 1.4.1 avec l'ancien bundle ne verra pas automatiquement un bundle 1.4.1 corrigé (RAUC exige version >) ; elle a déjà le bon Companion si ISO `1b6a…`/`8d3d…` ou rsync ; sinon mise à jour manuelle/1.4.2. Box hors ligne.
+- Film : `shot08` ~146/360 PNG (17:59).
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
