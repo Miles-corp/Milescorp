@@ -92,6 +92,11 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Film : `shot08` ~148/360 PNG (18:01) ; PC Adam non utilisé ; box hors ligne.
 - Aucune nouvelle action site/Companion nécessaire ; l'ISO/bundle finaux et le manifeste public sont cohérents.
 
+## Mise à jour passage 14 (18:12)
+- Telegram : aucun message en attente.
+- **Frontière de confiance cloud** : `WebApp.send_message(identity=True)` transmet désormais uniquement le message courant + prompt d'identité MILES à un fournisseur distant (jamais l'historique brut ni les réponses précédentes) ; le fournisseur local (Ollama) conserve l'historique local. Tests `tests/test_cloud_context_boundary.py` + identité/local = **15 tests OK**. Commit à suivre.
+- Film : `shot08` en cours (~150/360) ; box hors ligne.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
