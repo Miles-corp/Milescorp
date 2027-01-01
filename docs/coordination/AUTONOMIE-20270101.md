@@ -102,6 +102,11 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - **Non-régression sécurité/Companion** : 61 tests OK (`test_cloud_context_boundary`, `test_plans_keyvault`, `test_local_provider_http`, `test_companion_local_provider`, `test_companion_server`, `test_miles_routing_production`) après le durcissement frontière cloud.
 - Film : `shot08` en cours ; box hors ligne ; aucun nouveau message/événement.
 
+## Mise à jour passage 16 (18:18)
+- Telegram : aucun message en attente.
+- Documentation : spécification `MILES_IDENTITY_AND_TRUST_V1.md` mise à jour (frontière cloud message courant implémentée, Roomba décrit) + DEC-106 ajoutée ; commit `fd12d48`.
+- Film : en cours ; box hors ligne ; aucune nouvelle alerte.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
