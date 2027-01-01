@@ -427,6 +427,43 @@ def load_credentials(blid: str, *, path: Optional[Path] = None) -> Optional[dict
     return dict(entry) if isinstance(entry, dict) else None
 
 
+def list_credential_metadata(
+    devices: Optional[Iterable[dict[str, Any]]] = None,
+    *,
+    path: Optional[Path] = None,
+) -> list[dict[str, str]]:
+    """Lister les Roomba configurées sans jamais exposer le mot de passe.
+
+    Les noms/modèles peuvent être enrichis par un scan récent (``devices``).
+    Seuls blid, nom, modèle et adresse IP sont renvoyés.
+    """
+    data = _load_credentials_file(path or credentials_path())
+    scan_by_blid: dict[str, dict[str, Any]] = {}
+    for item in devices or ():
+        if not isinstance(item, dict):
+            continue
+        key = str(item.get("blid") or item.get("id") or "").strip().lower()
+        if key:
+            scan_by_blid[key] = item
+    entries: list[dict[str, str]] = []
+    for key, raw in data.items():
+        if not isinstance(raw, dict):
+            continue
+        blid = str(raw.get("blid") or key or "").strip()[:64]
+        if not blid:
+            continue
+        meta = scan_by_blid.get(blid.lower(), {})
+        entries.append(
+            {
+                "blid": blid,
+                "name": str(raw.get("name") or meta.get("name") or "")[:80],
+                "model": str(raw.get("model") or meta.get("model") or "")[:80],
+                "ip": str(raw.get("ip") or "")[:64],
+            }
+        )
+    return sorted(entries, key=lambda item: item["blid"])
+
+
 def _print_json(data: Any) -> None:
     print(json.dumps(data, ensure_ascii=False, indent=2))
 

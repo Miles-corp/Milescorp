@@ -61,6 +61,10 @@ from app.tools.miles_hardware import (
     read_motion_handler,
     sensor_history_handler,
 )
+from app.tools.roomba_tools import (
+    roomba_list_handler,
+    roomba_state_handler,
+)
 from app.tools.registry import ToolDefinition, ToolParameter, ToolRegistry
 from app.tools.status_tool import status_tool_handler
 
@@ -327,6 +331,47 @@ def build_default_registry() -> ToolRegistry:
 
     registry.register(
         ToolDefinition(
+            tool_id="roomba_list",
+            description=(
+                "Lister les aspirateurs Roomba configurés sur la box "
+                "(nom, modèle, identifiant ; jamais de mot de passe)."
+            ),
+            handler=roomba_list_handler,
+            parameters=(),
+            risk_level="LOW",
+            required_permissions=("lecture_systeme",),
+            timeout_seconds=8,
+            read_only=True,
+        )
+    )
+    registry.register(
+        ToolDefinition(
+            tool_id="roomba_state",
+            description=(
+                "Lire l'état local d'un aspirateur Roomba configuré "
+                "(batterie, mission, bac, réglages) sans secret."
+            ),
+            handler=roomba_state_handler,
+            parameters=(
+                ToolParameter(
+                    name="blid",
+                    type=str,
+                    required=False,
+                    description=(
+                        "Identifiant de la Roomba (obligatoire si plusieurs "
+                        "appareils configurés ; voir roomba_list)."
+                    ),
+                ),
+            ),
+            risk_level="LOW",
+            required_permissions=("lecture_systeme",),
+            timeout_seconds=12,
+            read_only=True,
+        )
+    )
+
+    registry.register(
+        ToolDefinition(
             tool_id="sensor_history",
             description=(
                 "Consulter l'historique borné d'un capteur physique MILES_API "
@@ -384,6 +429,8 @@ READ_ONLY_TOOLS = (
     "read_button",
     "actuator_status",
     "sensor_history",
+    "roomba_list",
+    "roomba_state",
 )
 
 #: Taille de lecture par défaut (octets).

@@ -211,36 +211,9 @@ def _steps_from_report(public_report: dict[str, Any], final_state: str) -> list[
 def _load_credential_metadata(devices: list[dict[str, Any]]) -> list[dict[str, str]]:
     """Lister blid/nom/modèle/ip des identifiants enregistrés, sans secret."""
     try:
-        path = roomba.credentials_path()
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        return roomba.list_credential_metadata(devices)
+    except Exception:  # noqa: BLE001 - fichier absent/illisible : liste vide
         return []
-    if not isinstance(data, dict):
-        return []
-    scan_by_blid: dict[str, dict[str, Any]] = {}
-    for item in devices:
-        if not isinstance(item, dict):
-            continue
-        key = str(item.get("blid") or item.get("id") or "").strip().lower()
-        if key:
-            scan_by_blid[key] = item
-    entries: list[dict[str, str]] = []
-    for key, raw in data.items():
-        if not isinstance(raw, dict):
-            continue
-        blid = str(raw.get("blid") or key or "").strip()[:64]
-        if not blid:
-            continue
-        meta = scan_by_blid.get(blid.lower(), {})
-        entries.append(
-            {
-                "blid": blid,
-                "name": str(raw.get("name") or meta.get("name") or "")[:80],
-                "model": str(raw.get("model") or meta.get("model") or "")[:80],
-                "ip": str(raw.get("ip") or "")[:64],
-            }
-        )
-    return sorted(entries, key=lambda item: item["blid"])
 
 
 # ---------------------------------------------------------------------------
