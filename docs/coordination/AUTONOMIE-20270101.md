@@ -238,3 +238,10 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Travail arrêté sur ce PC ; processus film (resume/puller/Blender), preview 4181, MCP brevo et WSL/Docker arrêtés ; automations Telegram + Reddit J2/J3 mises en pause.
 - Film : shot08.mp4 encodé/vérifié (360 images, 9 975 306 o) ; shot04 interrompu (139-599). Ne pas relancer sans demande utilisateur.
 - Arrêt propre de Windows programmé.
+
+## REPRISE (2027-01-01 21:03, demande utilisateur : « j'ai changé de réseau avec le roomba connecté »)
+- PC reconnecté sur le nouveau Wi-Fi `Bbox-647F0C98` (5 GHz, IP 192.168.1.141, passerelle Bbox 192.168.1.254) ; l'ancien réseau Freebox-3CBAE1 n'est plus visible.
+- Automations Telegram entrant + Reddit J2/J3 réactivées ; Telegram : aucun message en attente.
+- **Roomba** : aucune réponse sur `192.168.1.0/24` (scan UDP `irobotmcs` 5678, balayage ARP/ping, ports 8883/80/443/5678) ; seuls la Bbox (.254) et un appareil à MAC aléatoire (.162, probable téléphone) répondent. L'AP de configuration `iRobot-5EBA` a été aperçu brièvement vers 20:45-20:50 puis n'est plus visible (veille ou hors réseau). Veille de détection iRobot/Roomba relancée en arrière-plan ; aucun contrôle réel possible tant que le robot n'est pas joignable.
+- **Correctif découverte** : `roomba.discover_roombas` ne s'arrête plus sur `WSAECONNRESET` (Windows, `SIO_UDP_CONNRESET`) ; test de non-régression ajouté (`test_decouverte_survit_a_un_reset_udp_windows`, 64 tests Roomba OK).
+- Box `miles-box` : Tailscale toujours `NoState`/hors ligne ; film non relancé (hors fenêtre 01h30-07h30).

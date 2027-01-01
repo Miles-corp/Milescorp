@@ -152,6 +152,13 @@ def discover_roombas(
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
     except OSError:
         pass
+    if hasattr(socket, "SIO_UDP_CONNRESET"):
+        # Windows : désactive WSAECONNRESET (ICMP port unreachable) qui
+        # interrompait la boucle de découverte avant la réponse du Roomba.
+        try:
+            sock.ioctl(socket.SIO_UDP_CONNRESET, False)
+        except OSError:
+            pass
     sock.settimeout(0.4)
     try:
         sock.bind(("", int(bind_port)))
@@ -182,7 +189,8 @@ def discover_roombas(
             except socket.timeout:
                 continue
             except OSError:
-                break
+                time.sleep(0.05)
+                continue
             device = parse_announcement(data, peer[0])
             if device is not None:
                 found[device["id"]] = device

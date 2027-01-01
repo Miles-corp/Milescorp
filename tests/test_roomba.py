@@ -8,6 +8,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from app.devices import roomba
 
@@ -111,6 +112,62 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(device["id"], "FAKEBLID42")
         self.assertEqual(device["model"], "Roomba 960")
         self.assertEqual(device["ip"], "192.168.1.77")
+
+    def test_decouverte_survit_a_un_reset_udp_windows(self) -> None:
+        response = json.dumps(
+            {
+                "ver": "2",
+                "hostname": "Roomba-RESETBLID",
+                "robotname": "Aspirateur reset",
+                "ip": "192.168.1.78",
+                "sku": "R960060",
+                "proto": "mqtt",
+            }
+        ).encode("utf-8")
+
+        class FakeSocket:
+            def __init__(self) -> None:
+                self.calls = 0
+                self.closed = False
+
+            def setsockopt(self, *args) -> None:
+                pass
+
+            def ioctl(self, *args) -> None:
+                pass
+
+            def settimeout(self, *args) -> None:
+                pass
+
+            def bind(self, *args) -> None:
+                pass
+
+            def sendto(self, *args) -> None:
+                pass
+
+            def recvfrom(self, *args):
+                self.calls += 1
+                if self.calls == 1:
+                    raise ConnectionResetError(10054, "reset simule")
+                if self.calls == 2:
+                    return response, ("192.168.1.78", 5678)
+                raise socket.timeout()
+
+            def close(self) -> None:
+                self.closed = True
+
+        fake = FakeSocket()
+        with mock.patch.object(roomba.socket, "socket", return_value=fake):
+            devices = roomba.discover_roombas(
+                timeout=0.35,
+                targets=["192.168.1.255"],
+                target_port=5678,
+                bind_port=0,
+                repeat_interval=5.0,
+            )
+        self.assertEqual(len(devices), 1)
+        self.assertEqual(devices[0]["id"], "RESETBLID")
+        self.assertTrue(fake.closed)
 
 
 class MqttPacketTest(unittest.TestCase):
