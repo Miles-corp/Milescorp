@@ -56,6 +56,11 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Box : Tailscale `miles-box` vu hors ligne depuis ~20 h ; port 8787 fermé. Manifeste OTA corrigé publié : la box devrait pouvoir prendre 1.4.1 au prochain tick `miles-ab-auto.timer` quand elle sera rallumée (ou application manuelle du bundle corrigé).
 - DEC-105 et journal poussés (`a488e6c`, `ea429d3`).
 
+## Mise à jour passage 8 (17:52)
+- Telegram : aucun message en attente ; **2 tests hors-ligne ajoutés** pour `telegram_inbox.py` (filtre chat/commandes, offset sans doublon, réponse `reply_to_message_id`, pending vidé) → **2/2 OK** (`tools/test_telegram_inbox.py`).
+- Sous-agent ISO toujours en cours (vérification/reconstruction Companion dans ISO/bundle) ; pas d'interférence.
+- Film : `shot08` en cours (~118+ PNG) ; PC Adam non utilisé.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
