@@ -171,6 +171,9 @@ Consigne utilisateur : ne pas s'arrêter sans raison pendant 2 h 30 ; ne demande
 - Film : `shot08` tentative 1 expirée à 3 h après 256 images (0-255) ; `resume_film_storage.py` a automatiquement relancé les 104 manquantes (256-359, chunk 12) à 19:00 ; un seul Blender actif, image 256 écrite à 19:01 ; suite en cours.
 - Box hors ligne.
 
+## Mise à jour passage 35 (19:15)
+- Telegram : aucun message ; film `shot08` ~262/360 PNG (19:06, reprise 256→ en cours) ; box hors ligne.
+
 ## Tâches autonomes suivantes (par ordre)
 1. **Telegram** : à chaque passage, `python C:\Users\StanC\Desktop\Nexus\workspaces\promotion-reddit\tools\telegram_inbox.py --fetch` ; répondre aux messages en attente selon `GUIDE-REPONSES-QUALITE.md` (2–4 phrases, 45–90 mots, faits autorisés, jamais publier sur Reddit), puis marquer via `--reply`.
 2. **QA site après restauration** : vérifier `http://127.0.0.1:4181/` (accueil : 3D BoxFilm + musique auto), `/systeme` (thème bleu, 0 média/canvas, axe 0), `/carte` et `/soutenir` (thème nature conservé) ; desktop + mobile 390 ; corriger si régression puis commit/push.
