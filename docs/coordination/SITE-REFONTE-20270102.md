@@ -19,5 +19,5 @@
 - **Artefacts** :
   - `miles-companion-site/dist` synchronisé dans `Milescorp/app/interface/companion/dist` (tests `test_companion_dist` 3/3 OK) ;
   - préview locale unifiée : `http://127.0.0.1:4181/` (static-server + API localPreview) ;
-  - ISO/bundle 1.4.2 en cours de reconstruction (ab20) pour embarquer le nouveau Companion/dist — staging non publié.
+  - ISO/bundle 1.4.2 **ab20** reconstruits avec le nouveau Companion/dist (`36005b52…`, 205 fichiers) : ISO `releases/miles-debian13-autoinstall-20270102-ab20.iso` (901 054 464 o, SHA-256 `b70a98fae61ddaecc42a8ccc3df9026f6323e643fd781e2bab627cba5c0cbf21`) ; bundle `releases/updates-1.4.2/miles-ab-1.4.2.raucb` (1 104 582 027 o, SHA-256 `4d436f2cac7a49910f468d4f6d7e5aa7c9da873868bbba50ffa88df078ae4e07`), signature inline vérifiée, manifeste staging re-signé `Verified OK` ; anciennes ISO ab18/ab19 supprimées, 1.4.1 publié intact ; **staging non publié**.
 - **Non exécuté / limites** : `npm run test:e2e` Companion réel (pas de box/Companion sur 8787) ; publication GitHub du dépôt site et déploiement Netlify interdits avant le 12/01 09:00 + validation ; ISO/bundle 1.4.2 non publiés ; purge des anciennes versions/branches à faire après validation (« on verra après »).
