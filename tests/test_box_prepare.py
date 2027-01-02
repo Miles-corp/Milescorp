@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class BoxPrepareTest(unittest.TestCase):
     def test_version_1_3_0(self) -> None:
-        self.assertEqual((ROOT / "hardware/packages/usb-installer/miles-system-version").read_text(encoding="utf-8").strip(), "1.4.1")
-        self.assertIn('VERSION = "1.4.1"', (ROOT / "app/version.py").read_text(encoding="utf-8"))
+        self.assertEqual((ROOT / "hardware/packages/usb-installer/miles-system-version").read_text(encoding="utf-8").strip(), "1.4.2")
+        self.assertIn('VERSION = "1.4.2"', (ROOT / "app/version.py").read_text(encoding="utf-8"))
 
     def test_prepare_service_et_script(self) -> None:
         script = (ROOT / "hardware/packages/usb-installer/miles-prepare.sh").read_text(encoding="utf-8")

@@ -4,7 +4,7 @@ After=network-online.target tailscaled.service miles-companion.service
 Wants=network-online.target
 RequiresMountsFor=/var/lib/miles-data
 ConditionPathExists=/opt/Milescorp
-ConditionPathExists=!/var/lib/miles-data/system/miles-prepare-1.4.1.done
+ConditionPathExists=!/var/lib/miles-data/system/miles-prepare-1.4.2.done
 
 [Service]
 Type=oneshot

@@ -77,10 +77,10 @@ class MilesApiIntegrationTests(unittest.TestCase):
         self.assertIn("/target/opt/miles-install/", late)
 
     def test_version_1_3_1_coherente(self) -> None:
-        self.assertEqual((ISA / "miles-system-version").read_text(encoding="utf-8").strip(), "1.4.1")
-        self.assertIn('VERSION = "1.4.1"', (ROOT / "app/version.py").read_text(encoding="utf-8"))
+        self.assertEqual((ISA / "miles-system-version").read_text(encoding="utf-8").strip(), "1.4.2")
+        self.assertIn('VERSION = "1.4.2"', (ROOT / "app/version.py").read_text(encoding="utf-8"))
         self.assertIn(
-            "miles-prepare-1.4.1.done",
+            "miles-prepare-1.4.2.done",
             (ISA / "miles-prepare.service").read_text(encoding="utf-8"),
         )
 
